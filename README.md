@@ -1,15 +1,15 @@
 <div align="center">
 
-<img src="./assets/dither-orbit.svg" alt="Dither Orbit logo" width="112" />
+<img src="./assets/dither-orbit.svg" alt="DitherRune symbol" width="112" />
 
-<h1>Sidali DitherLab</h1>
+<h1>DitherRune</h1>
 
 <p><strong>Every Pixel, Perfected.</strong></p>
 
 <p>A privacy-first monochrome and full-color dithering studio for creating and comparing pixel artwork in your browser.</p>
 
 <p>
-  <a href="https://ditterlab.sidalikharef.cc/">Live Demo</a> ·
+  <a href="https://ditterlab.sidalikharef.cc/">Website</a> · <a href="https://ditterlab.sidalikharef.cc/editor.html?sample=1">Try sample</a> ·
   <a href="https://sidalikharef.cc/">Portfolio</a> ·
   <a href="https://github.com/sidalikharef">GitHub</a> ·
   <a href="https://www.linkedin.com/in/sid-ali-kharef-b5195419b/">LinkedIn</a>
@@ -24,11 +24,11 @@
 
 ---
 
-![Sidali DitherLab — Graphite, Electric Lime, and the Dither Orbit emblem](./assets/social-preview.png)
+![DitherRune — Graphite, Electric Lime, and the DitherRune symbol](./assets/social-preview.png)
 
 ## ✨ Overview
 
-**Sidali DitherLab** is a lightweight, privacy-first image-processing application built with vanilla JavaScript, HTML, and CSS. Its reusable engine supports monochrome output and full-color palette dithering without uploading images or palettes.
+**DitherRune** is a lightweight, privacy-first image-processing application built with vanilla JavaScript, HTML, and CSS. Its reusable engine supports monochrome output and full-color palette dithering without uploading images or palettes.
 
 It provides nine monochrome and full-color dithering algorithms, six monochrome presets and eight color presets, algorithm/palette comparisons, adjustable processing controls, worker-backed previews, batch conversion, and format-aware exports.
 
@@ -38,15 +38,19 @@ Designed for developers, digital artists, designers, and anyone interested in ex
 
 ### 🌐 Try It Online
 
-**[Launch Sidali DitherLab →](https://ditterlab.sidalikharef.cc/)**
+**[Open the editor →](https://ditterlab.sidalikharef.cc/editor.html)** · [Try sample artwork](https://ditterlab.sidalikharef.cc/editor.html?sample=1)
+
+The original domain and GitHub repository URL are unchanged. Existing browser settings remain compatible.
 
 No installation, account, or image upload to a server required.
 
-## 📸 Screenshots
+## 📸 Historical editor screenshots
+
+These images show the previous branding and editor capabilities. Updated DitherRune screenshots will be added after review.
 
 | Editor — Dark Theme | Editor — Light Theme |
 |---|---|
-| ![Sidali DitherLab dark editor](./assets/screenshots/editor-dark.png) | ![Sidali DitherLab light editor](./assets/screenshots/editor-light.png) |
+| ![DitherRune dark editor](./assets/screenshots/editor-dark.png) | ![DitherRune light editor](./assets/screenshots/editor-light.png) |
 
 | Algorithm Comparison | Color Palette Studio |
 |---|---|
@@ -184,7 +188,7 @@ No `npm install`, build process, or external runtime dependencies are required t
 
 ## 🧠 How Dithering Works
 
-Sidali DitherLab always processes the decoded original image rather than feeding a previous dithered output back into the engine:
+DitherRune always processes the decoded original image rather than feeding a previous dithered output back into the engine:
 
 The processing pipeline follows these steps:
 
@@ -194,7 +198,7 @@ The processing pipeline follows these steps:
 4. Quantize each pixel into black or transparent with the selected algorithm.
 5. Apply the selected error-diffusion kernel, Bayer ordered threshold matrix, or seeded stochastic threshold.
 6. Scale the result using nearest-neighbor interpolation.
-7. Encode the final image as WebP.
+7. Encode the final image as PNG, JPEG, WebP, or AVIF if supported.
 
 ### Error Diffusion Matrix
 
@@ -233,7 +237,7 @@ Median Cut splits sampled boxes by the largest channel range and uses each box's
 
 ## 📤 Export and Compression
 
-Images are encoded through the browser Canvas API using WebP.
+Images are encoded through the browser Canvas API in the selected supported format.
 
 Monochrome controls include:
 
@@ -255,7 +259,7 @@ The reported output size is based on the actual encoded blob.
 The application is built with native JavaScript ES modules and has no runtime or development package dependencies. The algorithm registry connects the nine monochrome and color-processing choices to shared validation, quantization, luminance, seeded-random, and error-diffusion utilities. Color-space conversion and distance calculations are isolated from palette validation, extraction, and quantization. The browser UI in `main.js` connects those modules to the editor controls and Canvas-based image pipeline. Node.js's built-in test runner exercises the engine, and separate scripts benchmark monochrome algorithms and color processing.
 
 ```text
-sidali-ditherlab/
+ditherrune/
 ├── assets/
 │   ├── dither-orbit.svg
 │   ├── dither-orbit-light.svg
@@ -383,7 +387,7 @@ The worker benchmark reports median direct processing, worker compute, worker en
 Phase E's core performance and export features are implemented: worker-backed previews, resolution-bounded previews, full-resolution format-aware export, measured target-size search, a bounded batch queue, and ZIP download. The following phases remain future work:
 
 - **Phase F — Developer toolkit:** TypeScript SDK, NPM library, CLI, and monorepo.
-- **Phase G — DitherLab experiment workspace:** A dedicated space for future image-processing experiments.
+- **Phase G — DitherRune experiment workspace:** A dedicated space for future image-processing experiments.
 - **Phase H — Sidali AutoLab:** Local-first intelligent optimization agents for exploring image-processing settings.
 - **Phase I — Open-source v1.0 release.**
 
@@ -415,7 +419,7 @@ Please keep changes focused, document behavioral changes, and run the available 
 
 ## 📄 License
 
-Sidali DitherLab is released under the **MIT License**.
+DitherRune is released under the **MIT License**.
 
 See [LICENSE](./LICENSE) for the complete MIT license terms and copyright notices. Any applicable upstream or third-party notices must remain with the code to which they apply.
 
@@ -427,7 +431,7 @@ The current application declares no third-party runtime dependencies.
 
 Software Developer & Open-Source Enthusiast
 
-Maintainer of Sidali DitherLab.
+Maintainer of DitherRune.
 
 | Platform | Link |
 |---|---|

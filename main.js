@@ -1205,6 +1205,25 @@ async function chooseFile(file) {
   }
 }
 
+async function trySample() {
+  const button = $('trySample');
+  if (button.disabled) return;
+  button.disabled = true;
+  const initialSerial = renderSerial;
+  try {
+    const response = await fetch(new URL('./assets/sample-art.png', import.meta.url));
+    if (!response.ok) throw new Error('Sample artwork could not be loaded.');
+    const blob = await response.blob();
+    if (initialSerial !== renderSerial) return;
+    await chooseFile(new File([blob], 'sample-art.png', {type: 'image/png'}));
+  } catch {
+    if (initialSerial === renderSerial) $('status').textContent = 'Sample unavailable. Try importing your own image.';
+  } finally {
+    button.disabled = false;
+  }
+}
+$('trySample').addEventListener('click', trySample);
+
 $('file').addEventListener('change', event => {
   chooseFile(event.target.files?.[0]);
   event.target.value = '';
@@ -1421,7 +1440,7 @@ $('batchDownloadZip').addEventListener('click',async()=>{
     const blob=await createStoredZip(entries,{maxBytes:256*1024*1024,onProgress:progress=>{
       $('batchStatus').textContent=`Creating ZIP archive · ${progress.completed}/${progress.total}`;
     }});
-    downloadBlob(blob,'sidali-ditherlab-batch.zip');
+    downloadBlob(blob,'ditherrune-batch.zip');
     $('batchStatus').textContent=`ZIP ready · ${results.length} completed image${results.length===1?'':'s'} · ${formatBytes(blob.size)}.`;
   }catch(error){$('batchStatus').textContent=`ZIP export failed: ${error.message}`;}
   finally{$('batchDownloadZip').disabled=batchQueue.summary().completed===0;}
@@ -1565,7 +1584,7 @@ $('exportEditorPresets').addEventListener('click', async () => {
     const blob=new Blob([presetStore.exportJSON()],{type:'application/json'});
     const url=URL.createObjectURL(blob);
     const link=document.createElement('a');
-    link.href=url;link.download='sidali-ditherlab-editor-presets.json';
+    link.href=url;link.download='ditherrune-editor-presets.json';
     document.body.append(link);link.click();link.remove();
     setTimeout(()=>resources.revokeObjectURL(url),30_000);
     $('editorPresetMessage').textContent='Editor presets exported.';
@@ -1755,3 +1774,5 @@ updateHistoryButtons();
 updateExportControls();
 initializeExportCapabilities();
 restoreSession();
+
+if (new URLSearchParams(location.search).get('sample') === '1') trySample();

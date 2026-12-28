@@ -26,7 +26,7 @@ test('loads the sample image and renders the preview', async ({ page }) => {
     if (message.type() === 'error') consoleErrors.push(message.text());
   });
 
-  await page.goto('/');
+  await page.goto('/editor.html');
   await expect(page.locator('#status')).toContainText('Select an image to begin.');
   await expect(pageErrors).toEqual([]);
   await expect(consoleErrors).toEqual([]);
@@ -43,7 +43,7 @@ test('loads the sample image and renders the preview', async ({ page }) => {
 });
 
 test('adjustments, undo/redo, geometry, and reset', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/editor.html');
   await loadSample(page);
 
   await setRangeValue(page, '#brightness', 40);
@@ -79,7 +79,7 @@ test('adjustments, undo/redo, geometry, and reset', async ({ page }) => {
 });
 
 test('built-in editor preset applies and renders', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/editor.html');
   await loadSample(page);
 
   await page.locator('#editorPreset').selectOption('classic-monochrome');
@@ -92,7 +92,7 @@ test('built-in editor preset applies and renders', async ({ page }) => {
 });
 
 test('saved session restores settings and geometry', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/editor.html');
   await loadSample(page);
 
   await page.locator('[data-geometry="rotate-cw"]').click();
@@ -105,7 +105,7 @@ test('saved session restores settings and geometry', async ({ page }) => {
 });
 
 test('keyboard shortcuts undo, redo, and help', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/editor.html');
   await loadSample(page);
 
   await setRangeValue(page, '#brightness', 25);
@@ -122,7 +122,7 @@ test('keyboard shortcuts undo, redo, and help', async ({ page }) => {
 });
 
 test('comparison, hold original, zoom, and pan', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/editor.html');
   await loadSample(page);
 
   await page.locator('button.view-tab[data-view="compare"]').click();
@@ -175,7 +175,7 @@ test('mobile layouts avoid horizontal overflow and expose key controls', async (
     { width: 375, height: 667 }
   ]) {
     await page.setViewportSize(viewport);
-    await page.goto('/');
+    await page.goto('/editor.html');
     await loadSample(page);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
@@ -186,7 +186,7 @@ test('mobile layouts avoid horizontal overflow and expose key controls', async (
 });
 
 test('export creates a valid encoded image', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/editor.html');
   await loadSample(page);
 
   const downloadPromise = page.waitForEvent('download');
@@ -202,7 +202,7 @@ test('export creates a valid encoded image', async ({ page }) => {
 });
 
 test('batch processes multiple images and creates a valid zip', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/editor.html');
   await page.locator('#openBatch').click();
   await page.locator('#batchFiles').setInputFiles([sampleImage, sampleImage]);
   await expect(page.locator('#batchStatus')).toContainText('Queued 2 images');
@@ -215,7 +215,7 @@ test('batch processes multiple images and creates a valid zip', async ({ page })
   const download = await downloadPromise;
   const batchPath = await download.path();
   expect(batchPath).toBeTruthy();
-  expect(download.suggestedFilename()).toBe('sidali-ditherlab-batch.zip');
+  expect(download.suggestedFilename()).toBe('ditherrune-batch.zip');
 
   const zipBytes = readFileSync(batchPath as string);
   expect(zipBytes.subarray(0, 4).toString('latin1')).toBe('PK\x03\x04');
