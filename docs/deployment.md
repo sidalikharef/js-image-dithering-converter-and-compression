@@ -51,7 +51,7 @@ Check JavaScript module MIME type (including `.mjs`), PNG assets, and actual bro
 
 1. Verify HTTPS for both domains; landing buttons target the Playground root, sample opens with `?sample=1`, and logo returns to the landing. Test the same-domain fallback at the old editor path.
 2. Open sample, change palette/algorithm, compare, export at least PNG/WebP and batch ZIP. Confirm image processing uses only local browser resources; test browser worker/module requests, mobile width, reduced motion.
-3. Verify existing saved presets/palettes on the legacy origin. Verify new origin starts independently with no data sharing. Verify Discord is disabled until Sid supplies an actual DitherRune invite.
+3. Verify existing saved presets/palettes on the legacy origin. Verify new origin starts independently with no data sharing. Verify the DitherRune Discord link points to the approved invite, and the editor help dialog opens that link in a separate tab. Invite expires January 27, 2027; replace it with a new owner-approved DitherRune invite when needed.
 4. Record exact SHA, actual server root/port, container health and both URLs. Keep previous deployment artifacts and configuration for rollback; restore the original route/build if any smoke check fails.
 
 No DNS or tunnel changes are performed by the builder. The current live deployment is untouched until the owner explicitly approves deployment.

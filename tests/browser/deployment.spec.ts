@@ -25,11 +25,17 @@ test('built host entry points route correctly and process the real sample',async
  await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href',landingOrigin+'/');
  await expect(page.getByRole('link',{name:'Try with sample'})).toHaveAttribute('href',playgroundOrigin+'/?sample=1');
  await expect(page.getByRole('heading',{name:'Sid-Ali Kharef'})).toBeVisible();
- await expect(page.locator('#discord-community')).toHaveAttribute('aria-disabled','true');
+ await expect(page.locator('#discord-community')).toHaveAttribute('href','https://discord.gg/FRwW8tH4k');
+ await expect(page.getByRole('link',{name:'Email →'})).toHaveAttribute('href','mailto:sidalikharef@gmail.com');
  await page.getByRole('link',{name:'Try with sample'}).click();
  await expect(page).toHaveURL(playgroundOrigin+'/?sample=1');
  await expect(page.locator('#status')).toContainText('Preview ready');
  await expect(page.locator('#download')).toBeEnabled();
+ await page.getByRole('button',{name:'Keyboard shortcuts'}).click();
+ const community=page.getByRole('link',{name:'Join Discord ↗'});
+ await expect(community).toHaveAttribute('href','https://discord.gg/FRwW8tH4k');
+ await expect(community).toHaveAttribute('target','_blank');
+ await page.getByRole('button',{name:'Close keyboard shortcuts'}).click();
  await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href',playgroundOrigin+'/');
  await expect(page.getByRole('link',{name:'DitherRune home'})).toHaveAttribute('href',landingOrigin+'/');
  await page.getByRole('link',{name:'DitherRune home'}).click();
