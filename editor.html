@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="description" content="Every Pixel, Perfected. Private, precision image processing with DitherRune." />
+  <meta name="theme-color" content="#0B0D0E" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="DitherRune" />
+  <meta property="og:title" content="DitherRune Playground — Every Pixel, Perfected." />
+  <meta property="og:description" content="Every Pixel, Perfected. Private, precision image processing in your browser." />
+  <meta property="og:image" content="https://ditterlab.sidalikharef.cc/assets/social-preview.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="DitherRune Playground — Every Pixel, Perfected." />
+  <meta name="twitter:image" content="https://ditterlab.sidalikharef.cc/assets/social-preview.png" />
+  <meta property="og:url" content="https://ditterlab-playground.sidalikharef.cc/" />
+  <link rel="canonical" href="https://ditterlab-playground.sidalikharef.cc/" />
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
+  <title>DitherRune Playground</title>
+  <link rel="stylesheet" href="styles.css?v=ditherrune" />
+  <script type="module" src="main.js"></script>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <a class="brand" href="./" data-home-link aria-label="DitherRune home">
+        <img class="brand-logo" id="brandLogo" src="assets/dither-orbit-lockup-dark.svg" alt="DitherRune Playground — Every Pixel, Perfected." width="240" height="44" />
+      </a>
+      <div class="file-summary">
+        <strong id="filename">Untitled image</strong>
+        <span id="imageInfo">Local processing · Nothing uploaded</span>
+        <a class="new-playground" href="https://ditterlab-playground.sidalikharef.cc/" hidden data-legacy-playground>New playground →</a>
+      </div>
+      <div class="toolbar" aria-label="Editor actions">
+        <button class="icon-button" id="undo" type="button" aria-label="Undo (Ctrl+Z)" title="Undo (Ctrl+Z)" disabled>↶</button>
+        <button class="icon-button" id="redo" type="button" aria-label="Redo (Ctrl+Shift+Z)" title="Redo (Ctrl+Shift+Z)" disabled>↷</button>
+        <span class="toolbar-divider" aria-hidden="true"></span>
+        <button class="icon-button theme-button" id="theme" type="button" aria-label="Switch to light theme" title="Switch theme">◐</button>
+        <a class="icon-button github-link" aria-label="View GitHub repository" title="View GitHub repository" href="https://github.com/sidalikharef/js-image-dithering-converter-and-compression" target="_blank" rel="noreferrer">↗</a>
+        <button class="text-button" id="openBatch" type="button">Batch</button>
+        <button class="icon-button" id="shortcutsOpen" type="button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
+        <button class="export-button" id="download" type="button" disabled><span aria-hidden="true">↓</span> Export image</button>
+      </div>
+    </header>
+
+    <main class="editor">
+      <aside class="sidebar left-sidebar" aria-label="Image tools">
+        <div class="sidebar-heading"><span class="eyebrow">WORKSPACE</span><span class="privacy"><i></i> PRIVATE</span></div>
+        <section class="tool-section">
+          <h1>Image</h1>
+          <label class="dropzone" id="dropzone" for="file">
+            <span class="upload-icon" aria-hidden="true">↑</span>
+            <strong>Import image</strong>
+            <span>Drop a file or browse</span>
+            <small>Up to 40 MiB · stays on device</small>
+            <input id="file" type="file" accept="image/*" aria-label="Choose an image to process" />
+          </label>
+          <div class="source-actions"><span id="sourceName">No image selected</span></div>
+        </section>
+
+        <section class="tool-section">
+          <h2>Output size</h2>
+          <div class="control">
+            <label for="preset">Preset</label>
+            <select id="preset" aria-label="Select a processing preset"><option value="">Custom settings</option></select>
+          </div>
+          <div class="control">
+            <label for="width">Width <output id="widthValue">1200 px</output></label>
+            <input id="width" type="range" min="300" max="2400" step="100" value="1200" />
+          </div>
+          <div class="control">
+            <label for="grain">Pixel size <output id="grainValue">4 × 4 px</output></label>
+            <input id="grain" type="range" min="1" max="16" step="1" value="4" />
+            <small>Smaller values create finer detail.</small>
+          </div>
+        </section>
+
+        <section class="tool-section tool-note">
+          <h2>Algorithm</h2>
+          <div class="algorithm-card"><span class="algorithm-icon" aria-hidden="true">⠿</span><span><strong id="activeAlgorithmName">Floyd–Steinberg</strong><small id="activeAlgorithmCategory">Error diffusion</small></span><span class="active-dot" aria-label="Active"></span></div>
+          <p id="activeAlgorithmDescription">Classic balanced error diffusion.</p>
+        </section>
+
+        <div class="sidebar-bottom">
+          <button class="quiet-button" id="reset" type="button">Reset all settings <span>Ctrl/⌘ R</span></button>
+          <button class="quiet-button" id="clearSession" type="button">Clear saved session <span>Local</span></button>
+          <span class="privacy-note">Your images are processed locally and never sent to a server.</span>
+        </div>
+      </aside>
+
+      <section class="canvas-area" aria-label="Image preview">
+        <div class="canvas-toolbar">
+          <div class="view-tabs" role="group" aria-label="Preview mode">
+            <button type="button" class="view-tab active" data-view="processed" aria-pressed="true">Output</button>
+            <button type="button" class="view-tab" data-view="compare" aria-pressed="false">Compare</button>
+            <button type="button" class="view-tab" data-view="side-by-side" aria-pressed="false">Side by side</button>
+            <button type="button" class="view-tab" data-view="original" aria-pressed="false">Original</button>
+            <button type="button" class="view-tab" id="algorithmCompareOpen" aria-haspopup="dialog">Algorithm comparison</button>
+          </div>
+          <div class="zoom-tools" aria-label="Preview zoom">
+            <button class="text-button hold-original" id="holdOriginal" type="button" aria-pressed="false" title="Hold to view the original">Hold original</button>
+            <button class="icon-button" id="zoomOut" type="button" aria-label="Zoom out" title="Zoom out" disabled>−</button>
+            <button class="zoom-value" id="zoomValue" type="button" title="Fit image to canvas and reset pan" disabled>Fit</button>
+            <button class="icon-button" id="zoomActual" type="button" aria-label="Actual size" title="Actual size (1)" disabled>1:1</button>
+            <button class="icon-button" id="zoomIn" type="button" aria-label="Zoom in" title="Zoom in" disabled>+</button>
+          </div>
+        </div>
+        <div class="canvas-wrap" id="canvasWrap">
+          <div class="empty-state" id="placeholder">
+            <div class="empty-art" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+            <strong>Your canvas is ready</strong>
+            <p>Import an image to start creating.</p>
+            <label class="browse-button" for="file">Browse files</label>
+            <button class="sample-button" id="trySample" type="button">Try sample artwork</button>
+            <small>PNG, JPEG, WebP and other browser-supported formats</small>
+          </div>
+          <div class="canvas-stage" id="canvasStage" hidden>
+            <canvas id="originalCanvas" aria-label="Original image"></canvas>
+            <canvas id="outputCanvas" aria-label="Processed image preview"></canvas>
+            <div class="compare-line" id="compareLine" role="slider" tabindex="0" aria-label="Before and after split position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" hidden><span>BEFORE</span><i></i><span>AFTER</span></div>
+          </div>
+          <div class="compare-control" id="compareControl" hidden>
+            <label for="compare">Before / after</label><input id="compare" type="range" min="0" max="100" value="50" /><output id="compareValue">50%</output>
+          </div>
+        </div>
+        <div class="canvas-footer">
+          <span class="canvas-status"><i id="statusDot"></i><span id="status" role="status" aria-live="polite">Select an image to begin.</span></span>
+          <span id="dimensions">—</span>
+        </div>
+      </section>
+
+      <aside class="sidebar right-sidebar" aria-label="Image properties">
+        <div class="properties-heading"><span class="eyebrow">PROPERTIES</span><button class="text-button" id="resetProperties" type="button">Reset</button></div>
+        <section class="tool-section">
+          <h2>Dithering</h2>
+          <div class="control">
+            <label for="algorithm">Algorithm <output id="algorithmValue">Floyd–Steinberg</output></label>
+            <select id="algorithm" aria-label="Select algorithm">
+              <option value="floyd-steinberg" selected>Floyd–Steinberg</option>
+              <option value="atkinson">Atkinson</option>
+              <option value="jarvis-judice-ninke">Jarvis–Judice–Ninke</option>
+              <option value="stucki">Stucki</option>
+              <option value="burkes">Burkes</option>
+              <option value="sierra">Sierra</option>
+              <option value="sierra-lite">Sierra Lite</option>
+              <option value="bayer">Bayer Ordered</option>
+              <option value="random">Seeded Random</option>
+            </select>
+            <small id="algorithmDescription">Classic balanced error diffusion.</small>
+            <small id="algorithmCategory">Error diffusion</small>
+          </div>
+          <div class="control" id="thresholdWrap">
+            <label for="threshold">Black threshold <output id="thresholdValue">128</output></label>
+            <input id="threshold" type="range" min="40" max="220" step="1" value="128" />
+            <small>Sets the luminance cutoff for black pixels.</small>
+          </div>
+          <div class="control" id="monoContrastWrap">
+            <label for="contrast">Contrast <output id="contrastValue">1.0×</output></label>
+            <input id="contrast" type="range" min="0.5" max="2" step="0.1" value="1" />
+          </div>
+          <div class="control" id="strengthWrap">
+            <label for="strength">Diffusion <output id="strengthValue">100%</output></label>
+            <input id="strength" type="range" min="0" max="1" step="0.05" value="1" />
+            <small>Controls how much quantization error is spread.</small>
+          </div>
+          <div class="control" id="matrixSizeWrap" hidden>
+            <label for="matrixSize">Matrix size <output id="matrixSizeValue">4×4</output></label>
+            <select id="matrixSize" aria-label="Bayer matrix size">
+              <option value="2">2×2</option>
+              <option value="4" selected>4×4</option>
+              <option value="8">8×8</option>
+            </select>
+          </div>
+          <div class="control" id="orderedStrengthWrap" hidden>
+            <label for="orderedStrength">Ordered strength <output id="orderedStrengthValue">100%</output></label>
+            <input id="orderedStrength" type="range" min="0" max="1" step="0.05" value="1" />
+          </div>
+          <div class="control" id="randomWrap" hidden>
+            <label for="randomness">Randomness <output id="randomnessValue">100%</output></label>
+            <input id="randomness" type="range" min="0" max="1" step="0.05" value="1" />
+          </div>
+          <div class="control" id="seedWrap" hidden>
+            <label for="seed">Seed <output id="seedValue">1</output></label>
+            <input id="seed" type="number" min="0" max="4294967295" step="1" value="1" />
+          </div>
+          <div class="control" id="serpentineWrap">
+            <label for="serpentine">Serpentine scanning</label>
+            <input id="serpentine" type="checkbox" aria-label="Enable serpentine scanning" />
+          </div>
+        </section>
+        <section class="tool-section transform-section">
+          <h2>Transform</h2>
+          <div class="geometry-actions" role="group" aria-label="Image transform">
+            <button class="text-button" type="button" data-geometry="rotate-ccw" title="Rotate counter-clockwise">↺ 90°</button>
+            <button class="text-button" type="button" data-geometry="rotate-cw" title="Rotate clockwise">↻ 90°</button>
+            <button class="text-button" type="button" data-geometry="rotate-180" title="Rotate 180 degrees">180°</button>
+            <button class="text-button" type="button" data-geometry="flip-h" title="Flip horizontally">Flip H</button>
+            <button class="text-button" type="button" data-geometry="flip-v" title="Flip vertically">Flip V</button>
+            <button class="text-button" type="button" data-geometry="reset" title="Reset orientation">Reset</button>
+          </div>
+          <p class="geometry-label" id="geometryLabel">Original orientation</p>
+        </section>
+        <section class="tool-section adjustments-section">
+          <h2>Adjustments</h2>
+          <div class="control"><label for="brightness">Brightness <output id="brightnessValue">0</output></label><input id="brightness" type="range" min="-100" max="100" step="1" value="0" /></div>
+          <div class="control"><label for="adjustContrast">Contrast <output id="adjustContrastValue">0</output></label><input id="adjustContrast" type="range" min="-100" max="100" step="1" value="0" /></div>
+          <div class="control"><label for="saturation">Saturation <output id="saturationValue">0</output></label><input id="saturation" type="range" min="-100" max="100" step="1" value="0" /></div>
+          <div class="control"><label for="exposure">Exposure <output id="exposureValue">0 EV</output></label><input id="exposure" type="range" min="-3" max="3" step="0.1" value="0" /></div>
+          <div class="control"><label for="gamma">Gamma <output id="gammaValue">1.00</output></label><input id="gamma" type="range" min="0.1" max="3" step="0.05" value="1" /></div>
+          <div class="control"><label for="hue">Hue <output id="hueValue">0°</output></label><input id="hue" type="range" min="-180" max="180" step="1" value="0" /></div>
+          <div class="control"><label for="temperature">Temperature <output id="temperatureValue">0</output></label><input id="temperature" type="range" min="-1" max="1" step="0.05" value="0" /></div>
+          <div class="control"><label for="tint">Tint <output id="tintValue">0</output></label><input id="tint" type="range" min="-1" max="1" step="0.05" value="0" /></div>
+          <div class="control toggle-control"><label for="grayscale">Grayscale</label><input id="grayscale" type="checkbox" aria-label="Convert to grayscale" /></div>
+          <div class="control toggle-control"><label for="invert">Invert</label><input id="invert" type="checkbox" aria-label="Invert colors" /></div>
+          <button class="text-button" id="resetAdjustments" type="button">Reset adjustments</button>
+        </section>
+        <section class="tool-section editor-presets-section">
+          <h2>Editor presets</h2>
+          <div class="control">
+            <label for="editorPreset">Preset</label>
+            <select id="editorPreset" aria-label="Select an editor preset"><option value="">Custom settings</option></select>
+          </div>
+          <div class="control">
+            <label for="editorPresetName">Save current as</label>
+            <input id="editorPresetName" type="text" maxlength="64" placeholder="My preset" autocomplete="off" />
+          </div>
+          <div class="preset-actions">
+            <button class="text-button" id="saveEditorPreset" type="button">Save</button>
+            <button class="text-button" id="deleteEditorPreset" type="button">Delete</button>
+            <button class="text-button" id="importEditorPreset" type="button">Import</button>
+            <button class="text-button" id="exportEditorPresets" type="button">Export all</button>
+            <input id="editorPresetFile" type="file" accept="application/json,.json" hidden />
+          </div>
+          <p class="palette-message" id="editorPresetMessage" role="status" aria-live="polite"></p>
+        </section>
+        <section class="tool-section color-studio" aria-labelledby="colorStudioTitle">
+          <h2 id="colorStudioTitle">Color &amp; Palette</h2>
+          <div class="control">
+            <label for="mode">Processing mode</label>
+            <select id="mode" aria-label="Processing mode">
+              <option value="monochrome" selected>Monochrome</option>
+              <option value="color">Full color</option>
+            </select>
+          </div>
+          <div id="colorSettings" hidden>
+            <div class="control">
+              <label for="paletteCategory">Palette category</label>
+              <select id="paletteCategory" aria-label="Filter palette category"></select>
+            </div>
+            <div class="control">
+              <label for="paletteSearch">Search palettes</label>
+              <input id="paletteSearch" type="search" placeholder="Find a palette…" autocomplete="off" />
+            </div>
+            <div class="control">
+              <label for="paletteId">Palette</label>
+              <select id="paletteId" aria-label="Select a color palette"></select>
+            </div>
+            <div class="palette-meta"><span id="paletteDescription">Choose a palette.</span><strong id="paletteCount">0 colors</strong></div>
+            <div class="palette-swatches" id="paletteSwatches" aria-label="Selected palette colors"></div>
+            <div class="control">
+              <label for="distanceMethod">Palette matching</label>
+              <select id="distanceMethod" aria-label="Color distance method">
+                <option value="rgb">RGB — Fast</option>
+                <option value="linear-rgb">Linear RGB — Light-aware</option>
+                <option value="lab76">Lab ΔE76 — Perceptual</option>
+              </select>
+              <small>Diffusion errors are calculated separately in gamma-encoded RGB.</small>
+            </div>
+            <details class="palette-details">
+              <summary>Custom palette editor</summary>
+              <div class="control">
+                <label for="customPaletteName">Palette name</label>
+                <input id="customPaletteName" type="text" maxlength="64" value="My Palette" />
+              </div>
+              <div class="palette-color-list" id="paletteColorList"></div>
+              <div class="palette-actions">
+                <button class="text-button" id="addPaletteColor" type="button">+ Add color</button>
+                <button class="text-button" id="newPalette" type="button">New</button>
+                <button class="text-button" id="duplicatePalette" type="button">Duplicate</button>
+              </div>
+              <div class="palette-actions">
+                <button class="text-button" id="savePalette" type="button">Save locally</button>
+                <button class="text-button" id="deletePalette" type="button">Delete saved</button>
+                <button class="text-button" id="resetPalette" type="button">Reset edits</button>
+              </div>
+              <div class="palette-actions">
+                <button class="text-button" id="importPalette" type="button">Import JSON</button>
+                <button class="text-button" id="exportPalette" type="button">Export JSON</button>
+                <input id="paletteFile" type="file" accept="application/json,.json" hidden />
+              </div>
+              <p class="palette-message" id="paletteMessage" role="status" aria-live="polite"></p>
+            </details>
+            <details class="palette-details">
+              <summary>Extract from image</summary>
+              <div class="control">
+                <label for="extractionMethod">Extraction method</label>
+                <select id="extractionMethod">
+                  <option value="median-cut">Median Cut</option>
+                  <option value="k-means">K-Means</option>
+                </select>
+              </div>
+              <div class="control">
+                <label for="colorCount">Desired colors</label>
+                <select id="colorCount">
+                  <option>2</option><option>4</option><option selected>8</option><option>16</option><option>32</option>
+                </select>
+              </div>
+              <div class="palette-actions">
+                <button class="text-button" id="extractPalette" type="button">Extract palette</button>
+                <button class="text-button" id="cancelExtraction" type="button" hidden>Cancel extraction</button>
+                <span id="extractionTime">—</span>
+              </div>
+            </details>
+            <details class="palette-details">
+              <summary>Transparency</summary>
+              <div class="control">
+                <label for="alphaMode">Alpha handling</label>
+                <select id="alphaMode">
+                  <option value="preserve">Preserve transparent pixels</option>
+                  <option value="composite">Composite background</option>
+                  <option value="opaque">Opaque output (composite transparent regions)</option>
+                </select>
+              </div>
+              <div class="control" id="backgroundWrap">
+                <label for="background">Background color</label>
+                <input id="background" type="color" value="#FFFFFF" />
+              </div>
+            </details>
+          </div>
+        </section>
+        <section class="tool-section export-settings">
+          <h2>Export</h2>
+          <div class="control">
+            <label for="exportFormat">Format</label>
+            <select id="exportFormat" aria-label="Choose export format">
+              <option value="png">PNG · Lossless</option>
+              <option value="jpeg">JPEG</option>
+              <option value="webp" selected>WebP</option>
+              <option value="avif" disabled>AVIF · Checking support…</option>
+            </select>
+            <small id="formatNotice">Output dimensions preserve source aspect ratio.</small>
+          </div>
+          <div class="control" id="qualityControl">
+            <label for="quality">Quality <output id="qualityValue">75%</output></label>
+            <input id="quality" type="range" min="0.1" max="1" step="0.05" value="0.75" />
+            <small id="qualityHelp">Adjusts lossy encoder quality, not resolution.</small>
+          </div>
+          <div class="control" id="jpegBackgroundControl" hidden>
+            <label for="jpegBackground">JPEG background</label>
+            <input id="jpegBackground" type="color" value="#FFFFFF" />
+          </div>
+          <div class="control">
+            <label><input id="targetSizeEnabled" type="checkbox" /> Aim for target file size</label>
+            <div class="target-size-inputs">
+              <input id="targetSize" type="number" min="1" step="1" value="100" aria-label="Target file size" disabled />
+              <select id="targetSizeUnit" aria-label="Target size unit" disabled><option>KiB</option><option>MiB</option></select>
+            </div>
+            <small id="targetSizeHelp">Bounded quality search; the closest measured result is used.</small>
+          </div>
+          <div class="export-stats"><span>Preview output size</span><strong id="filesize">—</strong></div>
+          <div class="export-stats"><span>Size vs resized original</span><strong id="exportReduction">—</strong></div>
+          <div class="export-stats"><span>Export dimensions</span><strong id="exportDimensions">—</strong></div>
+          <div class="export-stats"><span>Input dimensions / size</span><strong id="inputMetrics">—</strong></div>
+          <div class="export-stats"><span>Execution</span><strong id="executionMode">—</strong></div>
+          <div class="export-stats"><span>Image decode</span><strong id="decodeTime">—</strong></div>
+          <div class="export-stats"><span>Resize / preparation</span><strong id="resizeTime">—</strong></div>
+          <div class="export-stats"><span>Current export</span><strong id="exportStatus" role="status" aria-live="polite">Ready</strong></div>
+          <progress id="exportProgress" max="1" value="0" hidden aria-label="Export progress"></progress>
+          <button class="text-button" id="cancelExport" type="button" hidden>Cancel export</button>
+          <div class="export-stats"><span>Last encoded size</span><strong id="encodedFileSize">—</strong></div>
+          <div class="export-stats"><span>Target result</span><strong id="target">—</strong></div>
+          <div class="export-stats"><span>Processing</span><strong id="processingTime">—</strong></div>
+          <div class="export-stats"><span>Encoding</span><strong id="encodingTime">—</strong></div>
+          <div class="export-stats"><span>Total export</span><strong id="exportTotalTime">—</strong></div>
+          <div class="export-stats"><span>Algorithm</span><strong id="metricAlgorithm">—</strong></div>
+          <div class="export-stats"><span>Preset</span><strong id="metricPreset">Custom</strong></div>
+          <div class="export-stats"><span>Mode / palette</span><strong id="metricMode">Monochrome</strong></div>
+          <div class="export-stats"><span>Distance / colors</span><strong id="metricColorMethod">—</strong></div>
+          <div class="export-stats"><span>Extraction</span><strong id="metricExtraction">—</strong></div>
+        </section>
+        <div class="sidebar-bottom properties-bottom">
+          <span class="version-label">SIDALI DITHERLAB <span>·</span> BROWSER EDITION</span>
+        </div>
+      </aside>
+    </main>
+    <dialog id="algorithmCompare" class="algorithm-compare-dialog" aria-labelledby="algorithmCompareTitle">
+      <div class="compare-dialog-header">
+        <div><span class="eyebrow">STUDIO</span><h2 id="algorithmCompareTitle">Algorithm comparison</h2></div>
+        <button class="icon-button" id="algorithmCompareClose" type="button" aria-label="Close comparison">×</button>
+      </div>
+      <div class="compare-selectors">
+        <label>Algorithm A<select id="compareAlgorithmA"></select></label>
+        <label>Palette A<select id="comparePaletteA"></select></label>
+        <label>Algorithm B<select id="compareAlgorithmB"></select></label>
+        <label>Palette B<select id="comparePaletteB"></select></label>
+        <button class="export-button" id="runAlgorithmCompare" type="button">Render comparison</button>
+      </div>
+      <p class="compare-dialog-status" id="compareStatus" role="status">Import an image to compare algorithms.</p>
+      <div class="algorithm-compare-results">
+        <article class="algorithm-result">
+          <header><strong id="compareLabelA">Algorithm A</strong><button class="text-button apply-compare" data-apply="a" type="button">Apply to editor</button></header>
+          <canvas id="compareCanvasA" aria-label="Algorithm A output"></canvas>
+        </article>
+        <article class="algorithm-result">
+          <header><strong id="compareLabelB">Algorithm B</strong><button class="text-button apply-compare" data-apply="b" type="button">Apply to editor</button></header>
+          <canvas id="compareCanvasB" aria-label="Algorithm B output"></canvas>
+        </article>
+      </div>
+    </dialog>
+    <dialog id="batchDialog" class="algorithm-compare-dialog batch-dialog" aria-labelledby="batchTitle">
+      <div class="compare-dialog-header">
+        <div><span class="eyebrow">LOCAL QUEUE · MAX 100 IMAGES</span><h2 id="batchTitle">Batch conversion</h2></div>
+        <button class="icon-button" id="batchClose" type="button" aria-label="Close batch workspace">×</button>
+      </div>
+      <div class="batch-toolbar">
+        <label class="batch-add-button" for="batchFiles">Add images</label>
+        <input id="batchFiles" type="file" accept="image/*" multiple hidden />
+        <label for="batchPreset">Shared preset<select id="batchPreset"><option value="">Use current settings</option></select></label>
+        <label for="batchFormat">Export format<select id="batchFormat"><option value="png">PNG</option><option value="jpeg">JPEG</option><option value="webp" selected>WebP</option><option value="avif" disabled>AVIF</option></select></label>
+        <label for="batchQuality">Lossy quality<input id="batchQuality" type="range" min="0.1" max="1" step="0.05" value="0.75" /></label>
+        <button class="export-button" id="batchStart" type="button">Start queue</button>
+        <button class="text-button" id="batchPause" type="button">Pause</button>
+        <button class="text-button" id="batchResume" type="button">Resume</button>
+        <button class="text-button" id="batchCancel" type="button">Cancel batch</button>
+        <button class="text-button" id="batchDownloadZip" type="button" disabled>Download ZIP</button>
+      </div>
+      <div class="batch-summary" id="batchSummary" aria-live="polite">No images queued.</div>
+      <p class="compare-dialog-status" id="batchStatus" role="status" aria-live="polite">Add up to 100 images. Files are processed locally.</p>
+      <div class="batch-list" id="batchList"></div>
+    </dialog>
+    <dialog id="shortcutsDialog" class="algorithm-compare-dialog shortcuts-dialog" aria-labelledby="shortcutsTitle">
+      <div class="compare-dialog-header">
+        <div><span class="eyebrow">REFERENCE</span><h2 id="shortcutsTitle">Keyboard shortcuts</h2></div>
+        <button class="icon-button" id="shortcutsClose" type="button" aria-label="Close keyboard shortcuts">×</button>
+      </div>
+      <dl class="shortcut-list">
+        <dt><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Z</kbd></dt><dd>Undo</dd>
+        <dt><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Shift</kbd> + <kbd>Z</kbd></dt><dd>Redo</dd>
+        <dt><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Y</kbd></dt><dd>Redo</dd>
+        <dt><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>O</kbd></dt><dd>Open image</dd>
+        <dt><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>S</kbd></dt><dd>Export image</dd>
+        <dt><kbd>+</kbd> / <kbd>−</kbd></dt><dd>Zoom in / out</dd>
+        <dt><kbd>0</kbd></dt><dd>Fit image to canvas</dd>
+        <dt><kbd>1</kbd></dt><dd>Actual size (100%)</dd>
+        <dt><kbd>Space</kbd> + drag</dt><dd>Pan the preview</dd>
+        <dt><kbd>?</kbd></dt><dd>Open this help</dd>
+      </dl>
+    </dialog>
+  </div>
+</body>
+</html>

@@ -1,15 +1,15 @@
 <div align="center">
 
-<img src="./assets/dither-orbit.svg" alt="Dither Orbit logo" width="112" />
+<img src="./assets/dither-orbit.svg" alt="DitherRune symbol" width="112" />
 
-<h1>Sidali DitherLab</h1>
+<h1>DitherRune</h1>
 
-<p><strong>Every Pixel, Perfected.</strong></p>
+<p><strong>Make every pixel count.</strong></p>
 
 <p>A privacy-first monochrome and full-color dithering studio for creating and comparing pixel artwork in your browser.</p>
 
 <p>
-  <a href="https://ditterlab.sidalikharef.cc/">Live Demo</a> ·
+  <a href="https://ditterlab.sidalikharef.cc/">Website</a> · <a href="https://ditterlab-playground.sidalikharef.cc/">Playground</a> · <a href="https://ditterlab-playground.sidalikharef.cc/?sample=1">Try sample</a> ·
   <a href="https://sidalikharef.cc/">Portfolio</a> ·
   <a href="https://github.com/sidalikharef">GitHub</a> ·
   <a href="https://www.linkedin.com/in/sid-ali-kharef-b5195419b/">LinkedIn</a>
@@ -24,11 +24,11 @@
 
 ---
 
-![Sidali DitherLab — Graphite, Electric Lime, and the Dither Orbit emblem](./assets/social-preview.png)
+![DitherRune — Graphite, Electric Lime, and the DitherRune symbol](./assets/social-preview.png)
 
 ## ✨ Overview
 
-**Sidali DitherLab** is a lightweight, privacy-first image-processing application built with vanilla JavaScript, HTML, and CSS. Its reusable engine supports monochrome output and full-color palette dithering without uploading images or palettes.
+**DitherRune** is a lightweight, privacy-first image-processing application built with vanilla JavaScript, HTML, and CSS. Its reusable engine supports monochrome output and full-color palette dithering without uploading images or palettes.
 
 It provides nine monochrome and full-color dithering algorithms, six monochrome presets and eight color presets, algorithm/palette comparisons, adjustable processing controls, worker-backed previews, batch conversion, and format-aware exports.
 
@@ -38,15 +38,19 @@ Designed for developers, digital artists, designers, and anyone interested in ex
 
 ### 🌐 Try It Online
 
-**[Launch Sidali DitherLab →](https://ditterlab.sidalikharef.cc/)**
+**[Website](https://ditterlab.sidalikharef.cc/)** · **[Open the Playground →](https://ditterlab-playground.sidalikharef.cc/)** · [Try sample artwork](https://ditterlab-playground.sidalikharef.cc/?sample=1)
+
+The planned production deployment uses the original domain as the marketing site and the new Playground domain for the editor at its own root. After deployment is approved and verified, these links become the production entry points. The old `/editor.html` continues to work and retains existing settings on the original origin. Browser storage is origin-specific: the new Playground starts with independent settings. Export/import custom palettes and editor presets if you want to move them. Source images are never transferred between domains. For local development and GitHub Pages, the same-origin editor is at `editor.html`.
 
 No installation, account, or image upload to a server required.
 
-## 📸 Screenshots
+## 📸 Historical editor screenshots
+
+These images show the previous branding and editor capabilities. Updated DitherRune screenshots will be added after review.
 
 | Editor — Dark Theme | Editor — Light Theme |
 |---|---|
-| ![Sidali DitherLab dark editor](./assets/screenshots/editor-dark.png) | ![Sidali DitherLab light editor](./assets/screenshots/editor-light.png) |
+| ![DitherRune dark editor](./assets/screenshots/editor-dark.png) | ![DitherRune light editor](./assets/screenshots/editor-light.png) |
 
 | Algorithm Comparison | Color Palette Studio |
 |---|---|
@@ -150,9 +154,9 @@ No installation, account, or image upload to a server required.
 
 Open the live application:
 
-**https://ditterlab.sidalikharef.cc/**
+**https://ditterlab-playground.sidalikharef.cc/**
 
-Upload an image, adjust the dithering parameters, compare the result, and export your optimized artwork.
+Import an image, adjust the dithering parameters, compare the result, and export your optimized artwork.
 
 ### Option 2 — Run Locally
 
@@ -176,15 +180,15 @@ python3 -m http.server 8000
 
 Open:
 
-**http://localhost:8000**
+**http://localhost:8000/** (landing) · **http://localhost:8000/editor.html** (editor)
 
 Because the application uses native JavaScript ES modules, it must be served over HTTP rather than opened directly through the `file://` protocol.
 
-No `npm install`, build process, or external runtime dependencies are required to run the web application.
+No `npm install` or external runtime dependencies are required to run the source application. For deployment, run `npm run build` to generate the two independent production static roots and the same-origin GitHub Pages fallback. See [Deployment](docs/deployment.md) for host routing, testing, and rollback.
 
 ## 🧠 How Dithering Works
 
-Sidali DitherLab always processes the decoded original image rather than feeding a previous dithered output back into the engine:
+DitherRune always processes the decoded original image rather than feeding a previous dithered output back into the engine:
 
 The processing pipeline follows these steps:
 
@@ -194,7 +198,7 @@ The processing pipeline follows these steps:
 4. Quantize each pixel into black or transparent with the selected algorithm.
 5. Apply the selected error-diffusion kernel, Bayer ordered threshold matrix, or seeded stochastic threshold.
 6. Scale the result using nearest-neighbor interpolation.
-7. Encode the final image as WebP.
+7. Encode the final image as PNG, JPEG, WebP, or AVIF if supported.
 
 ### Error Diffusion Matrix
 
@@ -233,7 +237,7 @@ Median Cut splits sampled boxes by the largest channel range and uses each box's
 
 ## 📤 Export and Compression
 
-Images are encoded through the browser Canvas API using WebP.
+Images are encoded through the browser Canvas API in the selected supported format.
 
 Monochrome controls include:
 
@@ -255,7 +259,7 @@ The reported output size is based on the actual encoded blob.
 The application is built with native JavaScript ES modules and has no runtime or development package dependencies. The algorithm registry connects the nine monochrome and color-processing choices to shared validation, quantization, luminance, seeded-random, and error-diffusion utilities. Color-space conversion and distance calculations are isolated from palette validation, extraction, and quantization. The browser UI in `main.js` connects those modules to the editor controls and Canvas-based image pipeline. Node.js's built-in test runner exercises the engine, and separate scripts benchmark monochrome algorithms and color processing.
 
 ```text
-sidali-ditherlab/
+ditherrune/
 ├── assets/
 │   ├── dither-orbit.svg
 │   ├── dither-orbit-light.svg
@@ -383,7 +387,7 @@ The worker benchmark reports median direct processing, worker compute, worker en
 Phase E's core performance and export features are implemented: worker-backed previews, resolution-bounded previews, full-resolution format-aware export, measured target-size search, a bounded batch queue, and ZIP download. The following phases remain future work:
 
 - **Phase F — Developer toolkit:** TypeScript SDK, NPM library, CLI, and monorepo.
-- **Phase G — DitherLab experiment workspace:** A dedicated space for future image-processing experiments.
+- **Phase G — DitherRune experiment workspace:** A dedicated space for future image-processing experiments.
 - **Phase H — Sidali AutoLab:** Local-first intelligent optimization agents for exploring image-processing settings.
 - **Phase I — Open-source v1.0 release.**
 
@@ -415,36 +419,39 @@ Please keep changes focused, document behavioral changes, and run the available 
 
 ## 📄 License
 
-Sidali DitherLab is released under the **MIT License**.
+DitherRune is released under the **MIT License**.
 
 See [LICENSE](./LICENSE) for the complete MIT license terms and copyright notices. Any applicable upstream or third-party notices must remain with the code to which they apply.
 
 The current application declares no third-party runtime dependencies.
 
-## 👨‍💻 Author
+## Founder & contact
 
-**Sidali Kharef**
+<table>
+<tr>
+<td width="150" align="center" valign="top">
+<a href="https://github.com/sidalikharef"><img src="https://github.com/sidalikharef.png?size=240" width="132" alt="Sid-Ali Kharef"></a>
+</td>
+<td valign="top">
+<strong><a href="https://sidalikharef.cc">Sid-Ali Kharef</a></strong><br>
+Founder, Project Lead &amp; Core Maintainer of DitherRune.<br><br>
+<strong>Portfolio:</strong> <a href="https://sidalikharef.cc">sidalikharef.cc</a><br>
+<strong>GitHub:</strong> <a href="https://github.com/sidalikharef">@sidalikharef</a><br>
+<strong>LinkedIn:</strong> <a href="https://www.linkedin.com/in/sid-ali-kharef-b5195419b/">Sid-Ali Kharef</a><br>
+<strong>Community:</strong> Discord (coming soon) · <a href="https://github.com/sidalikharef/js-image-dithering-converter-and-compression/issues">GitHub issues</a>
+</td>
+</tr>
+</table>
 
-Software Developer & Open-Source Enthusiast
-
-Maintainer of Sidali DitherLab.
-
-| Platform | Link |
-|---|---|
-| 🌐 Portfolio | [sidalikharef.cc](https://sidalikharef.cc) |
-| 💻 GitHub | [github.com/sidalikharef](https://github.com/sidalikharef) |
-| 💼 LinkedIn | [Sid Ali Kharef](https://www.linkedin.com/in/sid-ali-kharef-b5195419b/) |
-| 🚀 Live Application | [ditterlab.sidalikharef.cc](https://ditterlab.sidalikharef.cc) |
+DitherRune is an independent open-source project. Thanks to contributors and the browser graphics and open-source communities for their work. See [LICENSE](LICENSE) for copyright and licensing.
 
 ---
 
 <div align="center">
 
-### Every Pixel, Perfected.
+### Make every pixel count.
 
-Built with JavaScript, creativity, and a passion for image processing.
-
-**[Live Demo](https://ditterlab.sidalikharef.cc)** · **[Portfolio](https://sidalikharef.cc)** · **[GitHub](https://github.com/sidalikharef)** · **[LinkedIn](https://www.linkedin.com/in/sid-ali-kharef-b5195419b/)**
+**[Website](https://ditterlab.sidalikharef.cc/)** · **[Playground](https://ditterlab-playground.sidalikharef.cc/)** · **[Portfolio](https://sidalikharef.cc)** · **[GitHub](https://github.com/sidalikharef)**
 
 **Open Source · MIT Licensed · Privacy First**
 
