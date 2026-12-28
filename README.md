@@ -4,12 +4,12 @@
 
 <h1>DitherRune</h1>
 
-<p><strong>Every Pixel, Perfected.</strong></p>
+<p><strong>Make every pixel count.</strong></p>
 
 <p>A privacy-first monochrome and full-color dithering studio for creating and comparing pixel artwork in your browser.</p>
 
 <p>
-  <a href="https://ditterlab.sidalikharef.cc/">Website</a> · <a href="https://ditterlab.sidalikharef.cc/editor.html?sample=1">Try sample</a> ·
+  <a href="https://ditterlab.sidalikharef.cc/">Website</a> · <a href="https://ditterlab-playground.sidalikharef.cc/">Playground</a> · <a href="https://ditterlab-playground.sidalikharef.cc/?sample=1">Try sample</a> ·
   <a href="https://sidalikharef.cc/">Portfolio</a> ·
   <a href="https://github.com/sidalikharef">GitHub</a> ·
   <a href="https://www.linkedin.com/in/sid-ali-kharef-b5195419b/">LinkedIn</a>
@@ -38,9 +38,9 @@ Designed for developers, digital artists, designers, and anyone interested in ex
 
 ### 🌐 Try It Online
 
-**[Open the editor →](https://ditterlab.sidalikharef.cc/editor.html)** · [Try sample artwork](https://ditterlab.sidalikharef.cc/editor.html?sample=1)
+**[Website](https://ditterlab.sidalikharef.cc/)** · **[Open the Playground →](https://ditterlab-playground.sidalikharef.cc/)** · [Try sample artwork](https://ditterlab-playground.sidalikharef.cc/?sample=1)
 
-The original domain and GitHub repository URL are unchanged. Existing browser settings remain compatible.
+The planned production deployment uses the original domain as the marketing site and the new Playground domain for the editor at its own root. After deployment is approved and verified, these links become the production entry points. The old `/editor.html` continues to work and retains existing settings on the original origin. Browser storage is origin-specific: the new Playground starts with independent settings. Export/import custom palettes and editor presets if you want to move them. Source images are never transferred between domains. For local development and GitHub Pages, the same-origin editor is at `editor.html`.
 
 No installation, account, or image upload to a server required.
 
@@ -154,9 +154,9 @@ These images show the previous branding and editor capabilities. Updated DitherR
 
 Open the live application:
 
-**https://ditterlab.sidalikharef.cc/**
+**https://ditterlab-playground.sidalikharef.cc/**
 
-Upload an image, adjust the dithering parameters, compare the result, and export your optimized artwork.
+Import an image, adjust the dithering parameters, compare the result, and export your optimized artwork.
 
 ### Option 2 — Run Locally
 
@@ -180,11 +180,11 @@ python3 -m http.server 8000
 
 Open:
 
-**http://localhost:8000**
+**http://localhost:8000/** (landing) · **http://localhost:8000/editor.html** (editor)
 
 Because the application uses native JavaScript ES modules, it must be served over HTTP rather than opened directly through the `file://` protocol.
 
-No `npm install`, build process, or external runtime dependencies are required to run the web application.
+No `npm install` or external runtime dependencies are required to run the source application. For deployment, run `npm run build` to generate the two independent production static roots and the same-origin GitHub Pages fallback. See [Deployment](docs/deployment.md) for host routing, testing, and rollback.
 
 ## 🧠 How Dithering Works
 
@@ -425,30 +425,33 @@ See [LICENSE](./LICENSE) for the complete MIT license terms and copyright notice
 
 The current application declares no third-party runtime dependencies.
 
-## 👨‍💻 Author
+## Founder & contact
 
-**Sidali Kharef**
+<table>
+<tr>
+<td width="150" align="center" valign="top">
+<a href="https://github.com/sidalikharef"><img src="https://github.com/sidalikharef.png?size=240" width="132" alt="Sid-Ali Kharef"></a>
+</td>
+<td valign="top">
+<strong><a href="https://sidalikharef.cc">Sid-Ali Kharef</a></strong><br>
+Founder, Project Lead &amp; Core Maintainer of DitherRune.<br><br>
+<strong>Portfolio:</strong> <a href="https://sidalikharef.cc">sidalikharef.cc</a><br>
+<strong>GitHub:</strong> <a href="https://github.com/sidalikharef">@sidalikharef</a><br>
+<strong>LinkedIn:</strong> <a href="https://www.linkedin.com/in/sid-ali-kharef-b5195419b/">Sid-Ali Kharef</a><br>
+<strong>Community:</strong> Discord (coming soon) · <a href="https://github.com/sidalikharef/js-image-dithering-converter-and-compression/issues">GitHub issues</a>
+</td>
+</tr>
+</table>
 
-Software Developer & Open-Source Enthusiast
-
-Maintainer of DitherRune.
-
-| Platform | Link |
-|---|---|
-| 🌐 Portfolio | [sidalikharef.cc](https://sidalikharef.cc) |
-| 💻 GitHub | [github.com/sidalikharef](https://github.com/sidalikharef) |
-| 💼 LinkedIn | [Sid Ali Kharef](https://www.linkedin.com/in/sid-ali-kharef-b5195419b/) |
-| 🚀 Live Application | [ditterlab.sidalikharef.cc](https://ditterlab.sidalikharef.cc) |
+DitherRune is an independent open-source project. Thanks to contributors and the browser graphics and open-source communities for their work. See [LICENSE](LICENSE) for copyright and licensing.
 
 ---
 
 <div align="center">
 
-### Every Pixel, Perfected.
+### Make every pixel count.
 
-Built with JavaScript, creativity, and a passion for image processing.
-
-**[Live Demo](https://ditterlab.sidalikharef.cc)** · **[Portfolio](https://sidalikharef.cc)** · **[GitHub](https://github.com/sidalikharef)** · **[LinkedIn](https://www.linkedin.com/in/sid-ali-kharef-b5195419b/)**
+**[Website](https://ditterlab.sidalikharef.cc/)** · **[Playground](https://ditterlab-playground.sidalikharef.cc/)** · **[Portfolio](https://sidalikharef.cc)** · **[GitHub](https://github.com/sidalikharef)**
 
 **Open Source · MIT Licensed · Privacy First**
 

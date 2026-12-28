@@ -1,0 +1,16 @@
+# Standalone optional deployment. Choose a free host port explicitly before use.
+services:
+  ditherrune:
+    image: nginx:stable-alpine
+    ports:
+      - "127.0.0.1:${DITHERRUNE_PORT:?Choose a free loopback port}:8080"
+    volumes:
+      - ../dist/landing:/srv/ditherrune/landing:ro
+      - ../dist/playground:/srv/ditherrune/playground:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider -q --header='Host: ditterlab.sidalikharef.cc' http://127.0.0.1:8080/ && wget --spider -q --header='Host: ditterlab-playground.sidalikharef.cc' http://127.0.0.1:8080/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

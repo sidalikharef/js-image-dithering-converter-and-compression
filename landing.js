@@ -54,3 +54,13 @@ for (const shot of gallery) {
   document.querySelector('#gallery-items').append(figure);
 }
 document.querySelector('#gallery').hidden = gallery.length === 0;
+
+// Leave null until the maintainer supplies a verified, DitherRune-specific Discord invite.
+const discordInvite = null;
+const community = document.querySelector('#discord-community');
+if (discordInvite !== null && /^https:\/\/discord\.gg\/[A-Za-z0-9-]+$/.test(discordInvite)) {
+  const invite = document.createElement('a');
+  invite.href = discordInvite;
+  invite.textContent = 'Join Discord →';
+  community.replaceWith(invite);
+}

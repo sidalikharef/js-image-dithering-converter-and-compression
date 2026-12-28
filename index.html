@@ -13,6 +13,7 @@
 <meta property="og:image" content="https://ditterlab.sidalikharef.cc/assets/social-preview.png">
 <meta property="og:url" content="https://ditterlab.sidalikharef.cc/">
 <meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://ditterlab.sidalikharef.cc/">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="landing.css">
 <script type="module" src="landing.js"></script>
@@ -21,8 +22,8 @@
 <a class="skip" href="#main">Skip to content</a>
 <header class="nav shell">
 <a class="brand" href="./" aria-label="DitherRune home"><img src="assets/ditherrune.svg" alt="" width="42" height="42"><strong>DitherRune<span>.</span></strong></a>
-<nav aria-label="Main navigation"><a href="#studio">Studio</a><a href="#features">Features</a><a href="https://github.com/sidalikharef/js-image-dithering-converter-and-compression">GitHub →</a></nav>
-<a class="nav-cta" href="editor.html">Open editor <span aria-hidden="true">→</span></a>
+<nav aria-label="Main navigation"><a href="#studio">Studio</a><a href="#features">Features</a><a href="#about">About</a><a href="https://github.com/sidalikharef/js-image-dithering-converter-and-compression">GitHub →</a></nav>
+<a class="nav-cta" href="editor.html" data-editor-link>Open editor <span aria-hidden="true">→</span></a>
 </header>
 <main id="main">
 <section class="hero shell" aria-labelledby="hero-title">
@@ -30,7 +31,7 @@
 <p class="eyebrow"><span class="light-dot"></span> OPEN SOURCE · LOCAL FIRST</p>
 <h1 id="hero-title">Make every<br>pixel <em>count.</em></h1>
 <p class="lead">A pixel studio for the curious. Transform images into expressive textures, explore color palettes and compare dithering techniques in your own browser.</p>
-<div class="actions"><a class="primary" href="editor.html">Open editor <span aria-hidden="true">→</span></a><a class="secondary" href="editor.html?sample=1">Try with sample <span aria-hidden="true">→</span></a></div>
+<div class="actions"><a class="primary" href="editor.html" data-editor-link>Open editor <span aria-hidden="true">→</span></a><a class="secondary" href="editor.html?sample=1" data-editor-link>Try with sample <span aria-hidden="true">→</span></a></div>
 <p class="fine-print">Free &amp; MIT licensed. No sign-up. Your images stay on your device.</p>
 </div>
 <section class="demo" id="studio" aria-labelledby="demo-title">
@@ -54,7 +55,7 @@
 <section class="features shell" id="features">
 <div class="section-heading"><p class="eyebrow">THE STUDIO / 01</p><h2>Expressive by design.<br><em>Precise by nature.</em></h2><p>Everything you need to experiment with the image, without hiding the controls that make a difference.</p></div>
 <div class="feature-grid">
-<article class="feature feature-main"><div class="pixel-field" aria-hidden="true"></div><p class="tag">01 · ALGORITHMS</p><h3>Find your texture.</h3><p>Explore Floyd–Steinberg, Atkinson, Bayer and six more techniques. Compare output without losing your source.</p><a href="editor.html?sample=1">Experiment in the editor →</a></article>
+<article class="feature feature-main"><div class="pixel-field" aria-hidden="true"></div><p class="tag">01 · ALGORITHMS</p><h3>Find your texture.</h3><p>Explore Floyd–Steinberg, Atkinson, Bayer and six more techniques. Compare output without losing your source.</p><a href="editor.html?sample=1" data-editor-link>Experiment in the editor →</a></article>
 <article class="feature"><div class="swatches" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><p class="tag">02 · COLOR</p><h3>Own the palette.</h3><p>Built-in &amp; custom colors. Extract a palette from an image, compare choices and adjust color distances.</p></article>
 <article class="feature"><div class="feature-icon" aria-hidden="true"><svg width="35" height="35" viewBox="0 0 35 35" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.5 4v20m-7-7 7 7 7-7M5 27v4h25v-4"/></svg></div><p class="tag">03 · EXPORT</p><h3>Measure, then export.</h3><p>PNG, JPEG and WebP, with AVIF where supported. Tune actual encoded size and export batches as ZIP archives.</p></article>
 <article class="feature"><div class="feature-icon" aria-hidden="true">◎</div><p class="tag">04 · PRIVACY</p><h3>Your device. Your files.</h3><p>Image processing takes place locally. No image upload, account or server-side processing required.</p></article>
@@ -62,7 +63,8 @@
 </section>
 <section class="showcase shell" id="gallery" hidden aria-labelledby="gallery-title"><h2 id="gallery-title">Inside the studio</h2><div class="gallery-grid" id="gallery-items"></div></section>
 <section class="workflow shell"><div><p class="eyebrow">FROM SOURCE TO PIXEL / 02</p><h2>Three steps.<br>Infinite variations.</h2></div><ol><li><span>01</span><div><h3>Import an image</h3><p>Start with your own file or the built-in artwork.</p></div></li><li><span>02</span><div><h3>Experiment &amp; compare</h3><p>Choose your technique, palette, grain and adjustments.</p></div></li><li><span>03</span><div><h3>Export your result</h3><p>Pick a format and inspect the real output size.</p></div></li></ol></section>
-<section class="closing shell"><p class="eyebrow">BUILT IN THE OPEN / MIT LICENSE</p><h2>Pixel craft.<br><em>Without compromise.</em></h2><p>Explore the editor or contribute to the code. DitherRune is free and open source.</p><div class="actions"><a class="primary" href="editor.html">Start creating →</a><a class="secondary" href="https://github.com/sidalikharef/js-image-dithering-converter-and-compression">View source →</a></div></section>
+<section class="about shell" id="about" aria-labelledby="about-title"><div class="about-copy"><p class="eyebrow">THE MAKER / 03</p><h2 id="about-title">Built by an<br><em>independent developer.</em></h2><p>DitherRune is created and maintained by Sid-Ali Kharef, a software engineer and open-source project maintainer. The project explores browser-native image processing with an emphasis on practical tools, transparent algorithms and local-first software.</p><p>Explore the source, report an issue or contribute your own ideas.</p></div><article class="maintainer"><img src="assets/maintainer.webp" width="80" height="80" loading="lazy" alt="Sid-Ali Kharef"><div><span class="tag">FOUNDER &amp; CORE MAINTAINER</span><h3>Sid-Ali Kharef</h3><p>Software engineer · Open-source developer</p></div><div class="maintainer-links"><a href="https://sidalikharef.cc/">Portfolio →</a><a href="https://github.com/sidalikharef">GitHub →</a><a href="https://www.linkedin.com/in/sid-ali-kharef-b5195419b/">LinkedIn →</a></div><div class="community"><p>Community</p><span id="discord-community" aria-disabled="true">Discord · coming soon</span><a href="https://github.com/sidalikharef/js-image-dithering-converter-and-compression/issues">GitHub issues →</a></div></article></section>
+<section class="closing shell"><p class="eyebrow">BUILT IN THE OPEN / MIT LICENSE</p><h2>Pixel craft.<br><em>Without compromise.</em></h2><p>Explore the editor or contribute to the code. DitherRune is free and open source.</p><div class="actions"><a class="primary" href="editor.html" data-editor-link>Start creating →</a><a class="secondary" href="https://github.com/sidalikharef/js-image-dithering-converter-and-compression">View source →</a></div></section>
 </main>
 <footer class="shell"><a class="brand" href="./"><img src="assets/ditherrune.svg" alt="" width="34" height="34"><strong>DitherRune.</strong></a><p>Built by <a href="https://sidalikharef.cc/">Sid-Ali Kharef</a> · MIT licensed</p><a href="https://github.com/sidalikharef/js-image-dithering-converter-and-compression">GitHub →</a></footer>
 </body>

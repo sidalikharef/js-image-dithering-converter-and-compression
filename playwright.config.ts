@@ -22,7 +22,7 @@ export default defineConfig({
     }
   ],
   webServer: {
-    command: 'python3 -m http.server 8081 --bind 127.0.0.1',
+    command: 'npm run build && python3 -m http.server 8081 --bind 127.0.0.1',
     url: 'http://127.0.0.1:8081/',
     reuseExistingServer: !process.env.CI,
     timeout: 20_000

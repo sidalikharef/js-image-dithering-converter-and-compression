@@ -14,3 +14,10 @@ footer{display:flex;align-items:center;justify-content:space-between;gap:15px;bo
 @media(max-width:600px){.pixel-field{opacity:.22}.actions{gap:8px}.primary,.secondary{gap:10px;padding-inline:13px;font-size:14px}}
 @media(prefers-reduced-motion:no-preference){.hero-content{animation:appear .5s ease-out both}.demo{animation:appear .6s .06s ease-out both}.feature{transition:border-color .18s}.feature:hover{border-color:#647b5b}}
 @keyframes appear{from{opacity:.01;transform:translateY(8px)}to{opacity:1;transform:none}}
+
+.about{border-top:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.8fr);gap:clamp(24px,5vw,70px);padding-block:64px;align-items:center}.about h2{font-size:clamp(38px,4.7vw,65px);line-height:1.02;letter-spacing:-.055em;margin:18px 0}.about-copy>p:not(.eyebrow){font-size:17px;color:var(--muted);max-width:60ch}.maintainer{padding:28px;border:1px solid var(--line);border-radius:9px;background:var(--surface);display:grid;grid-template-columns:56px 1fr;gap:18px;align-items:center}.maintainer .tag{display:block;margin:0 0 5px;font-size:10px}.maintainer h3{font-size:27px;line-height:1.1;margin:0}.maintainer p{font-size:14px;color:var(--muted);margin:5px 0}.maintainer-links,.community{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:12px;align-items:center;border-top:1px solid var(--line);padding-top:16px;font-size:14px}.maintainer-links a,.community a{color:var(--lime);font-weight:650}.community p{width:100%;margin:0}.community span{color:var(--muted);border:1px solid var(--line);padding:6px 9px;border-radius:4px}.community [aria-disabled=true]{cursor:default}.community [aria-disabled=false]{display:none}
+@media(max-width:900px){.about{grid-template-columns:1fr;gap:24px}}
+@media(max-width:600px){.about{padding-block:40px}.maintainer{padding:18px;gap:12px}.maintainer h3{font-size:24px}.nav nav{gap:7px;font-size:13px}}
+
+.maintainer{grid-template-columns:80px 1fr}.maintainer>img{width:80px;height:80px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
+@media(max-width:600px){.maintainer{grid-template-columns:64px 1fr}.maintainer>img{width:64px;height:64px}}
