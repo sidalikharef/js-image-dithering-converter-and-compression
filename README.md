@@ -12,7 +12,8 @@
   <a href="https://ditterlab.sidalikharef.cc/">Website</a> · <a href="https://ditterlab-playground.sidalikharef.cc/">Playground</a> · <a href="https://ditterlab-playground.sidalikharef.cc/?sample=1">Try sample</a> ·
   <a href="https://sidalikharef.cc/">Portfolio</a> ·
   <a href="https://github.com/sidalikharef">GitHub</a> ·
-  <a href="https://www.linkedin.com/in/sid-ali-kharef-b5195419b/">LinkedIn</a>
+  <a href="https://www.linkedin.com/in/sid-ali-kharef-b5195419b/">LinkedIn</a> ·
+  <a href="https://discord.gg/FRwW8tH4k">Discord</a>
 </p>
 
 ![License](https://img.shields.io/badge/License-MIT-B6F36B?style=flat-square)
@@ -256,7 +257,7 @@ The reported output size is based on the actual encoded blob.
 
 ## 🏗️ Project Structure
 
-The application is built with native JavaScript ES modules and has no runtime or development package dependencies. The algorithm registry connects the nine monochrome and color-processing choices to shared validation, quantization, luminance, seeded-random, and error-diffusion utilities. Color-space conversion and distance calculations are isolated from palette validation, extraction, and quantization. The browser UI in `main.js` connects those modules to the editor controls and Canvas-based image pipeline. Node.js's built-in test runner exercises the engine, and separate scripts benchmark monochrome algorithms and color processing.
+The application is built with native JavaScript ES modules and has no runtime package dependencies; Playwright is a development-only dependency. The algorithm registry connects the nine monochrome and color-processing choices to shared validation, quantization, luminance, seeded-random, and error-diffusion utilities. Color-space conversion and distance calculations are isolated from palette validation, extraction, and quantization. The browser UI in `main.js` connects those modules to the editor controls and Canvas-based image pipeline. Node.js's built-in test runner exercises the engine, and separate scripts benchmark monochrome algorithms and color processing.
 
 ```text
 ditherrune/
@@ -342,7 +343,7 @@ ditherrune/
 
 ## 🧪 Development and Testing
 
-The application uses native JavaScript modules and Node.js's built-in testing tools. No dependency installation is required. The test suite covers the modular engine, full-color processing, exports, workers, batch queue, and editor transforms, adjustments, pipeline, presets, session persistence, preview scheduling, and worker operations.
+The application uses native JavaScript modules and Node.js's built-in testing tools. No dependency installation is required for the unit tests; install the pinned development dependencies for browser tests with `npm ci`. The test suite covers the modular engine, full-color processing, exports, workers, batch queue, and editor transforms, adjustments, pipeline, presets, session persistence, preview scheduling, and worker operations.
 
 Run the test suite:
 
@@ -413,7 +414,7 @@ Contributions, bug reports, feature ideas, and improvements are welcome.
 
 You can participate by opening a GitHub issue, suggesting a new dithering algorithm, reporting a processing bug, or proposing improvements to the editor.
 
-Please keep changes focused, document behavioral changes, and run the available tests before submitting a pull request.
+See [CONTRIBUTING.md](./CONTRIBUTING.md) for the development and review workflow, [SECURITY.md](./SECURITY.md) for responsible vulnerability reports, and [CHANGELOG.md](./CHANGELOG.md) for tracked changes. Join the [DitherRune Discord](https://discord.gg/FRwW8tH4k) for community discussion; GitHub issues remain the durable source for bugs and feature requests.
 
 **[View the repository on GitHub](https://github.com/sidalikharef/js-image-dithering-converter-and-compression)**
 
@@ -430,7 +431,7 @@ The current application declares no third-party runtime dependencies.
 <table>
 <tr>
 <td width="150" align="center" valign="top">
-<a href="https://github.com/sidalikharef"><img src="https://github.com/sidalikharef.png?size=240" width="132" alt="Sid-Ali Kharef"></a>
+<a href="https://github.com/sidalikharef"><img src="./assets/maintainer.webp" width="132" alt="Sid-Ali Kharef"></a>
 </td>
 <td valign="top">
 <strong><a href="https://sidalikharef.cc">Sid-Ali Kharef</a></strong><br>
@@ -438,7 +439,8 @@ Founder, Project Lead &amp; Core Maintainer of DitherRune.<br><br>
 <strong>Portfolio:</strong> <a href="https://sidalikharef.cc">sidalikharef.cc</a><br>
 <strong>GitHub:</strong> <a href="https://github.com/sidalikharef">@sidalikharef</a><br>
 <strong>LinkedIn:</strong> <a href="https://www.linkedin.com/in/sid-ali-kharef-b5195419b/">Sid-Ali Kharef</a><br>
-<strong>Community:</strong> Discord (coming soon) · <a href="https://github.com/sidalikharef/js-image-dithering-converter-and-compression/issues">GitHub issues</a>
+<strong>Email:</strong> <a href="mailto:sidalikharef@gmail.com">sidalikharef@gmail.com</a><br>
+<strong>Community:</strong> <a href="https://discord.gg/FRwW8tH4k">DitherRune Discord</a> · <a href="https://github.com/sidalikharef/js-image-dithering-converter-and-compression/issues">GitHub issues</a>
 </td>
 </tr>
 </table>
@@ -453,6 +455,6 @@ DitherRune is an independent open-source project. Thanks to contributors and the
 
 **[Website](https://ditterlab.sidalikharef.cc/)** · **[Playground](https://ditterlab-playground.sidalikharef.cc/)** · **[Portfolio](https://sidalikharef.cc)** · **[GitHub](https://github.com/sidalikharef)**
 
-**Open Source · MIT Licensed · Privacy First**
+**[Join Discord](https://discord.gg/FRwW8tH4k)** · **Open Source · MIT Licensed · Privacy First**
 
 </div>

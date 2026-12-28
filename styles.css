@@ -352,6 +352,10 @@ input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--color-ac
 .compare-line { pointer-events: auto; cursor: ew-resize; touch-action: none; }
 .compare-line:focus-visible { outline: 2px solid var(--color-accent-foreground); outline-offset: 3px; }
 .shortcuts-dialog { width: min(520px, calc(100vw - 32px)); max-height: min(90vh, 700px); overflow: auto; }
+.editor-community { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--color-border); }
+.editor-community h3 { margin: 0 0 6px; color: var(--color-text); font-size: 13px; }
+.editor-community p { margin: 0 0 10px; color: var(--color-text-muted); font-size: 12px; line-height: 1.5; }
+.editor-community a { display: inline-block; margin: 0 14px 6px 0; color: var(--color-text); text-decoration: underline; font-size: 12px; }
 .shortcut-list { display: grid; gap: 8px; margin: 18px 0 0; }
 .shortcut-list dt { color: var(--color-text-muted); font-size: 10px; }
 .shortcut-list dd { margin: 2px 0 0; color: var(--color-text); font-size: 10px; }
