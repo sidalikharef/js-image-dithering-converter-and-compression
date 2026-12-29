@@ -45,9 +45,13 @@ Production entry points use the DitherRune-branded hostnames. The former `ditter
 
 No installation, account, or image upload to a server required.
 
-## 📸 Historical editor screenshots
+## 📸 DitherRune screenshots
 
-These images show the previous branding and editor capabilities. Updated DitherRune screenshots will be added after review.
+The landing, dark/light editor and mobile editor captures reflect the current DitherRune branding. Additional feature captures below illustrate the editor capabilities and may show the former branding.
+
+| Landing — Desktop | Landing — Mobile |
+|---|---|
+| ![DitherRune desktop landing](./assets/screenshots/landing-desktop.png) | ![DitherRune mobile landing](./assets/screenshots/landing-mobile.png) |
 
 | Editor — Dark Theme | Editor — Light Theme |
 |---|---|
