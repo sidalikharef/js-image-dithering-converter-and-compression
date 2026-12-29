@@ -4,13 +4,14 @@ Production topology:
 
 | Host | Static root | Entry |
 |---|---|---|
-| `https://ditterlab.sidalikharef.cc/` | `dist/landing` | Marketing and real sample demo |
-| `https://ditterlab-playground.sidalikharef.cc/` | `dist/playground` | Editor at root, `/?sample=1` |
-| Existing landing `/editor.html` | `dist/landing/editor.html` | Working legacy editor with opt-in new playground link |
+| `https://diterrune.sidalikharef.cc/` | `dist/landing` | Marketing and real sample demo |
+| `https://diterrune-playground.sidalikharef.cc/` | `dist/playground` | Editor at root, `/?sample=1` |
+| New landing `/editor.html` | `dist/landing/editor.html` | Working legacy editor with opt-in new playground link |
 | Playground `/editor.html` | `dist/playground/editor.html` | Working compatibility alias |
+| Former `ditterlab.sidalikharef.cc` and `ditterlab-playground.sidalikharef.cc` | Corresponding static roots | Optional compatibility aliases; no automatic redirect or data migration |
 | GitHub Pages source/fallback | repository source or `dist/pages` | Same-origin landing and `editor.html?sample=1` |
 
-Both production roots are complete static copies (assets, editor engine, native ES module workers), so no CORS configuration, backend, login, credentials, shared cookies, or external runtime dependencies are required. The legacy editor intentionally remains at its old origin: no silent redirection or browser-data migration. Browser storage is scoped to each origin. Users can export/import presets or custom palettes, but must reselect a source file. The sample link contains only a boolean `sample=1`, not private data. Keep the same hostname and scheme to retain stored preferences on each origin. The original repository and asset URLs remain unchanged.
+Both production roots are complete static copies (assets, editor engine, native ES module workers), so no CORS configuration, backend, login, credentials, shared cookies, or external runtime dependencies are required. The legacy editor intentionally remains at its old origin: no silent redirection or browser-data migration. Browser storage is scoped to each origin. Users can export/import presets or custom palettes, but must reselect a source file. The sample link contains only a boolean `sample=1`, not private data. Keep the same hostname and scheme to retain stored preferences on each origin. The repository path and relative asset paths remain unchanged. The new canonical hostnames replace the old DitherLab branding. The supplied Nginx configuration accepts the old hosts as aliases; preserve their existing Cloudflare routes if desired for browser data continuity, but route the two new hosts explicitly. Do not redirect an old editor origin before users have exported any stored presets or palettes.
 
 ## Build and check
 
@@ -27,7 +28,7 @@ Alternatively, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE=/absolute/path/to/chromium` f
 
 ## Deploy to an existing SSH server
 
-Use the actual approved branch and deployed SHA, not a guessed branch or root folder. Discover the existing DitherRune project/tunnel and examine compose/port bindings, Nginx config, and Cloudflare hostname routes read-only first. No current server path or port has been verified in this repository. Do not repoint the original hostname until both static roots are ready and the planned legacy path checks pass.
+Use the actual approved branch and deployed SHA, not a guessed branch or root folder. Discover the existing DitherRune project/tunnel and examine compose/port bindings, Nginx config, and Cloudflare hostname routes read-only first. No current server path or port has been verified in this repository. Do not remove or repoint an existing hostname until both new static roots and compatibility path checks pass.
 
 A single static server may serve two virtual hosts. An optional Docker Compose and Nginx configuration is supplied in [deploy](../deploy/) and requires a deliberately selected available loopback port. Choose it only after verifying conflicts (e.g. `ss -lnt`); preserve existing tunnel/other services. If the existing server can serve both roots, reuse that instead of installing a parallel stack.
 
@@ -39,10 +40,10 @@ docker compose -f deploy/compose.yml config
 docker compose -f deploy/compose.yml up -d
 docker compose -f deploy/compose.yml ps
 # Verify specific hosts using Host headers before touching any ingress:
-curl -fsS -H 'Host: ditterlab.sidalikharef.cc' "http://127.0.0.1:$DITHERRUNE_PORT/" | grep 'Make every'
-curl -fsS -H 'Host: ditterlab-playground.sidalikharef.cc' "http://127.0.0.1:$DITHERRUNE_PORT/"
-curl -fsS -H 'Host: ditterlab.sidalikharef.cc' "http://127.0.0.1:$DITHERRUNE_PORT/editor.html?sample=1"
-curl -fsS -H 'Host: ditterlab-playground.sidalikharef.cc' "http://127.0.0.1:$DITHERRUNE_PORT/src/workers/image-worker.mjs"
+curl -fsS -H 'Host: diterrune.sidalikharef.cc' "http://127.0.0.1:$DITHERRUNE_PORT/" | grep 'Make every'
+curl -fsS -H 'Host: diterrune-playground.sidalikharef.cc' "http://127.0.0.1:$DITHERRUNE_PORT/"
+curl -fsS -H 'Host: diterrune.sidalikharef.cc' "http://127.0.0.1:$DITHERRUNE_PORT/editor.html?sample=1"
+curl -fsS -H 'Host: diterrune-playground.sidalikharef.cc' "http://127.0.0.1:$DITHERRUNE_PORT/src/workers/image-worker.mjs"
 ```
 
 Check JavaScript module MIME type (including `.mjs`), PNG assets, and actual browser processing from the built directories. Configure each approved Cloudflare Tunnel public hostname to the chosen loopback origin with its specific Host header preserved. Keep default unknown-host response 404. If adding a route requires account access or conflict resolution, stop and report the exact action required. Do not enable unrelated paid settings, origin exposure, blanket authentication, or alter other DNS/Cloudflare routes.
