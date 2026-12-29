@@ -157,7 +157,7 @@ The landing, dark/light editor and mobile editor captures reflect the current Di
 
 ### Option 1 — Use the Online Studio
 
-Open the new Playground once deployment is verified:
+Open the Playground:
 
 **https://ditherrune-playground.sidalikharef.cc/**
 
