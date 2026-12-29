@@ -9,7 +9,7 @@
 <p>A privacy-first monochrome and full-color dithering studio for creating and comparing pixel artwork in your browser.</p>
 
 <p>
-  <a href="https://ditterlab.sidalikharef.cc/">Website</a> · <a href="https://ditterlab-playground.sidalikharef.cc/">Playground</a> · <a href="https://ditterlab-playground.sidalikharef.cc/?sample=1">Try sample</a> ·
+  <a href="https://diterrune.sidalikharef.cc/">Website</a> · <a href="https://diterrune-playground.sidalikharef.cc/">Playground</a> · <a href="https://diterrune-playground.sidalikharef.cc/?sample=1">Try sample</a> ·
   <a href="https://sidalikharef.cc/">Portfolio</a> ·
   <a href="https://github.com/sidalikharef">GitHub</a> ·
   <a href="https://www.linkedin.com/in/sid-ali-kharef-b5195419b/">LinkedIn</a> ·
@@ -39,9 +39,9 @@ Designed for developers, digital artists, designers, and anyone interested in ex
 
 ### 🌐 Try It Online
 
-**[Website](https://ditterlab.sidalikharef.cc/)** · **[Open the Playground →](https://ditterlab-playground.sidalikharef.cc/)** · [Try sample artwork](https://ditterlab-playground.sidalikharef.cc/?sample=1)
+**[Website](https://diterrune.sidalikharef.cc/)** · **[Open the Playground →](https://diterrune-playground.sidalikharef.cc/)** · [Try sample artwork](https://diterrune-playground.sidalikharef.cc/?sample=1)
 
-The planned production deployment uses the original domain as the marketing site and the new Playground domain for the editor at its own root. After deployment is approved and verified, these links become the production entry points. The old `/editor.html` continues to work and retains existing settings on the original origin. Browser storage is origin-specific: the new Playground starts with independent settings. Export/import custom palettes and editor presets if you want to move them. Source images are never transferred between domains. For local development and GitHub Pages, the same-origin editor is at `editor.html`.
+The new DitherRune-branded hostnames are the intended production entry points; DNS and deployment verification are pending. Keep the former `ditterlab.sidalikharef.cc` and `ditterlab-playground.sidalikharef.cc` hosts as optional compatibility aliases, including `/editor.html`, so visitors can retain their original browser settings when the owner preserves those routes. Browser storage is origin-specific: the new Playground starts with independent settings. Export/import custom palettes and editor presets if you want to move them. Source images are never transferred between domains. For local development and GitHub Pages, the same-origin editor is at `editor.html`.
 
 No installation, account, or image upload to a server required.
 
@@ -153,9 +153,9 @@ These images show the previous branding and editor capabilities. Updated DitherR
 
 ### Option 1 — Use the Online Studio
 
-Open the live application:
+Open the new Playground once deployment is verified:
 
-**https://ditterlab-playground.sidalikharef.cc/**
+**https://diterrune-playground.sidalikharef.cc/**
 
 Import an image, adjust the dithering parameters, compare the result, and export your optimized artwork.
 
@@ -453,7 +453,7 @@ DitherRune is an independent open-source project. Thanks to contributors and the
 
 ### Make every pixel count.
 
-**[Website](https://ditterlab.sidalikharef.cc/)** · **[Playground](https://ditterlab-playground.sidalikharef.cc/)** · **[Portfolio](https://sidalikharef.cc)** · **[GitHub](https://github.com/sidalikharef)**
+**[Website](https://diterrune.sidalikharef.cc/)** · **[Playground](https://diterrune-playground.sidalikharef.cc/)** · **[Portfolio](https://sidalikharef.cc)** · **[GitHub](https://github.com/sidalikharef)**
 
 **[Join Discord](https://discord.gg/FRwW8tH4k)** · **Open Source · MIT Licensed · Privacy First**
 
