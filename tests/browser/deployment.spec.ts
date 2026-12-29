@@ -1,14 +1,16 @@
 import {expect,test,type BrowserContext} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {resolve,extname} from 'node:path';
-const landingOrigin='https://ditterlab.sidalikharef.cc';
-const playgroundOrigin='https://ditterlab-playground.sidalikharef.cc';
+const landingOrigin='https://diterrune.sidalikharef.cc';
+const oldLanding='https://ditterlab.sidalikharef.cc';
+const oldPlayground='https://ditterlab-playground.sidalikharef.cc';
+const playgroundOrigin='https://diterrune-playground.sidalikharef.cc';
 const types:Record<string,string>={'.html':'text/html','.css':'text/css','.js':'application/javascript','.mjs':'application/javascript','.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml'};
 // Serve the two production fixture hostnames from the built roots. No live DNS/TLS access.
 async function serveBuiltHosts(context:BrowserContext){
- await context.route('https://ditterlab*.sidalikharef.cc/**',async route=>{
+ await context.route(/https:\/\/(?:diterrune|ditterlab)(?:-playground)?\.sidalikharef\.cc\//,async route=>{
   const url=new URL(route.request().url());
-  const name=url.origin===landingOrigin?'landing':url.origin===playgroundOrigin?'playground':null;
+  const name=[landingOrigin,oldLanding].includes(url.origin)?'landing':[playgroundOrigin,oldPlayground].includes(url.origin)?'playground':null;
   if(!name)return route.abort();
   const root=resolve('dist',name);
   const path=resolve(root,'.'+(url.pathname.endsWith('/')?url.pathname+'index.html':url.pathname));
@@ -44,7 +46,7 @@ test('built host entry points route correctly and process the real sample',async
 });
 test('legacy editor and new alias work, storage stays on each origin',async({page,context})=>{
  await serveBuiltHosts(context);
- await page.goto(landingOrigin+'/editor.html?sample=1');
+ await page.goto(oldLanding+'/editor.html?sample=1');
  await expect(page.locator('#status')).toContainText('Preview ready');
  await expect(page.locator('[data-legacy-playground]')).toBeVisible();
  await page.evaluate(()=>localStorage.setItem('ditherrune-origin-check','old-origin'));
@@ -52,8 +54,11 @@ test('legacy editor and new alias work, storage stays on each origin',async({pag
  await expect(page.locator('#status')).toContainText('Preview ready');
  expect(await page.evaluate(()=>localStorage.getItem('ditherrune-origin-check'))).toBeNull();
  await expect(page.locator('[data-legacy-playground]')).toBeHidden();
- await page.goto(landingOrigin+'/editor.html');
+ await page.goto(oldLanding+'/editor.html');
  expect(await page.evaluate(()=>localStorage.getItem('ditherrune-origin-check'))).toBe('old-origin');
+ await page.goto(oldPlayground+'/?sample=1');
+ await expect(page.locator('#status')).toContainText('Preview ready');
+ await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href',playgroundOrigin+'/');
 });
 test('Pages built fallback supports a nested repository path',async({page})=>{
  await page.goto('/dist/pages/');
