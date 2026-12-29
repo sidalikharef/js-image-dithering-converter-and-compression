@@ -4,8 +4,8 @@ import {fileURLToPath} from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const out = join(root, 'dist');
-const landingOrigin = 'https://ditterlab.sidalikharef.cc/';
-const playgroundOrigin = 'https://ditterlab-playground.sidalikharef.cc/';
+const landingOrigin = 'https://diterrune.sidalikharef.cc/';
+const playgroundOrigin = 'https://diterrune-playground.sidalikharef.cc/';
 const shared = ['assets', 'src', 'core.mjs', 'main.js', 'styles.css'];
 const marketing = ['landing.js', 'landing.css'];
 const landing = await readFile(join(root, 'index.html'), 'utf8');
