@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Changed canonical website and Playground hostnames to the new DitherRune domains, preserved old-host aliases and existing editor storage keys, and removed the visible legacy editor label.
+
 - Added the founder and maintainer contact details and official DitherRune community invitation to the landing page, README and editor help.
 - Added contribution and responsible vulnerability reporting guidance; clarified development-only tooling and deployment checks.
 
