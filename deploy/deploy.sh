@@ -41,13 +41,13 @@ cd "$DEPLOY_ROOT"
 DITHERRUNE_PORT="$PORT" docker compose -p "$COMPOSE_PROJECT" -f deploy/compose.yml up -d
 
 sleep 2
-for host in diterrune.sidalikharef.cc diterrune-playground.sidalikharef.cc ditterlab.sidalikharef.cc ditterlab-playground.sidalikharef.cc; do
+for host in ditherrune.sidalikharef.cc ditherrune-playground.sidalikharef.cc ditterlab.sidalikharef.cc ditterlab-playground.sidalikharef.cc; do
   code=$(curl -sS -o /dev/null -w "%{http_code}" -H "Host: $host" "http://127.0.0.1:${PORT}/" || true)
   echo "health $host => $code"
   [ "$code" = "200" ] || { echo "FAIL: $host"; exit 1; }
 done
-curl -fsS -H "Host: diterrune.sidalikharef.cc" "http://127.0.0.1:${PORT}/" | grep -q "DitherRune"
-curl -fsS -H "Host: diterrune-playground.sidalikharef.cc" "http://127.0.0.1:${PORT}/" | grep -q "DitherRune Playground"
+curl -fsS -H "Host: ditherrune.sidalikharef.cc" "http://127.0.0.1:${PORT}/" | grep -q "DitherRune"
+curl -fsS -H "Host: ditherrune-playground.sidalikharef.cc" "http://127.0.0.1:${PORT}/" | grep -q "DitherRune Playground"
 echo "OK: local container verified"
 
 # Optional: sync legacy static dir only if it exists and is writable.

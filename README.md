@@ -9,7 +9,7 @@
 <p>A privacy-first monochrome and full-color dithering studio for creating and comparing pixel artwork in your browser.</p>
 
 <p>
-  <a href="https://diterrune.sidalikharef.cc/">Website</a> · <a href="https://diterrune-playground.sidalikharef.cc/">Playground</a> · <a href="https://diterrune-playground.sidalikharef.cc/?sample=1">Try sample</a> ·
+  <a href="https://ditherrune.sidalikharef.cc/">Website</a> · <a href="https://ditherrune-playground.sidalikharef.cc/">Playground</a> · <a href="https://ditherrune-playground.sidalikharef.cc/?sample=1">Try sample</a> ·
   <a href="https://sidalikharef.cc/">Portfolio</a> ·
   <a href="https://github.com/sidalikharef">GitHub</a> ·
   <a href="https://www.linkedin.com/in/sid-ali-kharef-b5195419b/">LinkedIn</a> ·
@@ -39,7 +39,7 @@ Designed for developers, digital artists, designers, and anyone interested in ex
 
 ### 🌐 Try It Online
 
-**[Website](https://diterrune.sidalikharef.cc/)** · **[Open the Playground →](https://diterrune-playground.sidalikharef.cc/)** · [Try sample artwork](https://diterrune-playground.sidalikharef.cc/?sample=1)
+**[Website](https://ditherrune.sidalikharef.cc/)** · **[Open the Playground →](https://ditherrune-playground.sidalikharef.cc/)** · [Try sample artwork](https://ditherrune-playground.sidalikharef.cc/?sample=1)
 
 Production entry points use the DitherRune-branded hostnames. The former `ditterlab.sidalikharef.cc` host is kept as a compatibility alias (same landing/editor build) so existing browser-saved settings remain available on that origin; browser storage is origin-specific and is not migrated automatically. Export/import custom palettes and editor presets if you want to move them. Source images are never transferred between domains. For local development and GitHub Pages, the same-origin editor is at `editor.html`.
 
@@ -155,7 +155,7 @@ These images show the previous branding and editor capabilities. Updated DitherR
 
 Open the new Playground once deployment is verified:
 
-**https://diterrune-playground.sidalikharef.cc/**
+**https://ditherrune-playground.sidalikharef.cc/**
 
 Import an image, adjust the dithering parameters, compare the result, and export your optimized artwork.
 
@@ -453,7 +453,7 @@ DitherRune is an independent open-source project. Thanks to contributors and the
 
 ### Make every pixel count.
 
-**[Website](https://diterrune.sidalikharef.cc/)** · **[Playground](https://diterrune-playground.sidalikharef.cc/)** · **[Portfolio](https://sidalikharef.cc)** · **[GitHub](https://github.com/sidalikharef)**
+**[Website](https://ditherrune.sidalikharef.cc/)** · **[Playground](https://ditherrune-playground.sidalikharef.cc/)** · **[Portfolio](https://sidalikharef.cc)** · **[GitHub](https://github.com/sidalikharef)**
 
 **[Join Discord](https://discord.gg/FRwW8tH4k)** · **Open Source · MIT Licensed · Privacy First**
 

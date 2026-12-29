@@ -1,8 +1,8 @@
 import {expect,test,type BrowserContext} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {resolve,extname} from 'node:path';
-const landingOrigin='https://diterrune.sidalikharef.cc';
-const playgroundOrigin='https://diterrune-playground.sidalikharef.cc';
+const landingOrigin='https://ditherrune.sidalikharef.cc';
+const playgroundOrigin='https://ditherrune-playground.sidalikharef.cc';
 const oldLanding='https://ditterlab.sidalikharef.cc';
 const oldPlayground='https://ditterlab-playground.sidalikharef.cc';
 const types:Record<string,string>={'.html':'text/html','.css':'text/css','.js':'application/javascript','.mjs':'application/javascript','.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml'};
