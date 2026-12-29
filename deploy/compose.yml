@@ -10,7 +10,7 @@ services:
       - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "wget --spider -q --header='Host: ditterlab.sidalikharef.cc' http://127.0.0.1:8080/ && wget --spider -q --header='Host: ditterlab-playground.sidalikharef.cc' http://127.0.0.1:8080/"]
+      test: ["CMD-SHELL", "wget --spider -q --header='Host: diterrune.sidalikharef.cc' http://127.0.0.1:8080/ && wget --spider -q --header='Host: diterrune-playground.sidalikharef.cc' http://127.0.0.1:8080/"]
       interval: 30s
       timeout: 5s
       retries: 3
