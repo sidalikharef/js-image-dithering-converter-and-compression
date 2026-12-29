@@ -4,8 +4,8 @@ Production topology:
 
 | Host | Static root | Entry |
 |---|---|---|
-| `https://diterrune.sidalikharef.cc/` | `dist/landing` | Marketing and real sample demo |
-| `https://diterrune-playground.sidalikharef.cc/` | `dist/playground` | Editor at root, `/?sample=1` |
+| `https://ditherrune.sidalikharef.cc/` | `dist/landing` | Marketing and real sample demo |
+| `https://ditherrune-playground.sidalikharef.cc/` | `dist/playground` | Editor at root, `/?sample=1` |
 | New landing `/editor.html` | `dist/landing/editor.html` | Working legacy editor with opt-in new playground link |
 | Playground `/editor.html` | `dist/playground/editor.html` | Working compatibility alias |
 | Former `ditterlab.sidalikharef.cc` and `ditterlab-playground.sidalikharef.cc` | Corresponding static roots | Optional compatibility aliases; no automatic redirect or data migration |
@@ -40,10 +40,10 @@ docker compose -f deploy/compose.yml config
 docker compose -f deploy/compose.yml up -d
 docker compose -f deploy/compose.yml ps
 # Verify specific hosts using Host headers before touching any ingress:
-curl -fsS -H 'Host: diterrune.sidalikharef.cc' "http://127.0.0.1:$DITHERRUNE_PORT/" | grep 'Make every'
-curl -fsS -H 'Host: diterrune-playground.sidalikharef.cc' "http://127.0.0.1:$DITHERRUNE_PORT/"
-curl -fsS -H 'Host: diterrune.sidalikharef.cc' "http://127.0.0.1:$DITHERRUNE_PORT/editor.html?sample=1"
-curl -fsS -H 'Host: diterrune-playground.sidalikharef.cc' "http://127.0.0.1:$DITHERRUNE_PORT/src/workers/image-worker.mjs"
+curl -fsS -H 'Host: ditherrune.sidalikharef.cc' "http://127.0.0.1:$DITHERRUNE_PORT/" | grep 'Make every'
+curl -fsS -H 'Host: ditherrune-playground.sidalikharef.cc' "http://127.0.0.1:$DITHERRUNE_PORT/"
+curl -fsS -H 'Host: ditherrune.sidalikharef.cc' "http://127.0.0.1:$DITHERRUNE_PORT/editor.html?sample=1"
+curl -fsS -H 'Host: ditherrune-playground.sidalikharef.cc' "http://127.0.0.1:$DITHERRUNE_PORT/src/workers/image-worker.mjs"
 ```
 
 Check JavaScript module MIME type (including `.mjs`), PNG assets, and actual browser processing from the built directories. Configure each approved Cloudflare Tunnel public hostname to the chosen loopback origin with its specific Host header preserved. Keep default unknown-host response 404. If adding a route requires account access or conflict resolution, stop and report the exact action required. Do not enable unrelated paid settings, origin exposure, blanket authentication, or alter other DNS/Cloudflare routes.
