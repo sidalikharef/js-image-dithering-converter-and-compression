@@ -79,6 +79,10 @@ The landing, dark/light editor and mobile editor captures reflect the current Di
 
 ![Responsive mobile editor with export and processing controls](./assets/screenshots/mobile-editor.png)
 
+| Non-destructive crop | Restored portable project |
+|---|---|
+| ![Crop and aspect-ratio controls](./assets/screenshots/crop-editor.png) | ![Restored portable project](./assets/screenshots/portable-project.png) |
+
 > Screenshots show the actual application and repository sample artwork. The batch screenshots show queued and actively processing states, not a completed archive.
 
 ## ⚡ Features
