@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added a non-destructive tile inspector with repeated texture preview, boundary guides, and exact visible RGBA edge-match counts.
+
 - Added installable offline studio for built editor roots, version-verified static caching, and local-only editing/export.
 
 - Added non-destructive crop with aspect presets, precise resize controls and undo/redo.
