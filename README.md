@@ -150,6 +150,10 @@ The landing, dark/light editor and mobile editor captures reflect the current Di
 - Browser-based image processing.
 - No third-party runtime dependencies.
 
+### 📲 Install and work offline
+
+Open the built Playground once online and wait for “Offline ready.” Use the Install DitherRune button (when offered) or your browser’s Install app / Add to Home Screen menu. The installed static editor, workers, and sample are cached locally; import, crop, dither and export without a connection. Your own images and project files are never cached by the service worker or uploaded. Save an explicit .drune project before closing. Browser storage eviction may require reconnecting. New builds activate normally when older editor tabs close; no forced reload.
+
 ### 🔒 Privacy First
 
 - No account required.
@@ -398,6 +402,7 @@ The worker benchmark reports median direct processing, worker compute, worker en
 
 Phase E's core performance and export features are implemented: worker-backed previews, resolution-bounded previews, full-resolution format-aware export, measured target-size search, a bounded batch queue, and ZIP download. The following phases remain future work:
 
+- **Pixel-art studio —** sprite sheets, tile/grid previews, pixel-perfect exports, and game-engine workflows.
 - **Phase F — Developer toolkit:** TypeScript SDK, NPM library, CLI, and monorepo.
 - **Phase G — DitherRune experiment workspace:** A dedicated space for future image-processing experiments.
 - **Phase H — Sidali AutoLab:** Local-first intelligent optimization agents for exploring image-processing settings.
@@ -417,7 +422,7 @@ Phase E's core performance and export features are implemented: worker-backed pr
 - The interactive preview is capped at 1024 pixels on its longest side; export independently processes the full selected dimensions.
 - Browser Canvas dimensions, memory limits, worker support, and encoder behavior vary.
 - A CLI, TypeScript packages, and AI optimization agents are not yet available; see the future roadmap.
-- Offline PWA support is not implemented.
+- Offline studio requires a successful online first visit to a built HTTPS editor (or localhost). Browser support and storage retention vary; source-only development does not install a service worker.
 
 ## 🤝 Contributing
 

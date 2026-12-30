@@ -1,6 +1,7 @@
 import {expect,test,type BrowserContext} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {resolve,extname} from 'node:path';
+test.use({serviceWorkers:'block'});
 const landingOrigin='https://ditherrune.sidalikharef.cc';
 const playgroundOrigin='https://ditherrune-playground.sidalikharef.cc';
 const oldLanding='https://ditterlab.sidalikharef.cc';
