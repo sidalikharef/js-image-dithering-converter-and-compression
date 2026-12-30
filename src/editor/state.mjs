@@ -7,6 +7,7 @@ export const EDITOR_STATE_VERSION = 1;
 
 export const DEFAULT_SETTINGS = Object.freeze({
   width: 1200,
+  outputHeight: 0,
   grain: 4,
   threshold: 128,
   contrast: 1,
@@ -42,6 +43,7 @@ const ALGORITHM_IDS = Object.freeze(ALGORITHMS.map(algorithm => algorithm.id));
 
 const NUMERIC_FIELDS = Object.freeze({
   width: {min: 1, max: 20000, default: 1200, integer: true},
+  outputHeight: {min: 0, max: 20000, default: 0, integer: true},
   grain: {min: 1, max: 16, default: 4, integer: true},
   threshold: {min: 0, max: 255, default: 128},
   contrast: {min: 0, max: 4, default: 1},

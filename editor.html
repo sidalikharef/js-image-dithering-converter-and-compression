@@ -56,6 +56,12 @@
             <input id="file" type="file" accept="image/*" aria-label="Choose an image to process" />
           </label>
           <div class="source-actions"><span id="sourceName">No image selected</span></div>
+          <div class="geometry-actions crop-actions">
+            <button class="text-button" id="openProject" type="button">Open project</button>
+            <button class="text-button" id="saveProject" type="button" disabled>Save project</button>
+            <input id="projectFile" type="file" accept=".drune,application/vnd.ditherrune.project" hidden />
+          </div>
+          <p class="palette-message" id="projectStatus" role="status" aria-live="polite">Keep your source and edit settings in a portable .drune file.</p>
         </section>
 
         <section class="tool-section">
@@ -66,7 +72,18 @@
           </div>
           <div class="control">
             <label for="width">Width <output id="widthValue">1200 px</output></label>
-            <input id="width" type="range" min="300" max="2400" step="100" value="1200" />
+            <input id="width" type="number" min="1" max="20000" step="1" value="1200" inputmode="numeric" />
+            <input id="outputHeight" type="hidden" value="0" />
+          </div>
+          <div class="control">
+            <label for="resizeHeight">Height <output id="heightValue">Auto</output></label>
+            <input id="resizeHeight" type="number" min="1" max="20000" step="1" inputmode="numeric" disabled />
+          </div>
+          <label class="resize-lock"><input id="resizeLock" type="checkbox" checked /> Preserve crop aspect ratio</label>
+          <div class="control">
+            <label for="resizePreset">Quick size</label>
+            <select id="resizePreset"><option value="">Choose a width…</option><option value="source">Crop's original dimensions</option><option value="512">512 px</option><option value="1080">1080 px</option><option value="1920">1920 px</option><option value="3840">3840 px</option></select>
+            <small>Maximum 20 megapixels per export.</small>
           </div>
           <div class="control">
             <label for="grain">Pixel size <output id="grainValue">4 × 4 px</output></label>
@@ -199,6 +216,11 @@
             <button class="text-button" type="button" data-geometry="reset" title="Reset orientation">Reset</button>
           </div>
           <p class="geometry-label" id="geometryLabel">Original orientation</p>
+          <div class="geometry-actions crop-actions">
+            <button class="text-button" id="cropOpen" type="button" disabled>Crop image</button>
+            <button class="text-button" id="cropReset" type="button" disabled>Remove crop</button>
+          </div>
+          <p class="geometry-label" id="cropLabel" aria-live="polite">Full image · non-destructive</p>
         </section>
         <section class="tool-section adjustments-section">
           <h2>Adjustments</h2>
@@ -284,10 +306,11 @@
                 <button class="text-button" id="resetPalette" type="button">Reset edits</button>
               </div>
               <div class="palette-actions">
-                <button class="text-button" id="importPalette" type="button">Import JSON</button>
-                <button class="text-button" id="exportPalette" type="button">Export JSON</button>
-                <input id="paletteFile" type="file" accept="application/json,.json" hidden />
+                <button class="text-button" id="importPalette" type="button">Import palette</button>
+                <button class="text-button" id="exportPalette" type="button">Export palette</button>
+                <input id="paletteFile" type="file" accept=".json,.gpl,.hex,.txt,.css,application/json,text/plain,text/css" hidden />
               </div>
+              <div class="control"><label for="paletteExportFormat">Palette export format</label><select id="paletteExportFormat"><option value="json">JSON · DitherRune</option><option value="gpl">GPL · GIMP / Krita</option><option value="hex">HEX · Plain colors</option><option value="css">CSS · Color variables</option></select></div>
               <p class="palette-message" id="paletteMessage" role="status" aria-live="polite"></p>
             </details>
             <details class="palette-details">
@@ -334,6 +357,7 @@
             <label for="exportFormat">Format</label>
             <select id="exportFormat" aria-label="Choose export format">
               <option value="png">PNG · Lossless</option>
+              <option value="indexed-png">Indexed PNG · Up to 256 RGBA colors</option>
               <option value="jpeg">JPEG</option>
               <option value="webp" selected>WebP</option>
               <option value="avif" disabled>AVIF · Checking support…</option>
@@ -416,7 +440,7 @@
         <label class="batch-add-button" for="batchFiles">Add images</label>
         <input id="batchFiles" type="file" accept="image/*" multiple hidden />
         <label for="batchPreset">Shared preset<select id="batchPreset"><option value="">Use current settings</option></select></label>
-        <label for="batchFormat">Export format<select id="batchFormat"><option value="png">PNG</option><option value="jpeg">JPEG</option><option value="webp" selected>WebP</option><option value="avif" disabled>AVIF</option></select></label>
+        <label for="batchFormat">Export format<select id="batchFormat"><option value="png">PNG</option><option value="indexed-png">Indexed PNG</option><option value="jpeg">JPEG</option><option value="webp" selected>WebP</option><option value="avif" disabled>AVIF</option></select></label>
         <label for="batchQuality">Lossy quality<input id="batchQuality" type="range" min="0.1" max="1" step="0.05" value="0.75" /></label>
         <button class="export-button" id="batchStart" type="button">Start queue</button>
         <button class="text-button" id="batchPause" type="button">Pause</button>
@@ -427,6 +451,26 @@
       <div class="batch-summary" id="batchSummary" aria-live="polite">No images queued.</div>
       <p class="compare-dialog-status" id="batchStatus" role="status" aria-live="polite">Add up to 100 images. Files are processed locally.</p>
       <div class="batch-list" id="batchList"></div>
+    </dialog>
+    <dialog id="cropDialog" class="algorithm-compare-dialog crop-dialog" aria-labelledby="cropTitle">
+      <div class="compare-dialog-header">
+        <div><span class="eyebrow">NON-DESTRUCTIVE EDIT</span><h2 id="cropTitle">Crop image</h2></div>
+        <button class="icon-button" id="cropClose" type="button" aria-label="Cancel crop">×</button>
+      </div>
+      <p class="compare-dialog-status">Drag to select a region, or use the precise source-pixel fields. Rotation and mirroring are applied after cropping.</p>
+      <div class="crop-preview"><canvas id="cropCanvas" aria-hidden="true"></canvas></div>
+      <div class="crop-grid">
+        <div class="control"><label for="cropRatio">Aspect ratio</label><select id="cropRatio"><option value="">Freeform</option><option value="1">1:1 · Square</option><option value="1.3333333333333333">4:3</option><option value="1.5">3:2</option><option value="1.7777777777777777">16:9 · Landscape</option><option value="0.5625">9:16 · Portrait</option></select></div>
+        <div class="control"><label for="cropX">Left (px)</label><input id="cropX" type="number" min="0" step="1" inputmode="numeric" /></div>
+        <div class="control"><label for="cropY">Top (px)</label><input id="cropY" type="number" min="0" step="1" inputmode="numeric" /></div>
+        <div class="control"><label for="cropWidth">Width (px)</label><input id="cropWidth" type="number" min="1" step="1" inputmode="numeric" /></div>
+        <div class="control"><label for="cropHeight">Height (px)</label><input id="cropHeight" type="number" min="1" step="1" inputmode="numeric" /></div>
+      </div>
+      <p class="compare-dialog-status" id="cropStatus" role="status" aria-live="polite"></p>
+      <div class="geometry-actions">
+        <button class="text-button" id="cropFull" type="button">Full source</button>
+        <button class="export-button" id="cropApply" type="button">Apply crop</button>
+      </div>
     </dialog>
     <dialog id="shortcutsDialog" class="algorithm-compare-dialog shortcuts-dialog" aria-labelledby="shortcutsTitle">
       <div class="compare-dialog-header">
