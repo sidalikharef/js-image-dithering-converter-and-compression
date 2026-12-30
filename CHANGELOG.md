@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Redesigned the website and Playground around a premium graphite and acid-lime pixel-studio identity, with a working local live preview, actual editor captures, honest creator workflows, and the local Node CLI example.
+
 - Added full-resolution sprite-sheet slicing with offsets and spacing, complete transparent PNG frames, ZIP download and coordinate manifest.
 - Added a dependency-free, local Node CLI for deterministic batch PNG dithering with built-in/custom palettes and RGBA or indexed output.
 - Joint deployment now runs the complete unit suite before copying both static roots.

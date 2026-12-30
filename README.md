@@ -25,7 +25,7 @@
 
 ---
 
-![DitherRune — Graphite, Electric Lime, and the DitherRune symbol](./assets/social-preview.png)
+![DitherRune — Graphite, Acid Lime, and the linked pixel-rune symbol](./assets/social-preview.png)
 
 ## ✨ Overview
 
@@ -61,7 +61,7 @@ The Playground can also be installed for local offline work after a successful o
 
 ## 📸 DitherRune screenshots
 
-These are actual DitherRune captures using the bundled sample art. The landing, dark/light editor and mobile editor images show the DitherRune identity; some older feature captures illustrate earlier versions of the same tools and may show the former branding.
+These are actual DitherRune captures using the bundled sample art, with the current graphite and acid-lime identity. The gallery focuses on the current landing, desktop and mobile editor, precise crop, restored project, texture diagnostics and sprite-sheet tools.
 
 | Landing — Desktop | Landing — Mobile |
 |---|---|
@@ -71,35 +71,17 @@ These are actual DitherRune captures using the bundled sample art. The landing, 
 |---|---|
 | ![DitherRune dark editor](./assets/screenshots/editor-dark.png) | ![DitherRune light editor](./assets/screenshots/editor-light.png) |
 
-| Algorithm Comparison | Color Palette Studio |
-|---|---|
-| ![Dither algorithm comparison](./assets/screenshots/algorithm-comparison.png) | ![Color Palette Studio](./assets/screenshots/color-studio.png) |
-
-| Game Boy Palette | Custom Palette Editor |
-|---|---|
-| ![Game Boy palette processing](./assets/screenshots/gameboy-palette.png) | ![Custom palette editor](./assets/screenshots/custom-palette.png) |
-
-| Palette Comparison | Mobile Color Studio |
-|---|---|
-| ![Palette comparison workspace](./assets/screenshots/palette-comparison.png) | ![Color Palette Studio on mobile](./assets/screenshots/mobile-color-studio.png) |
-
-| Worker Processing | Advanced Export |
-|---|---|
-| ![Worker-backed processing in the editor](./assets/screenshots/worker-processing.png) | ![Advanced format-aware export](./assets/screenshots/advanced-export.png) |
-
-| Batch Workspace | Batch Processing |
-|---|---|
-| ![Queued batch conversion](./assets/screenshots/batch-workspace.png) | ![Batch conversion in progress](./assets/screenshots/batch-processing.png) |
-
 ![Responsive mobile editor with export and processing controls](./assets/screenshots/mobile-editor.png)
 
 | Non-destructive crop | Restored portable project |
 |---|---|
 | ![Crop and aspect-ratio controls](./assets/screenshots/crop-editor.png) | ![Restored portable project](./assets/screenshots/portable-project.png) |
 
-![Full-resolution sprite-sheet grid and frame export controls](./assets/screenshots/sprite-sheet.png)
+| Sprite-sheet slicing | Tile inspector |
+|---|---|
+| ![Full-resolution sprite-sheet grid and frame export controls](./assets/screenshots/sprite-sheet.png) | ![Repeated texture preview with visible-edge diagnostics](./assets/screenshots/tile-inspector.png) |
 
-> Screenshots show the actual application and repository sample artwork. The batch screenshots show queued and actively processing states, not a completed archive.
+> Screenshots show the actual current application and repository sample artwork.
 
 ## ⚡ Features
 
@@ -139,7 +121,7 @@ These are actual DitherRune captures using the bundled sample art. The landing, 
 
 ### 🖥️ Professional Editor
 
-- Modern Graphite + Electric Lime interface.
+- Premium Graphite + Acid Lime interface with a unified linked pixel-rune identity.
 - Dark and light themes.
 - Image upload through file picker or drag and drop.
 - Interactive original/output comparison slider.

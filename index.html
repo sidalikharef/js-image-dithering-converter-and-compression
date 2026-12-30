@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>DitherRune — Pixel craft, without compromise</title>
-<meta name="description" content="An open-source, local-first dithering studio. Crop, compare algorithms, create palettes, save local projects and export pixels with precision. No account or image upload.">
-<meta name="theme-color" content="#111613">
+<meta name="description" content="DitherRune is a free, open-source pixel-art and game-texture studio. Convert images, slice sprite sheets, inspect tiles, export indexed PNG and work offline. Your images stay on your device.">
+<meta name="theme-color" content="#111315">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="DitherRune">
-<meta property="og:title" content="DitherRune — Pixel craft, without compromise">
-<meta property="og:description" content="A local-first, open-source studio for image dithering, color palettes and precise exports.">
+<meta property="og:title" content="DitherRune — Every pixel, intentional.">
+<meta property="og:description" content="Image dithering, sprite sheets, tile inspection, indexed PNG and reproducible local processing. Privacy-first by design.">
 <meta property="og:image" content="https://ditherrune.sidalikharef.cc/assets/social-preview.png">
 <meta property="og:url" content="https://ditherrune.sidalikharef.cc/">
 <meta name="twitter:card" content="summary_large_image">
@@ -21,21 +21,23 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="nav shell">
-<a class="brand" href="./" aria-label="DitherRune home"><img src="assets/ditherrune.svg" alt="" width="42" height="42"><strong>DitherRune<span>.</span></strong></a>
-<nav aria-label="Main navigation"><a href="#studio">Studio</a><a href="#features">Features</a><a href="#about">About</a><a href="https://github.com/sidalikharef/js-image-dithering-converter-and-compression">GitHub →</a></nav>
-<a class="nav-cta" href="editor.html" data-editor-link>Open editor <span aria-hidden="true">→</span></a>
+<a class="brand" href="./" aria-label="DitherRune home"><img src="assets/dither-orbit-lockup-dark.svg" alt="DitherRune" width="178" height="38"></a>
+<nav aria-label="Main navigation"><a href="#studio">Studio</a><a href="#features">Tools</a><a href="#cli">CLI</a><a href="#formats">Formats</a><a href="#about">About</a></nav>
+<a class="nav-cta" href="editor.html" data-editor-link>Open Playground <span aria-hidden="true">→</span></a>
 </header>
 <main id="main">
 <section class="hero shell" aria-labelledby="hero-title">
 <div class="hero-content">
-<p class="eyebrow"><span class="light-dot"></span> OPEN SOURCE · LOCAL FIRST</p>
-<h1 id="hero-title">Make every<br>pixel <em>count.</em></h1>
-<p class="lead">A pixel studio for the curious. Crop and transform images into expressive textures, explore color palettes and compare dithering techniques in your browser. Save your work to a local project file.</p>
-<div class="actions"><a class="primary" href="editor.html" data-editor-link>Open editor <span aria-hidden="true">→</span></a><a class="secondary" href="editor.html?sample=1" data-editor-link>Try with sample <span aria-hidden="true">→</span></a></div>
-<p class="fine-print">Free &amp; MIT licensed. No sign-up. Your images stay on your device.</p>
+<div class="hero-heading"><p class="eyebrow"><span class="light-dot"></span> PRIVACY-FIRST / BROWSER-BASED / FREE &amp; MIT</p>
+<h1 id="hero-title">Every pixel,<br><em>intentional.</em></h1></div>
+<div class="hero-detail"><p class="lead">A precision studio for pixel art, game textures and repeatable image processing. Dither, slice sprite sheets, inspect repeating tiles and export indexed PNG. Built for creators, private by design.</p>
+<div class="actions"><a class="primary" href="editor.html" data-editor-link>Open Playground <span aria-hidden="true">→</span></a><a class="secondary" href="#features">Explore the tools <span aria-hidden="true">↓</span></a></div>
+<p class="fine-print">No account. No image uploads. No runtime dependencies.</p></div>
 </div>
+<div class="hero-art" aria-hidden="true"></div>
 <section class="demo" id="studio" aria-labelledby="demo-title">
-<div class="demo-top"><div class="demo-dots" aria-hidden="true"><i></i><i></i><i></i></div><p id="demo-title">LIVE ALGORITHM PREVIEW</p><small>01 / SAMPLE</small></div>
+<div class="demo-top"><div class="demo-dots" aria-hidden="true"><i></i><i></i><i></i></div><p id="demo-title">DitherRune / Interactive sample</p><span class="demo-live"><i aria-hidden="true"></i> LIVE PROCESSING</span><a href="editor.html?sample=1" data-editor-link>Try with sample <span aria-hidden="true">→</span></a></div>
+<div class="demo-grid">
 <div class="artwork">
 <img src="assets/sample-art.png" width="1200" height="800" alt="Illustrated mountains, lake and sunset, original sample artwork">
 <canvas id="demo-canvas" width="300" height="200" aria-label="Processed sample artwork" hidden></canvas>
@@ -43,29 +45,55 @@
 <div id="split-line" class="split-line" aria-hidden="true" hidden><span>↔</span></div>
 </div>
 <div class="demo-controls" id="demo-controls" hidden>
-<label for="split">Compare original / result <output id="split-value">50%</output></label>
+<p class="control-kicker">01 / LIVE COLOR DEMO</p>
+<h2>See the pixels change.</h2>
+<p class="demo-instruction">Select a palette, then drag the comparison slider to review the real result.</p>
+<label for="split">Original / processed <output id="split-value">50%</output></label>
 <input id="split" type="range" min="0" max="100" value="50">
-<div class="demo-options" aria-label="Sample palette"><button type="button" data-palette="warm-sepia" aria-pressed="true">Sepia</button><button type="button" data-palette="game-boy-classic" aria-pressed="false">Retro</button><button type="button" data-palette="cool-duotone" aria-pressed="false">Ice</button><button type="button" data-palette="black-white" aria-pressed="false">Mono</button></div>
+<div class="demo-options" aria-label="Sample palette"><button type="button" data-palette="warm-sepia" aria-pressed="true"><span class="mini-palette sepia" aria-hidden="true"></span>Sepia</button><button type="button" data-palette="game-boy-classic" aria-pressed="false"><span class="mini-palette retro" aria-hidden="true"></span>Retro</button><button type="button" data-palette="cool-duotone" aria-pressed="false"><span class="mini-palette ice" aria-hidden="true"></span>Ice</button><button type="button" data-palette="black-white" aria-pressed="false"><span class="mini-palette mono" aria-hidden="true"></span>Mono</button></div>
 <p class="demo-caption" id="demo-status" aria-live="polite">Real Floyd–Steinberg processing on bundled sample artwork.</p>
+<a class="inline-action" href="editor.html" data-editor-link>Open the full editor →</a>
 </div>
-<noscript><p class="demo-caption">Enable JavaScript for interactive sample processing.</p></noscript>
+<noscript><p class="demo-caption">Enable JavaScript for interactive sample processing. The original image is shown.</p></noscript>
+</div>
+<div class="demo-footer"><span>Bundled sample artwork</span><span>300 × 200 preview / real processing</span><span>LOCAL ONLY <b aria-hidden="true">◆</b></span></div>
 </section>
+<div class="hero-bottom"><span>01 / A REAL PIXEL STUDIO</span><span>Scroll to explore ↓</span></div>
 </section>
-<section class="numbers shell" aria-label="DitherRune features"><div><strong>09</strong><span>Dithering algorithms</span></div><div><strong>19</strong><span>Built-in palettes</span></div><div><strong>100</strong><span>Images per batch, max</span></div><div><strong>0</strong><span>Runtime dependencies</span></div></section>
-<section class="features shell" id="features">
-<div class="section-heading"><p class="eyebrow">THE STUDIO / 01</p><h2>Expressive by design.<br><em>Precise by nature.</em></h2><p>Everything you need to experiment with the image, without hiding the controls that make a difference.</p></div>
+<section class="numbers shell" aria-label="DitherRune features"><div><strong>09</strong><span>Dithering algorithms</span></div><div><strong>19</strong><span>Built-in palettes</span></div><div><strong>100</strong><span>Images per browser batch, max</span></div><div><strong>0</strong><span>Runtime dependencies</span></div></section>
+<section class="features shell" id="features" aria-labelledby="features-title">
+<div class="section-heading"><div><p class="eyebrow">02 / THE CREATOR'S TOOLKIT</p><h2 id="features-title">From image<br>to <em>asset.</em></h2></div><p>Image processing, texture inspection and precise sprite slicing in a workspace that keeps the source intact. Make the result your own.</p></div>
 <div class="feature-grid">
-<article class="feature feature-main"><div class="pixel-field" aria-hidden="true"></div><p class="tag">01 · ALGORITHMS</p><h3>Find your texture.</h3><p>Explore Floyd–Steinberg, Atkinson, Bayer and six more techniques. Compare output without losing your source.</p><a href="editor.html?sample=1" data-editor-link>Experiment in the editor →</a></article>
-<article class="feature"><div class="swatches" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><p class="tag">02 · COLOR</p><h3>Own the palette.</h3><p>Built-in &amp; custom colors. Extract, compare, and exchange palettes as GPL, HEX, CSS or JSON.</p></article>
-<article class="feature"><div class="feature-icon" aria-hidden="true"><svg width="35" height="35" viewBox="0 0 35 35" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.5 4v20m-7-7 7 7 7-7M5 27v4h25v-4"/></svg></div><p class="tag">03 · EXPORT</p><h3>Measure, then export.</h3><p>PNG, true indexed PNG, JPEG and WebP, with AVIF where supported. Measure actual encoded size and export batches as ZIP archives.</p></article>
-<article class="feature"><div class="feature-icon" aria-hidden="true">◎</div><p class="tag">04 · PRIVACY</p><h3>Your device. Your files.</h3><p>Save explicit portable project files on your device and reopen your original with its settings. No image upload or account required.</p></article>
+<article class="feature feature-art"><div class="feature-media pixel-artwork"><img src="assets/landing-sample-pico.png" width="320" height="213" loading="lazy" alt="Bundled mountain sample processed using the PICO-8 palette and ordered Bayer dithering"><span class="media-badge">PICO-8 / 16 COLORS</span></div><div class="feature-copy"><p class="tag">01 · DITHER &amp; CONVERT</p><h3>Make the texture.</h3><p>Compare nine techniques, choose a palette, tune grain and crop or resize to exact output dimensions.</p><a class="inline-action" href="editor.html?sample=1" data-editor-link>Explore the sample →</a></div></article>
+<article class="feature"><div class="feature-media screencap"><a href="assets/screenshots/sprite-sheet.png" aria-label="Open the actual sprite-sheet screenshot"><img src="assets/screenshots/sprite-sheet.png" width="1280" height="720" loading="lazy" alt="Actual DitherRune sprite-sheet dialog showing exact dimensions, gaps, offsets, and a four-frame grid"></a></div><div class="feature-copy"><p class="tag">02 · SPRITE SHEETS</p><h3>Slice into frames.</h3><p>Set precise cell dimensions, gaps and offsets. Export complete transparent PNG frames and a coordinate manifest together in one ZIP.</p></div></article>
+<article class="feature"><div class="feature-media screencap"><a href="assets/screenshots/tile-inspector.png" aria-label="Open the actual tile inspector screenshot"><img src="assets/screenshots/tile-inspector.png" loading="lazy" alt="Actual repeated tile preview and visible edge-match diagnostics in DitherRune"></a></div><div class="feature-copy"><p class="tag">03 · TILE INSPECTION</p><h3>Inspect the repeat.</h3><p>Repeat the processed preview in 2×2 to 4×4 grids. Review exact visible RGBA edge matches and guides without changing your texture.</p></div></article>
 </div>
 </section>
-<section class="showcase shell" id="gallery" hidden aria-labelledby="gallery-title"><h2 id="gallery-title">Inside the studio</h2><div class="gallery-grid" id="gallery-items"></div></section>
-<section class="workflow shell"><div><p class="eyebrow">FROM SOURCE TO PIXEL / 02</p><h2>Three steps.<br>Infinite variations.</h2></div><ol><li><span>01</span><div><h3>Import an image</h3><p>Start with your own file or the built-in artwork.</p></div></li><li><span>02</span><div><h3>Experiment &amp; compare</h3><p>Crop, resize, and choose your technique, palette, grain and adjustments.</p></div></li><li><span>03</span><div><h3>Export your result</h3><p>Inspect the real output size and save your editable project or finished image.</p></div></li></ol></section>
-<section class="about shell" id="about" aria-labelledby="about-title"><div class="about-copy"><p class="eyebrow">THE MAKER / 03</p><h2 id="about-title">Built by an<br><em>independent developer.</em></h2><p>DitherRune is created and maintained by Sid-Ali Kharef, a software engineer and open-source project maintainer. The project explores browser-native image processing with an emphasis on practical tools, transparent algorithms and local-first software.</p><p>Explore the source, report an issue or contribute your own ideas.</p></div><article class="maintainer"><img src="assets/maintainer.webp" width="80" height="80" loading="lazy" alt="Sid-Ali Kharef"><div><span class="tag">FOUNDER · PROJECT LEAD · CORE MAINTAINER</span><h3>Sid-Ali Kharef</h3><p>Software engineer · Open-source developer</p></div><div class="maintainer-links"><a href="https://sidalikharef.cc/">Portfolio →</a><a href="https://github.com/sidalikharef">GitHub →</a><a href="https://www.linkedin.com/in/sid-ali-kharef-b5195419b/">LinkedIn →</a><a href="mailto:sidalikharef@gmail.com">Email →</a></div><div class="community"><p>Community</p><a id="discord-community" href="https://discord.gg/FRwW8tH4k" rel="noreferrer">Join Discord →</a><a href="https://github.com/sidalikharef/js-image-dithering-converter-and-compression/issues">GitHub issues →</a></div></article></section>
-<section class="closing shell"><p class="eyebrow">BUILT IN THE OPEN / MIT LICENSE</p><h2>Pixel craft.<br><em>Without compromise.</em></h2><p>Explore the editor or contribute to the code. DitherRune is free and open source.</p><div class="actions"><a class="primary" href="editor.html" data-editor-link>Start creating →</a><a class="secondary" href="https://github.com/sidalikharef/js-image-dithering-converter-and-compression">View source →</a></div></section>
+<section class="showcase shell" id="gallery" aria-labelledby="gallery-title">
+<div class="section-heading"><div><p class="eyebrow">03 / INSIDE THE STUDIO</p><h2 id="gallery-title">Real tools.<br><em>Real control.</em></h2></div><p>Not a mockup. The DitherRune editor has dedicated image, color, comparison and export controls. See what your pixels are doing before committing to a file.</p></div>
+<div class="gallery-grid" id="gallery-items">
+<figure class="gallery-main"><a href="assets/screenshots/editor-dark.png"><img src="assets/screenshots/editor-dark.png" width="1400" height="900" loading="lazy" alt="Actual DitherRune dark editor showing processed sample, workspace and properties"></a><figcaption><span>01 / EDITOR</span><strong>Non-destructive pixel workspace</strong></figcaption></figure>
+<figure><a href="assets/screenshots/crop-editor.png"><img src="assets/screenshots/crop-editor.png" width="1280" height="720" loading="lazy" alt="Actual crop dialog with a landscape ratio and precise source-pixel fields"></a><figcaption><span>02 / GEOMETRY</span><strong>Exact crop and resize</strong></figcaption></figure>
+<figure><a href="assets/screenshots/portable-project.png"><img src="assets/screenshots/portable-project.png" width="1440" height="1000" loading="lazy" alt="Actual editor with a reopened portable project and exact output dimensions"></a><figcaption><span>03 / PROJECTS</span><strong>Save and reopen original source</strong></figcaption></figure>
+</div>
+</section>
+<section class="production shell" id="formats" aria-labelledby="formats-title">
+<div class="section-heading"><div><p class="eyebrow">04 / PRODUCTION WORKFLOWS</p><h2 id="formats-title">Ready for<br><em>your workflow.</em></h2></div><p>Choose output formats deliberately, keep color systems consistent and move your source and settings in a local project.</p></div>
+<div class="tool-grid">
+<article><div class="tool-visual swatches" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div><p class="tag">PALETTES</p><h3>Own the palette.</h3><p>Extract or create shared colors. Exchange GPL, HEX/TXT, static CSS and JSON palettes.</p></article>
+<article><div class="tool-visual file-icon" aria-hidden="true">PNG<small>1 / 2 / 4 / 8 bit</small></div><p class="tag">EXPORT</p><h3>True indexed PNG.</h3><p>Export exact indexed color type 3 when the processed image has up to 256 distinct RGBA entries. Regular PNG, JPEG, WebP and supported AVIF are also available.</p></article>
+<article><div class="tool-visual file-icon project-icon" aria-hidden="true">.drune<small>original + settings</small></div><p class="tag">PROJECTS &amp; OFFLINE</p><h3>Keep your work local.</h3><p>Save the original image and editable state in one portable file. Install the Playground where supported, after an initial online visit.</p></article>
+</div>
+</section>
+<section class="cli shell" id="cli" aria-labelledby="cli-title"><div><p class="eyebrow">05 / DEVELOPER WORKFLOWS</p><h2 id="cli-title">Your assets.<br><em>Repeatable.</em></h2><p>The local Node CLI uses the same color engine as the editor for deterministic processing of supported PNG inputs. Import a palette, select an algorithm and produce indexed or RGBA PNG output without a browser.</p><a class="inline-action" href="https://github.com/sidalikharef/js-image-dithering-converter-and-compression/blob/main/docs/cli.md">Read the CLI guide →</a></div><div class="terminal"><div class="terminal-head"><div class="demo-dots" aria-hidden="true"><i></i><i></i><i></i></div><span>DitherRune CLI / Node 22+</span></div><pre><code><span aria-hidden="true">$ </span>node tools/ditherrune-cli.mjs \
+  --palette pico-8 \
+  --algorithm bayer \
+  --matrix-size 4 \
+  --format indexed photo.png</code></pre><div class="terminal-note"><span aria-hidden="true">✓</span> Local PNG input → indexed PNG output.<br>Run from the repository after cloning.</div></div></section>
+<section class="workflow shell" aria-labelledby="workflow-title"><div><p class="eyebrow">06 / THE PROCESS</p><h2 id="workflow-title">Three steps.<br><em>One workspace.</em></h2></div><ol><li><span>01</span><div><h3>Import and shape</h3><p>Use your own source, choose a composition and set output dimensions.</p></div></li><li><span>02</span><div><h3>Dither and inspect</h3><p>Refine the palette, compare algorithms, then inspect repeats or a sprite grid.</p></div></li><li><span>03</span><div><h3>Export and keep editing</h3><p>Export the finished image or complete sprite frames. Save a .drune project to preserve your original and settings.</p></div></li></ol></section>
+<section class="about shell" id="about" aria-labelledby="about-title"><div class="about-copy"><p class="eyebrow">07 / THE MAKER</p><h2 id="about-title">Built by an<br><em>independent developer.</em></h2><p>DitherRune is created and maintained by Sid-Ali Kharef, a software engineer and open-source project maintainer. The project explores browser-native image processing with an emphasis on practical tools, transparent algorithms and local-first software.</p><p>Explore the source, report an issue or contribute your own ideas.</p></div><article class="maintainer"><img src="assets/maintainer.webp" width="80" height="80" loading="lazy" alt="Sid-Ali Kharef"><div><span class="tag">FOUNDER · PROJECT LEAD · CORE MAINTAINER</span><h3>Sid-Ali Kharef</h3><p>Software engineer · Open-source developer</p></div><div class="maintainer-links"><a href="https://sidalikharef.cc/">Portfolio →</a><a href="https://github.com/sidalikharef">GitHub →</a><a href="https://www.linkedin.com/in/sid-ali-kharef-b5195419b/">LinkedIn →</a><a href="mailto:sidalikharef@gmail.com">Email →</a></div><div class="community"><p>Community</p><a id="discord-community" href="https://discord.gg/FRwW8tH4k" rel="noreferrer">Join Discord →</a><a href="https://github.com/sidalikharef/js-image-dithering-converter-and-compression/issues">GitHub issues →</a></div></article></section>
+<section class="closing shell"><div class="closing-art" aria-hidden="true"></div><div><p class="eyebrow">BUILT IN THE OPEN / MIT LICENSE</p><h2>Make every<br><em>pixel count.</em></h2><p>Free, open-source and local-first. Your next artwork starts here.</p><div class="actions"><a class="primary" href="editor.html" data-editor-link>Start creating →</a><a class="secondary" href="https://github.com/sidalikharef/js-image-dithering-converter-and-compression">View source →</a></div></div></section>
 </main>
-<footer class="shell"><a class="brand" href="./"><img src="assets/ditherrune.svg" alt="" width="34" height="34"><strong>DitherRune.</strong></a><p>Built by <a href="https://sidalikharef.cc/">Sid-Ali Kharef</a> · MIT licensed</p><a href="https://github.com/sidalikharef/js-image-dithering-converter-and-compression">GitHub →</a></footer>
+<footer class="shell"><a class="brand" href="./" aria-label="DitherRune home"><img src="assets/dither-orbit-lockup-dark.svg" alt="DitherRune" width="145" height="32"></a><p>Built by <a href="https://sidalikharef.cc/">Sid-Ali Kharef</a> · MIT licensed</p><a href="https://github.com/sidalikharef/js-image-dithering-converter-and-compression">GitHub →</a></footer>
 </body>
 </html>

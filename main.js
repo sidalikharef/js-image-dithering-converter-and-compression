@@ -1759,7 +1759,7 @@ function refreshSpriteGrid() {
       context.clearRect(x,y,w,h);
       context.drawImage(spriteSheet,frame.x,frame.y,frame.width,frame.height,x,y,w,h);
       context.strokeStyle='rgba(0,0,0,.85)';context.lineWidth=2;context.strokeRect(x+.5,y+.5,Math.max(0,w-1),Math.max(0,h-1));
-      context.strokeStyle='rgba(200,255,116,.98)';context.lineWidth=1;context.strokeRect(x+.5,y+.5,Math.max(0,w-1),Math.max(0,h-1));
+      context.strokeStyle='rgba(199,243,27,.98)';context.lineWidth=1;context.strokeRect(x+.5,y+.5,Math.max(0,w-1),Math.max(0,h-1));
     }
     context.restore();
     const p=spritePlan;
@@ -2038,7 +2038,7 @@ function applyTheme(theme) {
   const next = theme === 'light' ? 'light' : 'dark';
   document.documentElement.dataset.theme = next;
   $('brandLogo').src = next === 'light' ? 'assets/dither-orbit-lockup-light.svg' : 'assets/dither-orbit-lockup-dark.svg';
-  document.querySelector('meta[name="theme-color"]').content = next === 'light' ? '#F3F5F2' : '#0B0D0E';
+  document.querySelector('meta[name="theme-color"]').content = next === 'light' ? '#ECE9E0' : '#111315';
   $('theme').setAttribute('aria-label', next === 'light' ? 'Switch to dark theme' : 'Switch to light theme');
   scheduleSessionSave();
 }
