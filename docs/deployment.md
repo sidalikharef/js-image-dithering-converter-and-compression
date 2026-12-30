@@ -52,6 +52,26 @@ curl -fsS -H 'Host: ditherrune-playground.sidalikharef.cc' "http://127.0.0.1:$DI
 
 Check JavaScript module MIME type (including `.mjs`), PNG assets, and actual browser processing from the built directories. Configure each approved Cloudflare Tunnel public hostname to the chosen loopback origin with its specific Host header preserved. Keep default unknown-host response 404. If adding a route requires account access or conflict resolution, stop and report the exact action required. Do not enable unrelated paid settings, origin exposure, blanket authentication, or alter other DNS/Cloudflare routes.
 
+### Rebuild both production roots together
+
+The existing `deploy/deploy.sh` is intended only for the owner’s already configured
+server; check its deployment paths and loopback port against the running stack first.
+From a clean checkout of the repository on that server, use:
+
+```sh
+git fetch origin
+git switch main
+git pull --ff-only
+REPO_DIR="$PWD" DEPLOY_ROOT="/path/to/existing/deployment" \
+  DITHERRUNE_PORT="<existing-loopback-port>" bash deploy/deploy.sh
+```
+
+This checks the entire unit suite, regenerates both landing and Playground from
+the same commit, backs up the existing static roots and config, and verifies
+both host-header routes. No Node CLI tooling is served to the browser; it remains
+a local repository tool. Verify both public HTTPS origins afterward. The script
+does not update Cloudflare or unrelated services.
+
 ## Production acceptance & rollback
 
 1. Verify HTTPS for both domains; landing buttons target the Playground root, sample opens with `?sample=1`, and logo returns to the landing. Test the same-domain fallback at the old editor path.

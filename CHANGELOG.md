@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added full-resolution sprite-sheet slicing with offsets and spacing, complete transparent PNG frames, ZIP download and coordinate manifest.
+- Added a dependency-free, local Node CLI for deterministic batch PNG dithering with built-in/custom palettes and RGBA or indexed output.
+- Joint deployment now runs the complete unit suite before copying both static roots.
+
 - Added a non-destructive tile inspector with repeated texture preview, boundary guides, and exact visible RGBA edge-match counts.
 
 - Added installable offline studio for built editor roots, version-verified static caching, and local-only editing/export.

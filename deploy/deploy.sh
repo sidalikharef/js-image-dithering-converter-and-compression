@@ -22,8 +22,8 @@ git pull --ff-only origin main
 echo "after:  $(git rev-parse --short HEAD)"
 
 npm ci --ignore-scripts
-node --test tests/core.test.mjs
 npm run check
+npm test
 npm run build
 
 ts=$(date +%Y%m%d-%H%M%S)
@@ -46,8 +46,12 @@ for host in ditherrune.sidalikharef.cc ditherrune-playground.sidalikharef.cc dit
   echo "health $host => $code"
   [ "$code" = "200" ] || { echo "FAIL: $host"; exit 1; }
 done
-curl -fsS -H "Host: ditherrune.sidalikharef.cc" "http://127.0.0.1:${PORT}/" | grep -q "DitherRune"
-curl -fsS -H "Host: ditherrune-playground.sidalikharef.cc" "http://127.0.0.1:${PORT}/" | grep -q "DitherRune Playground"
+# Read the complete response before checking its contents; grep -q in a
+# curl pipeline can exit early and make curl fail with SIGPIPE under pipefail.
+landing_html=$(curl -fsS -H "Host: ditherrune.sidalikharef.cc" "http://127.0.0.1:${PORT}/")
+playground_html=$(curl -fsS -H "Host: ditherrune-playground.sidalikharef.cc" "http://127.0.0.1:${PORT}/")
+grep -q "DitherRune" <<< "$landing_html"
+grep -q "DitherRune Playground" <<< "$playground_html"
 echo "OK: local container verified"
 
 # Optional: sync legacy static dir only if it exists and is writable.

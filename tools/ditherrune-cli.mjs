@@ -1,0 +1,182 @@
+#!/usr/bin/env node
+import {open, lstat, stat, link, unlink} from 'node:fs/promises';
+import {constants as fsConstants} from 'node:fs';
+import {basename, dirname, extname, join, resolve} from 'node:path';
+import {randomUUID} from 'node:crypto';
+import {TextDecoder} from 'node:util';
+import {ALGORITHMS, processColorImage, listPalettes, getPalette, parsePaletteJSON} from '../src/engine/index.mjs';
+import {detectPaletteFormat, importPaletteText, MAX_PALETTE_TEXT_BYTES} from '../src/engine/palettes/interchange.mjs';
+import {encodeIndexedPNG} from '../src/export/indexed-png.mjs';
+import {decodePNG, encodeRgbaPNG, MAX_PNG_BYTES} from './cli/png.mjs';
+
+const MAX_FILES=64;
+const MAX_PALETTE_WORK=128_000_000;
+const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
+  'Usage:\n'+
+  '  node tools/ditherrune-cli.mjs [options] input.png [more.png ...]\n'+
+  '  node tools/ditherrune-cli.mjs --list-palettes | --list-algorithms | --help\n\n'+
+  'Options:\n'+
+  '  -o, --output FILE          Single input output PNG path\n'+
+  '  --output-dir DIRECTORY     Existing directory for input.dither.png outputs\n'+
+  '  --palette ID               Built-in palette (default: black-white)\n'+
+  '  --palette-file FILE        Local JSON/GPL/HEX/TXT/CSS palette (instead of --palette)\n'+
+  '  --algorithm ID             Dithering algorithm (default: floyd-steinberg)\n'+
+  '  --format rgba|indexed      Lossless PNG output (default: rgba)\n'+
+  '  --alpha preserve|composite Transparency handling (default: preserve)\n'+
+  '  --background HEX           Composite background (default: #FFFFFF)\n'+
+  '  --method rgb|linear-rgb|lab76 Color-distance method (default: rgb)\n'+
+  '  --strength N               Error diffusion strength (0–1)\n'+
+  '  --ordered-strength N       Bayer strength (0–1)\n'+
+  '  --matrix-size 2|4|8        Bayer matrix size\n'+
+  '  --randomness N             Random dithering strength (0–1)\n'+
+  '  --seed N                   Unsigned 32-bit random seed (default: 1)\n'+
+  '  --serpentine               Alternate diffusion scan directions\n'+
+  '  --                         End option parsing (for paths starting with -)\n\n'+
+  'No existing files are overwritten. Up to 64 local PNG files per invocation.\n';
+const values=new Set(['--output','--output-dir','--palette','--palette-file','--algorithm','--format','--alpha','--background','--method','--strength','--ordered-strength','--matrix-size','--randomness','--seed']);
+function fail(message){throw new Error(message);}
+function localPath(value){
+  if(/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(value)||value.includes('\0'))fail('Only local filesystem paths are supported.');
+  return resolve(value);
+}
+function parseArgs(args){
+  const options=new Map(),files=[];
+  let positional=false;
+  for(let i=0;i<args.length;i++){
+    const arg=args[i];
+    if(!positional&&arg==='--'){positional=true;continue;}
+    if(positional||!arg.startsWith('-')){files.push(localPath(arg));continue;}
+    const key=arg==='-o'?'--output':arg==='-h'?'--help':arg;
+    if(options.has(key))fail('Duplicate option: '+key);
+    if(values.has(key)){
+      const value=args[++i];
+      if(value===undefined||value.startsWith('-'))fail('Missing value for '+key+'.');
+      options.set(key,value);
+    }else if(['--help','--list-algorithms','--list-palettes','--serpentine'].includes(key))options.set(key,true);
+    else fail('Unknown option: '+arg);
+  }
+  if(files.length>MAX_FILES)fail('At most 64 input files are allowed.');
+  return {options,files};
+}
+function enumValue(options,key,choices,fallback){
+  const value=options.get(key)??fallback;
+  if(!choices.includes(value))fail(key+' must be one of: '+choices.join(', ')+'.');
+  return value;
+}
+function numberValue(options,key,min,max,fallback,integer=false){
+  if(!options.has(key))return fallback;
+  const raw=options.get(key);
+  if(!/^(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)$/.test(raw))fail(key+' requires a numeric literal.');
+  const value=Number(raw);
+  if(!Number.isFinite(value)||value<min||value>max||(integer&&!Number.isSafeInteger(value)))fail(key+' must be '+(integer?'an integer ':'')+'between '+min+' and '+max+'.');
+  return value;
+}
+async function readBounded(path,limit){
+  // Reject nonregular files (including symlinks) before opening; O_NOFOLLOW
+  // protects against a replacement symlink, O_NONBLOCK against a replaced FIFO.
+  const initial=await lstat(path);
+  if(!initial.isFile())fail('Not a regular file: '+path);
+  const handle=await open(path,fsConstants.O_RDONLY|(fsConstants.O_NOFOLLOW??0)|(fsConstants.O_NONBLOCK??0));
+  try{
+    const info=await handle.stat();
+    if(!info.isFile()||info.size>limit)fail('File is not regular or exceeds '+limit+' bytes: '+path);
+    if(initial.dev!==info.dev||initial.ino!==info.ino)fail('Input changed while opening: '+path);
+    const buffer=Buffer.alloc(info.size+1);
+    let offset=0;
+    while(offset<buffer.length){
+      const {bytesRead}=await handle.read(buffer,offset,buffer.length-offset,offset);
+      if(!bytesRead)break;
+      offset+=bytesRead;
+    }
+    if(offset!==info.size)fail('Input file size changed while reading: '+path);
+    return buffer.subarray(0,offset);
+  }finally{await handle.close();}
+}
+async function loadPalette(options){
+  if(options.has('--palette')&&options.has('--palette-file'))fail('Choose either --palette or --palette-file, not both.');
+  if(!options.has('--palette-file'))return getPalette(options.get('--palette')??'black-white').colors;
+  const path=localPath(options.get('--palette-file'));
+  const format=detectPaletteFormat(path),json=extname(path).toLowerCase()==='.json';
+  if(!format&&!json)fail('Unsupported palette file extension.');
+  const bytes=await readBounded(path,json?64*1024:MAX_PALETTE_TEXT_BYTES);
+  let text;
+  try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{fail('Palette file must be valid UTF-8.');}
+  return (json?parsePaletteJSON(text):importPaletteText(text,format)).colors;
+}
+async function ensureAbsent(path){
+  try{await lstat(path);}catch(error){if(error.code==='ENOENT')return;throw error;}
+  fail('Output already exists (not overwritten): '+path);
+}
+async function publishExclusive(path,data){
+  // Link a complete temporary file into place atomically without replacing any
+  // existing output, including files created concurrently after preflight.
+  const temporary=join(dirname(path),'.ditherrune-'+randomUUID()+'.tmp');
+  let created=false;
+  try{
+    const handle=await open(temporary,'wx',0o600);
+    created=true;
+    try{await handle.writeFile(data);}finally{await handle.close();}
+    try{await link(temporary,path);}catch(error){if(error.code==='EEXIST')fail('Output already exists (not overwritten): '+path);throw error;}
+  }finally{if(created)await unlink(temporary);}
+}
+async function prepareJobs(options,files){
+  const single=options.get('--output'),folder=options.get('--output-dir');
+  if(single&&folder)fail('Choose --output or --output-dir, not both.');
+  if(single&&files.length!==1)fail('--output requires exactly one input.');
+  if(folder&&!(await stat(localPath(folder))).isDirectory())fail('--output-dir must be an existing directory.');
+  const inputs=new Set(files),outputs=new Set(),jobs=[];
+  for(const input of files){
+    if(extname(input).toLowerCase()!=='.png')fail('Expected a local .png file: '+input);
+    const output=single?localPath(single):join(folder?localPath(folder):dirname(input),basename(input,extname(input))+'.dither.png');
+    if(extname(output).toLowerCase()!=='.png')fail('Output path must end in .png.');
+    if(inputs.has(output)||outputs.has(output))fail('Input/output collision or duplicate output: '+output);
+    outputs.add(output);
+    await ensureAbsent(output);
+    if(!(await stat(dirname(output))).isDirectory())fail('Output directory must exist: '+dirname(output));
+    jobs.push({input,output});
+  }
+  return jobs;
+}
+async function main(){
+  const {options,files}=parseArgs(process.argv.slice(2));
+  const informational=['--help','--list-algorithms','--list-palettes'].filter(k=>options.has(k));
+  if(informational.length){
+    if(options.size!==1||files.length)fail('Use help/list options on their own.');
+    const key=informational[0];
+    if(key==='--help')process.stdout.write(HELP);
+    else if(key==='--list-algorithms')for(const item of ALGORITHMS)console.log(item.id+'\t'+item.name);
+    else for(const item of listPalettes())console.log(item.id+'\t'+item.colorCount+' colors\t'+item.name);
+    return;
+  }
+  if(!files.length)fail('Provide at least one input PNG. See --help.');
+  const palette=await loadPalette(options);
+  const algorithm=enumValue(options,'--algorithm',ALGORITHMS.map(x=>x.id),'floyd-steinberg');
+  const format=enumValue(options,'--format',['rgba','indexed'],'rgba');
+  const alphaMode=enumValue(options,'--alpha',['preserve','composite'],'preserve');
+  const method=enumValue(options,'--method',['rgb','linear-rgb','lab76'],'rgb');
+  const background=options.get('--background')??'#FFFFFF';
+  if(!/^#?(?:[\da-f]{3}|[\da-f]{6})$/i.test(background))fail('--background must be a 3- or 6-digit HEX color.');
+  const matrixSize=numberValue(options,'--matrix-size',2,8,4,true);
+  if(![2,4,8].includes(matrixSize))fail('--matrix-size must be 2, 4 or 8.');
+  const settings={palette,algorithm,alphaMode,method,background,matrixSize,
+    strength:numberValue(options,'--strength',0,1,1),
+    orderedStrength:numberValue(options,'--ordered-strength',0,1,1),
+    randomness:numberValue(options,'--randomness',0,1,1),
+    seed:numberValue(options,'--seed',0,0xFFFFFFFF,1,true),serpentine:options.has('--serpentine')
+  };
+  const jobs=await prepareJobs(options,files);
+  let failures=0;
+  for(const {input,output} of jobs){
+    try{
+      const image=decodePNG(await readBounded(input,MAX_PNG_BYTES));
+      if(image.width*image.height*palette.length>MAX_PALETTE_WORK)fail('Palette/image combination exceeds the per-image work limit. Reduce dimensions or palette size.');
+      const result=processColorImage(image,settings);
+      const bytes=format==='indexed'?Buffer.from(await (await encodeIndexedPNG(result)).arrayBuffer()):encodeRgbaPNG(result);
+      await publishExclusive(output,bytes);
+      console.log(input+' -> '+output+' ('+image.width+'x'+image.height+', '+bytes.length+' bytes)');
+    }catch(error){failures++;console.error('DitherRune: '+input+': '+error.message);}
+  }
+  if(failures)process.exitCode=1;
+}
+main().catch(error=>{console.error('DitherRune: '+error.message);process.exitCode=1;});
+
