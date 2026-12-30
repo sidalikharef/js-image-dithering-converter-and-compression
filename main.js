@@ -24,6 +24,7 @@ import {createSessionStore} from './src/editor/session.mjs';
 import {importPaletteText,exportPaletteText,detectPaletteFormat,PALETTE_TEXT_FORMATS,MAX_PALETTE_TEXT_BYTES} from './src/engine/palettes/interchange.mjs';
 import {encodeProject,decodeProject} from './src/editor/project-file.mjs';
 import {drawTiles,compareEdges} from './src/editor/tile-inspector.mjs';
+import {planSpriteSheet,createSpriteArchive} from './src/editor/sprite-sheet.mjs';
 
 const $ = id => document.getElementById(id);
 const controls = ['width', 'outputHeight', 'grain', 'threshold', 'contrast', 'strength', 'quality', 'algorithm', 'matrixSize', 'orderedStrength', 'seed', 'randomness', 'serpentine', 'preset', 'mode', 'paletteId', 'distanceMethod', 'alphaMode', 'background', 'brightness', 'adjustContrast', 'saturation', 'gamma', 'exposure', 'hue', 'temperature', 'tint', 'grayscale', 'invert'];
@@ -719,6 +720,60 @@ function downloadBlob(blob, filename) {
   setTimeout(()=>resources.revokeObjectURL(url),30_000);
 }
 
+// Both normal image export and sprite slicing use the exact same original-source,
+// crop/resize, adjustment and dither pipeline; never slice the reduced preview.
+async function renderExportCanvas(image,settings,{signal,onProcessing=()=>{},onJob=()=>{}}={}) {
+  if(signal?.aborted)throw new DOMException('Export cancelled.','AbortError');
+  let sample,low,output,success=false;
+  try {
+    const transformed=transformedDimensions(image.width,image.height,settings.geometry);
+    const dimensions=outputDimensions(transformed.width,transformed.height,settings.width,settings.outputHeight);
+    if(dimensions.width>32_767||dimensions.height>32_767||dimensions.width*dimensions.height>MAX_OUTPUT_PIXELS) {
+      throw new Error('Export exceeds the 20-megapixel memory-safe output limit. Reduce the output width.');
+    }
+    const logical=processingDimensions(dimensions.width,dimensions.height,settings.grain);
+    sample=document.createElement('canvas');
+    sample.width=logical.width;sample.height=logical.height;
+    const sampleContext=sample.getContext('2d',{willReadFrequently:true});
+    if(!sampleContext)throw new Error('Could not allocate the full-resolution processing buffer.');
+    const resizeStarted=performance.now();
+    drawSourceTransformed(sampleContext,image,settings.geometry,logical.width,logical.height);
+    const pixels=sampleContext.getImageData(0,0,logical.width,logical.height);
+    sample.width=sample.height=1;
+    const resizeMs=performance.now()-resizeStarted;
+    onProcessing();
+    const processStart=performance.now();
+    const job=runImageJob('process-editor-image',pixels,{
+      mode:settings.mode,algorithm:settings.algorithm,adjustments:adjustmentsFromSettings(settings),
+      options:settings.mode==='color'?colorProcessingSettings(settings,settings.paletteColors):resolveAlgorithmSettings(settings),
+      palette:settings.mode==='color'?settings.paletteColors:undefined,
+      paletteMethod:settings.distanceMethod,alphaMode:settings.alphaMode,background:settings.background
+    },{priority:'medium',signal});
+    onJob(job);
+    const result=await job.promise;
+    const processMs=result.processingMs??(performance.now()-processStart);
+    if(signal?.aborted)throw new DOMException('Export cancelled.','AbortError');
+
+    low=document.createElement('canvas');
+    low.width=logical.width;low.height=logical.height;
+    const lowContext=low.getContext('2d');
+    if(!lowContext)throw new Error('Could not initialize the export processing canvas.');
+    lowContext.putImageData(new ImageData(new Uint8ClampedArray(result.buffer),logical.width,logical.height),0,0);
+    output=document.createElement('canvas');
+    output.width=dimensions.width;output.height=dimensions.height;
+    const outputContext=output.getContext('2d');
+    if(!outputContext)throw new Error('Could not allocate the output canvas.');
+    outputContext.imageSmoothingEnabled=false;
+    outputContext.drawImage(low,0,0,dimensions.width,dimensions.height);
+    success=true;
+    return {output,dimensions,resizeMs,processMs};
+  } finally {
+    if(sample)sample.width=sample.height=1;
+    if(low)low.width=low.height=1;
+    if(output&&!success)output.width=output.height=1;
+  }
+}
+ 
 async function exportCurrentImage() {
   if(!source||activeExportController)return;
   ++exportStatusRevision;
@@ -731,6 +786,7 @@ async function exportCurrentImage() {
   const totalStart=performance.now();
   let processMs=0;
   let resizeMs=0;
+  let outputCanvas,baselineCanvas;
   $('download').disabled=true;
   $('cancelExport').hidden=false;
   $('exportProgress').hidden=false;
@@ -742,44 +798,11 @@ async function exportCurrentImage() {
     if(format==='avif'&&!exportCapabilities?.formats.avif) {
       throw Object.assign(new Error('AVIF encoding is not supported by this browser. Choose PNG, JPEG, or WebP.'),{code:'UNSUPPORTED_ENCODER'});
     }
-    const transformed=transformedDimensions(image.width,image.height,exportGeometry);
-    const dimensions=outputDimensions(transformed.width,transformed.height,settings.width,settings.outputHeight);
-    if(dimensions.width>32_767||dimensions.height>32_767||dimensions.width*dimensions.height>MAX_OUTPUT_PIXELS) {
-      throw new Error('Export exceeds the 20-megapixel memory-safe output limit. Reduce the output width.');
-    }
-    const logical=processingDimensions(dimensions.width,dimensions.height,settings.grain);
-    const sample=document.createElement('canvas');
-    sample.width=logical.width;sample.height=logical.height;
-    const sampleContext=sample.getContext('2d',{willReadFrequently:true});
-    if(!sampleContext)throw new Error('Could not allocate the full-resolution processing buffer.');
-    const resizeStarted=performance.now();
-    drawSourceTransformed(sampleContext,image,exportGeometry,logical.width,logical.height);
-    const pixels=sampleContext.getImageData(0,0,logical.width,logical.height);
-    resizeMs=performance.now()-resizeStarted;
-    $('exportStatus').textContent='Processing original image at export resolution…';
-    const processStart=performance.now();
-    const job=runImageJob('process-editor-image',pixels,{
-      mode:settings.mode,algorithm:settings.algorithm,adjustments:adjustmentsFromSettings(settings),
-      options:settings.mode==='color'?colorProcessingSettings(settings,settings.paletteColors):resolveAlgorithmSettings(settings),
-      palette:settings.mode==='color'?settings.paletteColors:undefined,
-      paletteMethod:settings.distanceMethod,alphaMode:settings.alphaMode,background:settings.background
-    },{priority:'medium',signal:controller.signal});
-    activeExportController.cancelProcessing=job.cancel;
-    const result=await job.promise;
-    processMs=result.processingMs??(performance.now()-processStart);
-    if(controller.signal.aborted)throw new DOMException('Export cancelled.','AbortError');
-
-    const low=document.createElement('canvas');
-    low.width=logical.width;low.height=logical.height;
-    const lowContext=low.getContext('2d');
-    if(!lowContext)throw new Error('Could not initialize the export processing canvas.');
-    lowContext.putImageData(new ImageData(new Uint8ClampedArray(result.buffer),logical.width,logical.height),0,0);
-    const output=document.createElement('canvas');
-    output.width=dimensions.width;output.height=dimensions.height;
-    const outputContext=output.getContext('2d');
-    if(!outputContext)throw new Error('Could not allocate the output canvas.');
-    outputContext.imageSmoothingEnabled=false;
-    outputContext.drawImage(low,0,0,dimensions.width,dimensions.height);
+    const rendered=await renderExportCanvas(image,settings,{signal:controller.signal,
+      onProcessing:()=>{$('exportStatus').textContent='Processing original image at export resolution…';},
+      onJob:job=>{controller.cancelProcessing=job.cancel;}});
+    const {output,dimensions}=rendered;outputCanvas=output;
+    processMs=rendered.processMs;resizeMs=rendered.resizeMs;
 
     $('exportStatus').textContent='Encoding output…';
     const encodingStart=performance.now();
@@ -800,7 +823,7 @@ async function exportCurrentImage() {
       blob=await encodeAtQuality(quality);
     }
     if(controller.signal.aborted)throw new DOMException('Export cancelled.','AbortError');
-    const baseline=document.createElement('canvas');
+    const baseline=document.createElement('canvas');baselineCanvas=baseline;
     baseline.width=dimensions.width;baseline.height=dimensions.height;
     const baselineContext=baseline.getContext('2d');
     if(!baselineContext)throw new Error('Could not allocate the comparison-size canvas.');
@@ -837,6 +860,8 @@ async function exportCurrentImage() {
     $('status').textContent=cancelled?'Export cancelled':error.message||'Export failed.';
     $('statusDot').className=cancelled?'':'error';
   } finally {
+    if(outputCanvas)outputCanvas.width=outputCanvas.height=1;
+    if(baselineCanvas)baselineCanvas.width=baselineCanvas.height=1;
     if(activeExportController===controller)activeExportController=null;
     $('download').disabled=!source;
     $('cancelExport').hidden=true;
@@ -1006,6 +1031,7 @@ async function render() {
   $('metricColorMethod').textContent = settings.mode==='color' ? `${settings.distanceMethod} · ${activePalette.colors.length} colors` : '—';
   $('metricExtraction').textContent = extractionDuration ? `${extractionDuration.toFixed(2)} ms` : '—';
   $('tileInspectorOpen').disabled = true;
+  $('spriteOpen').disabled = true;
   $('status').textContent = 'Rendering image…';
   $('statusDot').className = 'processing';
   try {
@@ -1086,6 +1112,7 @@ async function render() {
     $('executionMode').textContent=executionMode;
     $('statusDot').className = 'ready';
     $('tileInspectorOpen').disabled = false;
+    $('spriteOpen').disabled = false;
     updateCanvasZoom();
     setView($('canvasStage').dataset.view || 'processed');
   } catch(error) {
@@ -1106,7 +1133,9 @@ async function render() {
 
 function scheduleRender() {
   if ($('tileInspector').open) $('tileInspector').close();
+  if ($('spriteDialog').open) closeSpriteDialog();
   $('tileInspectorOpen').disabled = true;
+  $('spriteOpen').disabled = true;
   ++renderSerial;
   activePreviewJob?.cancel('Superseded by a newer preview.');
   activePreviewJob=null;
@@ -1346,6 +1375,7 @@ $('redo').addEventListener('click', () => {
 async function chooseFile(file,{projectState=null}={}) {
   if (!file) return false;
   if($('cropDialog').open)$('cropDialog').close();
+  if($('spriteDialog').open)closeSpriteDialog();
   activeExportController?.abort('Superseded by a new source image.');
   activeExportController?.cancelProcessing?.('Superseded by a new source image.');
   ++renderSerial;
@@ -1693,6 +1723,113 @@ for (const button of document.querySelectorAll('.view-tab')) {
   button.addEventListener('click', () => setView(button.dataset.view));
 }
 $('compare').addEventListener('input', updateComparison);
+const spriteDialog=$('spriteDialog');
+const spriteInputIds=['spriteWidth','spriteHeight','spriteOffsetX','spriteOffsetY','spriteSpacingX','spriteSpacingY'];
+let spriteSheet=null,spritePlan=null,spriteName='image',spriteRun=null;
+
+function resetSpritePreview() {
+  if(spriteSheet){spriteSheet.width=spriteSheet.height=1;spriteSheet=null;}
+  $('spriteCanvas').width=$('spriteCanvas').height=1;
+  spritePlan=null;$('spriteExport').disabled=true;$('spriteControls').disabled=true;
+  $('spriteProgress').hidden=true;$('spriteCancel').hidden=true;
+}
+function closeSpriteDialog() {
+  spriteRun?.abort('Sprite sheet closed.');spriteRun=null;
+  resetSpritePreview();
+  if(spriteDialog.open)spriteDialog.close();
+}
+function refreshSpriteGrid() {
+  if(!spriteSheet)return;
+  const canvas=$('spriteCanvas'),context=canvas.getContext('2d');
+  const scale=Math.min(1,800/spriteSheet.width,410/spriteSheet.height);
+  canvas.width=Math.max(1,Math.round(spriteSheet.width*scale));
+  canvas.height=Math.max(1,Math.round(spriteSheet.height*scale));
+  context.imageSmoothingEnabled=false;
+  context.drawImage(spriteSheet,0,0,canvas.width,canvas.height);
+  spritePlan=null;$('spriteExport').disabled=true;
+  try {
+    if(spriteInputIds.some(id=>!$(id).value.trim()))throw new Error('Enter all six grid values.');
+    const [frameWidth,frameHeight,offsetX,offsetY,spacingX,spacingY]=spriteInputIds.map(id=>Number($(id).value));
+    spritePlan=planSpriteSheet(spriteSheet.width,spriteSheet.height,{frameWidth,frameHeight,offsetX,offsetY,spacingX,spacingY});
+    const sx=canvas.width/spriteSheet.width,sy=canvas.height/spriteSheet.height;
+    // Dim everything outside complete frames; guides are preview-only.
+    context.save();context.fillStyle='rgba(0,0,0,.55)';context.fillRect(0,0,canvas.width,canvas.height);
+    for(const frame of spritePlan.frames) {
+      const x=frame.x*sx,y=frame.y*sy,w=frame.width*sx,h=frame.height*sy;
+      context.clearRect(x,y,w,h);
+      context.drawImage(spriteSheet,frame.x,frame.y,frame.width,frame.height,x,y,w,h);
+      context.strokeStyle='rgba(0,0,0,.85)';context.lineWidth=2;context.strokeRect(x+.5,y+.5,Math.max(0,w-1),Math.max(0,h-1));
+      context.strokeStyle='rgba(199,243,27,.98)';context.lineWidth=1;context.strokeRect(x+.5,y+.5,Math.max(0,w-1),Math.max(0,h-1));
+    }
+    context.restore();
+    const p=spritePlan;
+    $('spriteSummary').textContent=`${p.width} × ${p.height} sheet · ${p.columns} × ${p.rows} grid · ${p.count} frames of ${p.frameWidth} × ${p.frameHeight} px`;
+    $('spriteStatus').textContent=`Trailing incomplete margins: ${p.remainderRight} px right, ${p.remainderBottom} px bottom. Only complete frames are exported.`;
+    $('spriteExport').disabled=!!spriteRun;
+  } catch(error) {
+    $('spriteSummary').textContent=`${spriteSheet.width} × ${spriteSheet.height} sheet · invalid grid`;
+    $('spriteStatus').textContent=error.message;
+  }
+}
+
+$('spriteOpen').addEventListener('click',async()=>{
+  if(!source||spriteDialog.open||spriteRun)return;
+  if(activeExportController){$('status').textContent='Finish the current image export before opening the sprite sheet.';return;}
+  resetSpritePreview();
+  spriteName=sourceName;
+  $('spriteSummary').textContent='Preparing full-resolution output…';
+  $('spriteStatus').textContent='Rendering your original with the current edit settings.';
+  spriteDialog.showModal();
+  const controller=new AbortController();spriteRun=controller;
+  try {
+    const {output}=await renderExportCanvas(source,getSettings(),{signal:controller.signal});
+    if(spriteRun!==controller||!spriteDialog.open||controller.signal.aborted){output.width=output.height=1;return;}
+    spriteSheet=output;spriteRun=null;
+    // Useful defaults produce at most a few hundred cells even on a large sheet.
+    $('spriteWidth').value=Math.min(output.width,Math.max(64,Math.ceil(output.width/16)));
+    $('spriteHeight').value=Math.min(output.height,Math.max(64,Math.ceil(output.height/16)));
+    for(const id of spriteInputIds.slice(2))$(id).value=0;
+    $('spriteWidth').max=output.width;$('spriteHeight').max=output.height;
+    $('spriteOffsetX').max=output.width-1;$('spriteOffsetY').max=output.height-1;
+    $('spriteSpacingX').max=output.width;$('spriteSpacingY').max=output.height;
+    $('spriteControls').disabled=false;refreshSpriteGrid();
+  } catch(error) {
+    if(spriteRun===controller&&!controller.signal.aborted) {
+      spriteRun=null;$('spriteStatus').textContent=error.message||'Could not render the sprite sheet.';
+    }
+  }
+});
+$('spriteClose').addEventListener('click',closeSpriteDialog);
+spriteDialog.addEventListener('cancel',event=>{event.preventDefault();closeSpriteDialog();});
+spriteDialog.addEventListener('close',()=>{if(!spriteDialog.open&&(spriteSheet||spriteRun))closeSpriteDialog();});
+for(const id of spriteInputIds)$(id).addEventListener('input',refreshSpriteGrid);
+$('spriteCancel').addEventListener('click',()=>spriteRun?.abort('Cancelled by user.'));
+$('spriteExport').addEventListener('click',async()=>{
+  if(!spritePlan||!spriteSheet||spriteRun)return;
+  const controller=new AbortController(),sheet=spriteSheet,plan=spritePlan;
+  spriteRun=controller;
+  $('spriteExport').disabled=true;$('spriteControls').disabled=true;
+  $('spriteCancel').hidden=false;$('spriteProgress').hidden=false;$('spriteProgress').value=0;
+  try {
+    const blob=await createSpriteArchive(sheet,plan,{signal:controller.signal,onProgress:({stage,completed,total})=>{
+      if(spriteRun!==controller||controller.signal.aborted)return;
+      $('spriteProgress').value=completed/total;
+      $('spriteStatus').textContent=`${stage==='encoding'?'Encoding PNG frames':'Writing ZIP'} · ${completed}/${total}`;
+    }});
+    if(spriteRun!==controller||controller.signal.aborted)return;
+    const filename=safeOutputFilename(spriteName,'png').replace(/\.png$/i,'-sprites.zip');
+    downloadBlob(blob,filename);
+    $('spriteStatus').textContent=`Exported ${plan.count} PNG frames and frames.json · ${formatBytes(blob.size)}.`;
+  }catch(error){
+    if(spriteRun===controller)$('spriteStatus').textContent=controller.signal.aborted?'Sprite export cancelled.':error.message;
+  }finally {
+    if(spriteRun===controller){
+      spriteRun=null;$('spriteControls').disabled=false;$('spriteCancel').hidden=true;
+      $('spriteProgress').hidden=true;$('spriteExport').disabled=!spritePlan;
+    }
+  }
+});
+
 const tileInspector=$('tileInspector');
 function refreshTileInspector() {
   const preview=$('outputCanvas');
@@ -1901,7 +2038,7 @@ function applyTheme(theme) {
   const next = theme === 'light' ? 'light' : 'dark';
   document.documentElement.dataset.theme = next;
   $('brandLogo').src = next === 'light' ? 'assets/dither-orbit-lockup-light.svg' : 'assets/dither-orbit-lockup-dark.svg';
-  document.querySelector('meta[name="theme-color"]').content = next === 'light' ? '#F3F5F2' : '#0B0D0E';
+  document.querySelector('meta[name="theme-color"]').content = next === 'light' ? '#ECE9E0' : '#111315';
   $('theme').setAttribute('aria-label', next === 'light' ? 'Switch to dark theme' : 'Switch to light theme');
   scheduleSessionSave();
 }
@@ -1963,7 +2100,7 @@ $('compareLine').addEventListener('keydown', event => {
   }
 });
 window.addEventListener('keydown', event => {
-  if ($('cropDialog').open) return;
+  if ($('cropDialog').open || $('spriteDialog').open) return;
   const modifier = event.ctrlKey || event.metaKey;
   const key = event.key?.toLowerCase?.() ?? '';
   if (modifier) {

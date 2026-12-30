@@ -6,7 +6,7 @@
 
 <p><strong>Make every pixel count.</strong></p>
 
-<p>A privacy-first monochrome and full-color dithering studio for creating and comparing pixel artwork in your browser.</p>
+<p>A privacy-first pixel-art and texture studio for artists, designers and indie game developers.</p>
 
 <p>
   <a href="https://ditherrune.sidalikharef.cc/">Website</a> · <a href="https://ditherrune-playground.sidalikharef.cc/">Playground</a> · <a href="https://ditherrune-playground.sidalikharef.cc/?sample=1">Try sample</a> ·
@@ -25,17 +25,17 @@
 
 ---
 
-![DitherRune — Graphite, Electric Lime, and the DitherRune symbol](./assets/social-preview.png)
+![DitherRune — Graphite, Acid Lime, and the linked pixel-rune symbol](./assets/social-preview.png)
 
 ## ✨ Overview
 
 **DitherRune** is a lightweight, privacy-first image-processing application built with vanilla JavaScript, HTML, and CSS. Its reusable engine supports monochrome output and full-color palette dithering without uploading images or palettes.
 
-It provides nine monochrome and full-color dithering algorithms, six monochrome presets and eight color presets, algorithm/palette comparisons, non-destructive crop and resize, palette interchange, portable local project files, worker-backed previews, batch conversion, and format-aware exports.
+It provides nine monochrome and full-color dithering algorithms, six monochrome presets and eight color presets, algorithm/palette comparisons, non-destructive crop and resize, palette interchange, portable local project files, worker-backed previews, batch conversion, sprite-sheet slicing, a local Node CLI, and format-aware exports.
 
-Everything runs locally in your browser. Your images are processed on your device without being uploaded to a server.
+The studio runs locally in your browser; the separate Node CLI processes local PNG files on your computer. Your images are not uploaded to a server.
 
-Designed for developers, digital artists, designers, and anyone interested in experimental image processing.
+Designed for pixel artists, indie game developers, designers and anyone interested in deliberate image processing. DitherRune is an image-processing and asset-preparation studio, not a drawing program or game engine.
 
 ### 🌐 Try It Online
 
@@ -45,9 +45,23 @@ Production entry points use the DitherRune-branded hostnames. The former `ditter
 
 No installation, account, or image upload to a server required.
 
+### Creative workflows
+
+| Goal | Suggested workflow |
+|---|---|
+| **Pixel art** | Import an original, crop to the intended composition, set the exact output dimensions, choose a limited-color palette and compare dithering algorithms. Export lossless PNG or indexed PNG when every processed RGBA entry fits in the palette. |
+| **Game textures** | Crop to your intended texture boundaries, choose exact dimensions, then open the tile inspector and review repeats and matching horizontal/vertical edges. Export the image for import into your chosen engine. The inspector is diagnostic and does not generate seamless textures or modify an export. |
+| **Sprite sheets** | Set exact output size, open the sprite-sheet tool, enter frame dimensions, offsets and gaps, and download complete PNG frames and a coordinate manifest as a ZIP. |
+| **Consistent asset sets** | Import or create a shared GPL, HEX/TXT, CSS or JSON palette and use batch conversion for related images. Save an editable .drune project when you need to preserve the original source and settings. |
+
+For scripted workflows, use the [Node CLI](./docs/cli.md) to process a local PNG or batch with reproducible palette and algorithm settings.
+
+The Playground can also be installed for local offline work after a successful online visit. The static editor and sample are cached, not your own artwork; explicitly save any original-plus-settings you need to keep.
+
+
 ## 📸 DitherRune screenshots
 
-The landing, dark/light editor and mobile editor captures reflect the current DitherRune branding. Additional feature captures below illustrate the editor capabilities and may show the former branding.
+These are actual DitherRune captures using the bundled sample art, with the current graphite and acid-lime identity. The gallery focuses on the current landing, desktop and mobile editor, precise crop, restored project, texture diagnostics and sprite-sheet tools.
 
 | Landing — Desktop | Landing — Mobile |
 |---|---|
@@ -57,33 +71,17 @@ The landing, dark/light editor and mobile editor captures reflect the current Di
 |---|---|
 | ![DitherRune dark editor](./assets/screenshots/editor-dark.png) | ![DitherRune light editor](./assets/screenshots/editor-light.png) |
 
-| Algorithm Comparison | Color Palette Studio |
-|---|---|
-| ![Dither algorithm comparison](./assets/screenshots/algorithm-comparison.png) | ![Color Palette Studio](./assets/screenshots/color-studio.png) |
-
-| Game Boy Palette | Custom Palette Editor |
-|---|---|
-| ![Game Boy palette processing](./assets/screenshots/gameboy-palette.png) | ![Custom palette editor](./assets/screenshots/custom-palette.png) |
-
-| Palette Comparison | Mobile Color Studio |
-|---|---|
-| ![Palette comparison workspace](./assets/screenshots/palette-comparison.png) | ![Color Palette Studio on mobile](./assets/screenshots/mobile-color-studio.png) |
-
-| Worker Processing | Advanced Export |
-|---|---|
-| ![Worker-backed processing in the editor](./assets/screenshots/worker-processing.png) | ![Advanced format-aware export](./assets/screenshots/advanced-export.png) |
-
-| Batch Workspace | Batch Processing |
-|---|---|
-| ![Queued batch conversion](./assets/screenshots/batch-workspace.png) | ![Batch conversion in progress](./assets/screenshots/batch-processing.png) |
-
 ![Responsive mobile editor with export and processing controls](./assets/screenshots/mobile-editor.png)
 
 | Non-destructive crop | Restored portable project |
 |---|---|
 | ![Crop and aspect-ratio controls](./assets/screenshots/crop-editor.png) | ![Restored portable project](./assets/screenshots/portable-project.png) |
 
-> Screenshots show the actual application and repository sample artwork. The batch screenshots show queued and actively processing states, not a completed archive.
+| Sprite-sheet slicing | Tile inspector |
+|---|---|
+| ![Full-resolution sprite-sheet grid and frame export controls](./assets/screenshots/sprite-sheet.png) | ![Repeated texture preview with visible-edge diagnostics](./assets/screenshots/tile-inspector.png) |
+
+> Screenshots show the actual current application and repository sample artwork.
 
 ## ⚡ Features
 
@@ -94,6 +92,7 @@ The landing, dark/light editor and mobile editor captures reflect the current Di
 - **Algorithm-specific controls:** Error-diffusion strength and optional serpentine scan; Bayer 2×2, 4×4, and 8×8 matrices and ordered strength; seeded random value and randomness strength.
 - **Built-in presets:** Classic Mono, Retro Macintosh, Newspaper Texture, Soft Diffusion, Sharp Pixel Mono, and Experimental Noise.
 - **Tile inspector:** Repeat the current processed preview in 2×2, 3×3 or 4×4 grids, display optional tile boundaries, and compare matching left/right and top/bottom visible RGBA edges. Non-destructive, preview-only diagnostics for pixel art and textures.
+- **Sprite-sheet slicer:** Export complete, full-resolution PNG frames with exact dimensions, offsets and horizontal/vertical gaps. Includes a row-major JSON coordinate manifest in a ZIP, up to 512 frames and 128 MiB.
 - **Algorithm comparison:** Render two algorithms from the same original image at a bounded preview resolution and apply either result to the editor.
 - **Processing metrics:** Worker algorithm time, decode duration, resize/preparation duration, preview and full-resolution dimensions, input bytes, encoding duration, total export time, measured encoded size, and comparison against a same-dimension encoded source.
 - **Color metrics:** Current mode, palette and color count, matching metric, and the measured duration of the most recent extraction.
@@ -122,7 +121,7 @@ The landing, dark/light editor and mobile editor captures reflect the current Di
 
 ### 🖥️ Professional Editor
 
-- Modern Graphite + Electric Lime interface.
+- Premium Graphite + Acid Lime interface with a unified linked pixel-rune identity.
 - Dark and light themes.
 - Image upload through file picker or drag and drop.
 - Interactive original/output comparison slider.
@@ -401,10 +400,10 @@ The worker benchmark reports median direct processing, worker compute, worker en
 
 ## 🗺️ Roadmap
 
-Phase E's core performance and export features are implemented: worker-backed previews, resolution-bounded previews, full-resolution format-aware export, measured target-size search, a bounded batch queue, and ZIP download. The following phases remain future work:
+Phase E’s core performance and export features are implemented: worker-backed previews, resolution-bounded previews, full-resolution format-aware export, measured target-size search, a bounded batch queue, and ZIP download. The following phases remain future work:
 
-- **Pixel-art studio —** sprite sheets, expanded pixel-grid tools, pixel-perfect exports, and game-engine workflows.
-- **Phase F — Developer toolkit:** TypeScript SDK, NPM library, CLI, and monorepo.
+- **Pixel-art studio —** tile diagnostics and sprite slicing are implemented; future work includes pixel-grid editing and expanded animation workflows.
+- **Phase F — Developer toolkit:** the local Node PNG CLI is implemented; TypeScript SDK, packaged NPM library and monorepo remain planned.
 - **Phase G — DitherRune experiment workspace:** A dedicated space for future image-processing experiments.
 - **Phase H — Sidali AutoLab:** Local-first intelligent optimization agents for exploring image-processing settings.
 - **Phase I — Open-source v1.0 release.**
@@ -422,7 +421,8 @@ Phase E's core performance and export features are implemented: worker-backed pr
 - PNG and indexed PNG are lossless; neither exposes a lossy quality setting. Indexed PNG requires no more than 256 distinct RGBA entries and browser native deflate support. JPEG is opaque after background compositing; WebP may be lossy.
 - The interactive preview is capped at 1024 pixels on its longest side; export independently processes the full selected dimensions.
 - Browser Canvas dimensions, memory limits, worker support, and encoder behavior vary.
-- A CLI, TypeScript packages, and AI optimization agents are not yet available; see the future roadmap.
+- The CLI supports bounded local non-interlaced PNG input and PNG output only; no browser, animated PNG, 16-bit, interlacing, or arbitrary formats. See [CLI limits](./docs/cli.md). TypeScript packages and AI optimization agents are not yet available.
+- Sprite export slices complete grid cells from a snapshot of the current full-resolution processed output; it does not generate characters or animations.
 - Offline studio requires a successful online first visit to a built HTTPS editor (or localhost). Browser support and storage retention vary; source-only development does not install a service worker.
 
 ## 🤝 Contributing

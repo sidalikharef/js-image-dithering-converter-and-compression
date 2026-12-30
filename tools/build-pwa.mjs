@@ -18,7 +18,7 @@ export async function buildPWA(dest, {playground}) {
     id: './editor.html', name:'DitherRune Studio', short_name:'DitherRune',
     description:'Private, offline image dithering and optimization studio.',
     start_url:start, scope:'./', display:'standalone',
-    theme_color:'#0B0D0E', background_color:'#0B0D0E',
+    theme_color:'#111315', background_color:'#111315',
     icons:[192,512].map(size=>({src:'assets/install-'+size+'.png',sizes:size+'x'+size,type:'image/png',purpose:'any'}))
   };
   await writeFile(join(dest,'manifest.webmanifest'),JSON.stringify(manifest,null,2)+'\n');

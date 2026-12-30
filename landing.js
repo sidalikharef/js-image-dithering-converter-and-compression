@@ -39,18 +39,8 @@ async function initializeDemo() {
     updateSplit();
   } catch {
     document.querySelector('.art-label.right').hidden = true;
+    document.querySelector('.demo-live').textContent = 'SAMPLE PREVIEW';
     // Original artwork and both editor links remain usable if Canvas is unavailable.
   }
 }
 initializeDemo();
-
-// Add only real, approved screenshots here. An empty gallery doesn't render.
-const gallery = [];
-for (const shot of gallery) {
-  const figure = document.createElement('figure');
-  const img = document.createElement('img');
-  img.src = shot.src; img.alt = shot.alt; img.loading = 'lazy';
-  figure.append(img);
-  document.querySelector('#gallery-items').append(figure);
-}
-document.querySelector('#gallery').hidden = gallery.length === 0;
