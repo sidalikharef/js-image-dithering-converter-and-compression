@@ -16,14 +16,16 @@ import {safeOutputFilename} from './src/export/filename.mjs';
 import {BatchQueue} from './src/batch/batch-queue.mjs';
 import {createStoredZip} from './src/batch/zip-writer.mjs';
 import {ResourceManager} from './src/utilities/resource-manager.mjs';
-import {DEFAULT_GEOMETRY, applyGeometryOperation, geometryLabel, isIdentityGeometry, transformedDimensions, validateGeometry} from './src/editor/transforms.mjs';
+import {DEFAULT_GEOMETRY, applyGeometryOperation, geometryLabel, isIdentityGeometry, transformedDimensions, validateGeometry, cropBounds, cropFromPixels, centeredCrop} from './src/editor/transforms.mjs';
 import {DEFAULT_SETTINGS, normalizeSettings} from './src/editor/state.mjs';
 import {adjustmentsFromSettings} from './src/editor/adjustments.mjs';
 import {createPresetStore} from './src/editor/presets.mjs';
 import {createSessionStore} from './src/editor/session.mjs';
+import {importPaletteText,exportPaletteText,detectPaletteFormat,PALETTE_TEXT_FORMATS,MAX_PALETTE_TEXT_BYTES} from './src/engine/palettes/interchange.mjs';
+import {encodeProject,decodeProject} from './src/editor/project-file.mjs';
 
 const $ = id => document.getElementById(id);
-const controls = ['width', 'grain', 'threshold', 'contrast', 'strength', 'quality', 'algorithm', 'matrixSize', 'orderedStrength', 'seed', 'randomness', 'serpentine', 'preset', 'mode', 'paletteId', 'distanceMethod', 'alphaMode', 'background', 'brightness', 'adjustContrast', 'saturation', 'gamma', 'exposure', 'hue', 'temperature', 'tint', 'grayscale', 'invert'];
+const controls = ['width', 'outputHeight', 'grain', 'threshold', 'contrast', 'strength', 'quality', 'algorithm', 'matrixSize', 'orderedStrength', 'seed', 'randomness', 'serpentine', 'preset', 'mode', 'paletteId', 'distanceMethod', 'alphaMode', 'background', 'brightness', 'adjustContrast', 'saturation', 'gamma', 'exposure', 'hue', 'temperature', 'tint', 'grayscale', 'invert'];
 const MAX_OUTPUT_PIXELS=20_000_000;
 const defaults = {...DEFAULT_SETTINGS, geometry:{...DEFAULT_GEOMETRY}};
 const history = createHistory(defaults);
@@ -40,6 +42,7 @@ let extractionDuration = 0;
 let comparisonCache = new Map();
 let sourceRevision = 0;
 let source = null;
+let sourceBlob = null;
 let sourceName = 'image';
 let sourceFileSize = 0;
 let latestBlob = null;
@@ -74,6 +77,7 @@ function getSettings() {
     if (!element) return [id, defaults[id]];
     if (element.type === 'checkbox') return [id, element.checked];
     if (['algorithm','preset','mode','paletteId','distanceMethod','alphaMode','background'].includes(id)) return [id, element.value];
+    if (id==='width' && (!element.value||!element.checkValidity())) return [id,history.current.width];
     return [id, Number(element.value)];
   }));
   settings.paletteName = activePalette.name;
@@ -91,7 +95,8 @@ function drawSourceTransformed(context, image, value, width, height) {
   context.translate(width / 2, height / 2);
   context.rotate(transform.rotation * Math.PI / 180);
   if (transform.mirrored) context.scale(-1, 1);
-  context.drawImage(image, -drawWidth / 2, -drawHeight / 2, drawWidth, drawHeight);
+  const rect = cropBounds(image.width,image.height,transform);
+  context.drawImage(image,rect.x,rect.y,rect.width,rect.height, -drawWidth / 2, -drawHeight / 2, drawWidth, drawHeight);
   context.restore();
 }
 
@@ -107,14 +112,15 @@ function scheduleSessionSave() {
 
 function readSourcePixels(maxSide=512) {
   if(!source) throw new Error('Import an image before extracting colors.');
-  const scale=Math.min(1,maxSide/source.width,maxSide/source.height);
-  const width=Math.max(1,Math.round(source.width*scale));
-  const height=Math.max(1,Math.round(source.height*scale));
+  const dimensions=transformedDimensions(source.width,source.height,geometry);
+  const scale=Math.min(1,maxSide/dimensions.width,maxSide/dimensions.height);
+  const width=Math.max(1,Math.round(dimensions.width*scale));
+  const height=Math.max(1,Math.round(dimensions.height*scale));
   const canvas=document.createElement('canvas');
   canvas.width=width;canvas.height=height;
   const context=canvas.getContext('2d',{willReadFrequently:true});
   if(!context)throw new Error('Could not initialize the palette extraction canvas.');
-  context.drawImage(source,0,0,width,height);
+  drawSourceTransformed(context,source,geometry,width,height);
   return context.getImageData(0,0,width,height);
 }
 
@@ -158,7 +164,8 @@ function applySettings(settings) {
       category:'Custom',description:'Current processing palette.',colorCount:paletteColors.length,
       editable:true,builtIn:false
     };
-    if (BUILT_IN_PALETTES.some(item => item.id === activePalette.id)) activePalette = getPalette(activePalette.id);
+    const builtin=BUILT_IN_PALETTES.find(item=>item.id===activePalette.id);
+    if (builtin&&JSON.stringify(builtin.colors)===JSON.stringify(activePalette.colors)) activePalette=builtin;
     $('editorPreset').value = '';
     refreshPaletteSelector();
     renderPaletteEditor();
@@ -173,6 +180,8 @@ function applySettings(settings) {
 
 function updateLabels() {
   $('widthValue').textContent = `${$('width').value} px`;
+  syncResizeControls();
+  updateCropLabel();
   $('grainValue').textContent = `${$('grain').value} × ${$('grain').value} px`;
   $('thresholdValue').textContent = $('threshold').value;
   $('contrastValue').textContent = `${Number($('contrast').value).toFixed(1)}×`;
@@ -243,7 +252,7 @@ function resolveAlgorithmSettings(settings) {
 }
 
 function allPalettes() {
-  const items = [...BUILT_IN_PALETTES, ...customPalettes];
+  const items = [...BUILT_IN_PALETTES, ...customPalettes].map(item=>item.id===activePalette.id?activePalette:item);
   if (!items.some(item => item.id === activePalette.id)) items.push(activePalette);
   return items;
 }
@@ -526,11 +535,13 @@ function deleteEditorPreset() {
 
 function applyGeometry(operation) {
   const nextGeometry = applyGeometryOperation(geometry, operation);
-  if (nextGeometry.rotation === geometry.rotation && nextGeometry.mirrored === geometry.mirrored) return;
+  if (JSON.stringify(nextGeometry) === JSON.stringify(geometry)) return;
   geometry = nextGeometry;
   const next = {...getSettings(), geometry:{...geometry}};
   history.push(next);
   updateGeometryLabel();
+  updateCropLabel();
+  syncResizeControls();
   scheduleRender();
   scheduleSessionSave();
   updateHistoryButtons();
@@ -568,7 +579,7 @@ async function renderAlgorithmComparison() {
   $('compareAlgorithmA').disabled=false;
   $('compareAlgorithmB').disabled=false;
   const transformed = transformedDimensions(source.width, source.height, geometry);
-  const dimensions = outputDimensions(transformed.width, transformed.height, settings.width);
+  const dimensions = outputDimensions(transformed.width, transformed.height, settings.width, settings.outputHeight);
   const scale = Math.min(1, 512 / dimensions.width, 512 / dimensions.height);
   const previewWidth = Math.max(1, Math.round(dimensions.width * scale));
   const previewHeight = Math.max(1, Math.round(dimensions.height * scale));
@@ -690,9 +701,11 @@ function updateExportControls() {
     : 'Target-size quality search is unavailable for lossless PNG.';
   if(format==='avif'&&!exportCapabilities?.formats.avif)$('exportStatus').textContent='AVIF encoding is not supported by this browser.';
   if($('batchFormat'))$('batchQuality').disabled=!EXPORT_FORMATS[$('batchFormat').value]?.quality;
-  $('formatNotice').textContent=format==='jpeg'
+  $('formatNotice').textContent=format==='indexed-png'
+    ?'Exact indexed PNG preserves colors and transparency. Output must have at most 256 distinct RGBA colors.'
+    :format==='jpeg'
     ?'JPEG does not support transparency; transparent areas are composited onto the selected background.'
-    :'Output dimensions preserve source aspect ratio.';
+    :'Output dimensions follow the resize and crop settings.';
   if($('batchQuality'))$('batchQuality').closest('label').hidden=!EXPORT_FORMATS[$('batchFormat').value]?.quality;
 }
 
@@ -708,9 +721,10 @@ async function exportCurrentImage() {
   if(!source||activeExportController)return;
   const controller=new AbortController();
   activeExportController=controller;
-  const settings=getSettings();
+  const settings=getSettings(),image=source,exportGeometry=settings.geometry,name=sourceName;
   const format=$('exportFormat').value;
   const quality=Number($('quality').value);
+  const jpegBackground=$('jpegBackground').value;
   const totalStart=performance.now();
   let processMs=0;
   let resizeMs=0;
@@ -725,8 +739,8 @@ async function exportCurrentImage() {
     if(format==='avif'&&!exportCapabilities?.formats.avif) {
       throw Object.assign(new Error('AVIF encoding is not supported by this browser. Choose PNG, JPEG, or WebP.'),{code:'UNSUPPORTED_ENCODER'});
     }
-    const transformed=transformedDimensions(source.width,source.height,geometry);
-    const dimensions=outputDimensions(transformed.width,transformed.height,settings.width);
+    const transformed=transformedDimensions(image.width,image.height,exportGeometry);
+    const dimensions=outputDimensions(transformed.width,transformed.height,settings.width,settings.outputHeight);
     if(dimensions.width>32_767||dimensions.height>32_767||dimensions.width*dimensions.height>MAX_OUTPUT_PIXELS) {
       throw new Error('Export exceeds the 20-megapixel memory-safe output limit. Reduce the output width.');
     }
@@ -736,7 +750,7 @@ async function exportCurrentImage() {
     const sampleContext=sample.getContext('2d',{willReadFrequently:true});
     if(!sampleContext)throw new Error('Could not allocate the full-resolution processing buffer.');
     const resizeStarted=performance.now();
-    drawSourceTransformed(sampleContext,source,geometry,logical.width,logical.height);
+    drawSourceTransformed(sampleContext,image,exportGeometry,logical.width,logical.height);
     const pixels=sampleContext.getImageData(0,0,logical.width,logical.height);
     resizeMs=performance.now()-resizeStarted;
     $('exportStatus').textContent='Processing original image at export resolution…';
@@ -767,7 +781,7 @@ async function exportCurrentImage() {
     $('exportStatus').textContent='Encoding output…';
     const encodingStart=performance.now();
     let blob,selectedQuality=quality,targetResult=null;
-    const encodeAtQuality=value=>encodeCanvas(output,format,value,{background:$('jpegBackground').value});
+    const encodeAtQuality=value=>encodeCanvas(output,format,value,{background:jpegBackground});
     if($('targetSizeEnabled').checked&&EXPORT_FORMATS[format].quality) {
       const targetBytes=parseTargetBytes($('targetSize').value,$('targetSizeUnit').value);
       targetResult=await findClosestTargetSize(encodeAtQuality,{targetBytes,minQuality:.1,maxQuality:1,attempts:8,signal:controller.signal});
@@ -778,7 +792,7 @@ async function exportCurrentImage() {
       $('target').className=targetResult.compliant?'target-good':'';
     } else {
       if($('targetSizeEnabled').checked) {
-        $('target').textContent='PNG is lossless; target quality search unavailable.';
+        $('target').textContent='This format is lossless; target quality search unavailable.';
       }
       blob=await encodeAtQuality(quality);
     }
@@ -787,16 +801,20 @@ async function exportCurrentImage() {
     baseline.width=dimensions.width;baseline.height=dimensions.height;
     const baselineContext=baseline.getContext('2d');
     if(!baselineContext)throw new Error('Could not allocate the comparison-size canvas.');
-    drawSourceTransformed(baselineContext,source,geometry,dimensions.width,dimensions.height);
-    const baselineBlob=await encodeCanvas(baseline,format,selectedQuality,{background:$('jpegBackground').value});
-    const reduction=baselineBlob.size
-      ?((baselineBlob.size-blob.size)/baselineBlob.size)*100
-      :null;
+    drawSourceTransformed(baselineContext,image,exportGeometry,dimensions.width,dimensions.height);
+    let reduction=null;
+    try {
+      const baselineBlob=await encodeCanvas(baseline,format,selectedQuality,{background:jpegBackground});
+      if(baselineBlob.size) reduction=((baselineBlob.size-blob.size)/baselineBlob.size)*100;
+    }catch(error){
+      if(format!=='indexed-png'||error.code!=='INDEXED_PNG_PALETTE_LIMIT')throw error;
+    }
+    if(controller.signal.aborted)throw new DOMException('Export cancelled.','AbortError');
     encodingDuration=performance.now()-encodingStart;
     latestBlob=blob;
     $('filesize').textContent=formatBytes(blob.size);
     $('encodedFileSize').textContent=formatBytes(blob.size);
-    $('exportReduction').textContent=reduction===null?'—':`${reduction.toFixed(1)}% ${reduction>=0?'smaller':'larger'}`;
+    $('exportReduction').textContent=reduction===null?'Comparison unavailable':`${reduction.toFixed(1)}% ${reduction>=0?'smaller':'larger'}`;
     $('processingTime').textContent=`${processMs.toFixed(2)} ms`;
     $('encodingTime').textContent=`${encodingDuration.toFixed(2)} ms`;
     $('resizeTime').textContent=`${resizeMs.toFixed(2)} ms`;
@@ -807,7 +825,7 @@ async function exportCurrentImage() {
     $('target').textContent=targetResult
       ? `${targetResult.compliant?'Within target':'Closest measured'} · ${formatBytes(blob.size)}`
       : $('target').textContent==='—'?'—':$('target').textContent;
-    downloadBlob(blob,safeOutputFilename(`${sourceName.replace(/\.[^.]+$/,'')}-dithered`,format));
+    downloadBlob(blob,safeOutputFilename(`${name.replace(/\.[^.]+$/,'')}-dithered`,format));
     $('status').textContent=`Export complete · ${formatBytes(blob.size)} ${format.toUpperCase()}`;
     $('statusDot').className='ready';
   } catch(error) {
@@ -973,6 +991,7 @@ async function render() {
   latestBlob = null;
   $('download').disabled = !source;
   if (!source) return;
+  syncResizeControls();
   const settings = getSettings();
   $('processingTime').textContent = '—';
   $('encodingTime').textContent = '—';
@@ -985,7 +1004,7 @@ async function render() {
   $('statusDot').className = 'processing';
   try {
     const transformed = transformedDimensions(source.width, source.height, geometry);
-    const dimensions = outputDimensions(transformed.width, transformed.height, settings.width);
+    const dimensions = outputDimensions(transformed.width, transformed.height, settings.width, settings.outputHeight);
     if (dimensions.width > 32_767 || dimensions.height > 32_767 || dimensions.width * dimensions.height > MAX_OUTPUT_PIXELS) {
       throw new Error('Preview output exceeds the 20-megapixel memory-safe limit. Reduce the output width.');
     }
@@ -1032,9 +1051,10 @@ async function render() {
     const encodingStart = performance.now();
     let blob=null;
     try {blob=await encodeCanvas(outputCanvas,$('exportFormat').value,Number($('quality').value),{background:$('jpegBackground').value});}
-    catch {blob=null;}
+    catch(error) {blob=null;if(serial===renderSerial&&$('exportFormat').value==='indexed-png')$('exportStatus').textContent=error.message;}
     encodingDuration = performance.now() - encodingStart;
     if (serial !== renderSerial) return;
+    if(blob&&$('exportFormat').value==='indexed-png')$('exportStatus').textContent='Indexed PNG preview encoded; full export is checked independently.';
     latestBlob = blob;
     $('placeholder').hidden = true;
     $('canvasStage').hidden = false;
@@ -1092,6 +1112,152 @@ function scheduleRender() {
   scheduleSessionSave();
 }
 
+function syncResizeControls() {
+  const explicit=Number($('outputHeight').value);
+  $('resizeLock').checked = explicit===0;
+  $('resizeLock').disabled=!source;
+  $('saveProject').disabled=!sourceBlob;
+  $('resizeHeight').disabled = !source || explicit===0;
+  let height=explicit;
+  if (!height && source) {
+    const rect=transformedDimensions(source.width,source.height,geometry);
+    const width=Number($('width').value) || history.current.width;
+    height=outputDimensions(rect.width,rect.height,width).height;
+  }
+  $('resizeHeight').value=height||'';
+  $('heightValue').textContent=height?`${height} px`:'Auto';
+}
+
+function applyOutputSize(width,height=0) {
+  if (!Number.isSafeInteger(width)||width<1||width>20000
+      || !Number.isSafeInteger(height)||height<0||height>20000) {
+    $('status').textContent='Output width and height must be between 1 and 20,000 pixels.';
+    syncResizeControls();return;
+  }
+  $('width').value=width;
+  $('outputHeight').value=height;
+  $('preset').value='';$('editorPreset').value='';
+  updateLabels();commitSettings();scheduleRender();
+}
+
+$('resizeLock').addEventListener('change',()=>{
+  const height=Number($('resizeHeight').value);
+  applyOutputSize(Number($('width').value),$('resizeLock').checked?0:height);
+});
+$('resizeHeight').addEventListener('change',()=>{
+  const height=Number($('resizeHeight').value);
+  if (!height) {syncResizeControls();return;}
+  applyOutputSize(Number($('width').value),height);
+});
+$('resizePreset').addEventListener('change',()=>{
+  const value=$('resizePreset').value;
+  if(!value)return;
+  if(value==='source') {
+    if(!source){$('status').textContent='Import an image first.';}
+    else {const rect=transformedDimensions(source.width,source.height,geometry);applyOutputSize(rect.width,0);}
+  } else applyOutputSize(Number(value),0);
+  $('resizePreset').value='';
+});
+
+function updateCropLabel() {
+  $('cropOpen').disabled=!source;
+  $('cropReset').disabled=!geometry.crop;
+  if(!source) {$('cropLabel').textContent=geometry.crop?'Saved crop · import a source':'Full image · non-destructive';return;}
+  const rect=cropBounds(source.width,source.height,geometry);
+  $('cropLabel').textContent=geometry.crop?`${rect.width} × ${rect.height} px · source crop`:'Full image · non-destructive';
+}
+
+function applyCrop(crop) {
+  const next={...geometry};
+  if(crop)next.crop=crop;else delete next.crop;
+  if(JSON.stringify(geometry)===JSON.stringify(next))return;
+  geometry=validateGeometry(next);
+  $('editorPreset').value='';
+  updateLabels();commitSettings();scheduleRender();
+}
+
+let cropDrag=null;
+let cropRevision=0;
+const cropFields=['cropX','cropY','cropWidth','cropHeight'];
+function cropRectFromFields() {
+  if(!source)throw new Error('Import an image first.');
+  if(cropFields.some(id=>!$(id).value.trim()))throw new Error('Set all four crop coordinates.');
+  const [x,y,width,height]=cropFields.map(id=>Number($(id).value));
+  const rect={x,y,width,height};
+  cropFromPixels(rect,source.width,source.height);
+  return rect;
+}
+function setCropFields(rect) {
+  for(const [index,value] of Object.values(rect).entries())$(cropFields[index]).value=value;
+  drawCropPreview();
+}
+function drawCropPreview() {
+  if(!source)return;
+  const canvas=$('cropCanvas'),ctx=canvas.getContext('2d');
+  const sx=canvas.width/source.width,sy=canvas.height/source.height;
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.drawImage(source,0,0,canvas.width,canvas.height);
+  try {
+    const {x,y,width,height}=cropRectFromFields();
+    const left=x*sx,top=y*sy,w=width*sx,h=height*sy;
+    ctx.fillStyle='rgba(0,0,0,.66)';ctx.fillRect(0,0,canvas.width,top);
+    ctx.fillRect(0,top,left,h);ctx.fillRect(left+w,top,canvas.width-left-w,h);
+    ctx.fillRect(0,top+h,canvas.width,canvas.height-top-h);
+    ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.strokeRect(left+1,top+1,Math.max(0,w-2),Math.max(0,h-2));
+    ctx.strokeStyle='rgba(255,255,255,.65)';ctx.lineWidth=1;
+    ctx.beginPath();for(let i=1;i<3;i++){ctx.moveTo(left+w*i/3,top);ctx.lineTo(left+w*i/3,top+h);ctx.moveTo(left,top+h*i/3);ctx.lineTo(left+w,top+h*i/3);}ctx.stroke();
+    $('cropApply').disabled=false;
+    $('cropStatus').textContent=`${width} × ${height} px · ${((width*height)/(source.width*source.height)*100).toFixed(1)}% of original retained`;
+  }catch(error){$('cropApply').disabled=true;$('cropStatus').textContent=error.message;}
+}
+function openCrop() {
+  if(!source)return;
+  cropRevision=sourceRevision;
+  const canvas=$('cropCanvas');
+  const scale=Math.min(1,720/source.width,420/source.height);
+  canvas.width=Math.max(1,Math.round(source.width*scale));canvas.height=Math.max(1,Math.round(source.height*scale));
+  $('cropRatio').value='';
+  $('cropX').max=source.width-1;$('cropY').max=source.height-1;
+  $('cropWidth').max=source.width;$('cropHeight').max=source.height;
+  setCropFields(cropBounds(source.width,source.height,geometry));
+  $('cropDialog').showModal();
+}
+$('cropOpen').addEventListener('click',openCrop);
+$('cropClose').addEventListener('click',()=>$('cropDialog').close());
+$('cropReset').addEventListener('click',()=>applyCrop(undefined));
+$('cropFull').addEventListener('click',()=>{$('cropRatio').value='';setCropFields({x:0,y:0,width:source.width,height:source.height});});
+$('cropRatio').addEventListener('change',()=>{
+  const ratio=Number($('cropRatio').value);
+  if(ratio>0)setCropFields(centeredCrop(source.width,source.height,ratio));
+});
+for(const id of cropFields)$(id).addEventListener('input',()=>{$('cropRatio').value='';drawCropPreview();});
+$('cropApply').addEventListener('click',()=>{
+  if(!source||cropRevision!==sourceRevision){$('cropDialog').close();return;}
+  try{applyCrop(cropFromPixels(cropRectFromFields(),source.width,source.height));$('cropDialog').close();}
+  catch(error){$('cropStatus').textContent=error.message;}
+});
+function cropPointer(event) {
+  const box=$('cropCanvas').getBoundingClientRect();
+  return {x:Math.min(source.width,Math.max(0,Math.round((event.clientX-box.left)/box.width*source.width))),
+    y:Math.min(source.height,Math.max(0,Math.round((event.clientY-box.top)/box.height*source.height)))};
+}
+$('cropCanvas').addEventListener('pointerdown',event=>{
+  if(!source||event.button!==0)return;
+  cropDrag=cropPointer(event);$('cropCanvas').setPointerCapture(event.pointerId);
+});
+$('cropCanvas').addEventListener('pointermove',event=>{
+  if(!cropDrag||!source)return;
+  const point=cropPointer(event);
+  let width=Math.abs(point.x-cropDrag.x),height=Math.abs(point.y-cropDrag.y);
+  const ratio=Number($('cropRatio').value);
+  if(ratio>0){width=Math.min(width,height*ratio);height=width/ratio;}
+  width=Math.max(1,Math.round(width));height=Math.max(1,Math.round(height));
+  const x=Math.max(0,Math.min(source.width-width,point.x<cropDrag.x?cropDrag.x-width:cropDrag.x));
+  const y=Math.max(0,Math.min(source.height-height,point.y<cropDrag.y?cropDrag.y-height:cropDrag.y));
+  setCropFields({x,y,width,height});
+});
+for(const name of ['pointerup','pointercancel','lostpointercapture'])$('cropCanvas').addEventListener(name,()=>{cropDrag=null;});
+
 function resetSettings() {
   const current = getSettings();
   if (sameSettings(current, defaults)) return;
@@ -1119,13 +1285,17 @@ for (const id of controls) {
     continue;
   }
   el.addEventListener('input', () => {
+    if(id==='width' && (!el.value || !el.checkValidity())) return;
     if (id !== 'quality' && $('preset').value) $('preset').value = '';
     if ($('editorPreset')) $('editorPreset').value = '';
     updateLabels();
     scheduleRender();
     commitSettings({coalesceKey: id, coalesceMs: 600});
   });
-  el.addEventListener('change', () => commitSettings({coalesceKey: id, coalesceMs: 600}));
+  el.addEventListener('change', () => {
+    if(id==='width' && (!el.value || !el.checkValidity())) {el.value=history.current.width;updateLabels();return;}
+    commitSettings({coalesceKey: id, coalesceMs: 600});
+  });
 }
 $('reset').addEventListener('click', resetSettings);
 $('resetProperties').addEventListener('click', resetSettings);
@@ -1164,8 +1334,11 @@ $('redo').addEventListener('click', () => {
   applySettings(next);
 });
 
-async function chooseFile(file) {
-  if (!file) return;
+async function chooseFile(file,{projectState=null}={}) {
+  if (!file) return false;
+  if($('cropDialog').open)$('cropDialog').close();
+  activeExportController?.abort('Superseded by a new source image.');
+  activeExportController?.cancelProcessing?.('Superseded by a new source image.');
   ++renderSerial;
   activePreviewJob?.cancel('Superseded by a new source image.');
   activePreviewJob=null;
@@ -1189,6 +1362,7 @@ async function chooseFile(file) {
     }
     if (source && typeof source.close === 'function') source.close();
     source = image;
+    sourceBlob = file;
       sourceRevision++;
       comparisonCache.clear();
       extractionDuration = 0;
@@ -1197,11 +1371,23 @@ async function chooseFile(file) {
     $('filename').textContent = file.name;
     $('sourceName').textContent = `${file.name} · ${formatBytes(file.size)}`;
     $('imageInfo').textContent = `${image.width} × ${image.height} px · ${formatBytes(file.size)}`;
+    if(projectState) {
+      applySettings({...projectState.settings,geometry:projectState.geometry});
+      clearTimeout(debounceTimer);
+      history.reset(getSettings());
+      updateHistoryButtons();
+      setView(projectState.view);
+      applyTheme(projectState.theme);
+    }
+    syncResizeControls();updateCropLabel();
     await render();
+    return true;
   } catch(error) {
     if (token !== renderSerial) return;
     $('status').textContent = error instanceof Error ? error.message : 'Failed to read image.';
     $('statusDot').className = 'error';
+    $('download').disabled=!source;
+    return false;
   }
 }
 
@@ -1223,6 +1409,36 @@ async function trySample() {
   }
 }
 $('trySample').addEventListener('click', trySample);
+$('openProject').addEventListener('click',()=>$('projectFile').click());
+$('projectFile').addEventListener('change',async event=>{
+  const file=event.target.files?.[0];event.target.value='';
+  if(!file)return;
+  const revision=sourceRevision;
+  $('projectStatus').textContent='Validating project…';
+  $('openProject').disabled=true;
+  try {
+    const decoded=await decodeProject(file);
+    if(revision!==sourceRevision)throw new Error('Project open cancelled because the source changed.');
+    const original=new File([decoded.source],decoded.filename,{type:decoded.source.type});
+    const loaded=await chooseFile(original,{projectState:decoded.state});
+    if(!loaded)throw new Error('Project image could not be opened.');
+    $('projectStatus').textContent='Project opened · original source and settings restored.';
+  }catch(error){$('projectStatus').textContent=error.message;}
+  finally{$('openProject').disabled=false;}
+});
+$('saveProject').addEventListener('click',async()=>{
+  if(!sourceBlob)return;
+  $('saveProject').disabled=true;
+  try {
+    const file=sourceBlob,name=sourceName;
+    const state={schemaVersion:1,settings:normalizeSettings(getSettings(),{strict:true}),geometry:validateGeometry(geometry),view:$('canvasStage').dataset.view||'processed',theme:document.documentElement.dataset.theme==='light'?'light':'dark'};
+    const blob=await encodeProject({source:file,filename:name,state});
+    const safe=safeOutputFilename(name,'png').replace(/\.png$/i,'.drune');
+    downloadBlob(blob,safe);
+    $('projectStatus').textContent='Project saved · source and all edit settings included. No upload.';
+  }catch(error){$('projectStatus').textContent=error.message;}
+  finally{$('saveProject').disabled=!sourceBlob;}
+});
 
 $('file').addEventListener('change', event => {
   chooseFile(event.target.files?.[0]);
@@ -1256,9 +1472,10 @@ async function initializeExportCapabilities() {
     const avif=$('exportFormat').querySelector('option[value="avif"]');
     avif.disabled=!exportCapabilities.formats.avif;
     avif.textContent=exportCapabilities.formats.avif?'AVIF':'AVIF · Unsupported by this browser';
-    for(const format of ['png','jpeg','webp']) {
+    for(const format of ['png','indexed-png','jpeg','webp']) {
       const option=$('exportFormat').querySelector(`option[value="${format}"]`);
       option.disabled=!exportCapabilities.formats[format];
+      $('batchFormat').querySelector(`option[value="${format}"]`).disabled=!exportCapabilities.formats[format];
     }
     const batchAvif=$('batchFormat').querySelector('option[value="avif"]');
     batchAvif.disabled=!exportCapabilities.formats.avif;
@@ -1348,29 +1565,33 @@ batchQueue=new BatchQueue({
       if(signal.aborted)throw new DOMException('Batch item cancelled.','AbortError');
       if(image.width*image.height>50_000_000)throw new Error('Image exceeds the 50-megapixel input limit.');
       let settings=item.settings;
+      const batchGeometry=settings.geometry??DEFAULT_GEOMETRY;
+      const transformed=transformedDimensions(image.width,image.height,batchGeometry);
       if(settings.paletteId==='adaptive'){
-        const sourceCanvas=document.createElement('canvas');sourceCanvas.width=Math.min(image.width,512);
-        sourceCanvas.height=Math.max(1,Math.round(image.height*sourceCanvas.width/image.width));
+        const scale=Math.min(1,512/transformed.width,512/transformed.height);
+        const sourceCanvas=document.createElement('canvas');sourceCanvas.width=Math.max(1,Math.round(transformed.width*scale));
+        sourceCanvas.height=Math.max(1,Math.round(transformed.height*scale));
         const sourceContext=sourceCanvas.getContext('2d',{willReadFrequently:true});
         if(!sourceContext)throw new Error('Could not allocate palette extraction canvas.');
-        sourceContext.drawImage(image,0,0,sourceCanvas.width,sourceCanvas.height);
+        drawSourceTransformed(sourceContext,image,batchGeometry,sourceCanvas.width,sourceCanvas.height);
         const extracted=await runImageJob('extract-palette',sourceContext.getImageData(0,0,sourceCanvas.width,sourceCanvas.height),
           {options:{method:'median-cut',colorCount:8}},{priority:'low',signal}).promise;
         if(extracted.colors.length<2)throw new Error('Image has fewer than two visible colors for adaptive palette extraction.');
         settings={...settings,paletteColors:extracted.colors};
       }
-      const dimensions=outputDimensions(image.width,image.height,settings.width);
-      if(dimensions.width*dimensions.height>MAX_OUTPUT_PIXELS)throw new Error('Batch output exceeds the 20-megapixel memory-safe limit.');
+      const dimensions=outputDimensions(transformed.width,transformed.height,settings.width,settings.outputHeight);
+      if(dimensions.width>32767||dimensions.height>32767||dimensions.width*dimensions.height>MAX_OUTPUT_PIXELS)throw new Error('Batch output exceeds the 20-megapixel memory-safe limit.');
       const logical=processingDimensions(dimensions.width,dimensions.height,settings.grain);
       const sample=document.createElement('canvas');sample.width=logical.width;sample.height=logical.height;
       const sampleContext=sample.getContext('2d',{willReadFrequently:true});
       if(!sampleContext)throw new Error('Could not allocate batch processing canvas.');
-      sampleContext.drawImage(image,0,0,logical.width,logical.height);
+      drawSourceTransformed(sampleContext,image,batchGeometry,logical.width,logical.height);
       const pixels=sampleContext.getImageData(0,0,logical.width,logical.height);
       onProgress({stage:'processing'});
-      const result=await runImageJob('process-image',pixels,{
-        mode:settings.mode,algorithm:settings.algorithm,
-        options:settings.mode==='color'?colorProcessingSettings(settings,settings.paletteColors):resolveAlgorithmSettings(settings)
+      const result=await runImageJob('process-editor-image',pixels,{
+        mode:settings.mode,algorithm:settings.algorithm,adjustments:adjustmentsFromSettings(settings),
+        options:settings.mode==='color'?colorProcessingSettings(settings,settings.paletteColors):resolveAlgorithmSettings(settings),
+        palette:settings.mode==='color'?settings.paletteColors:undefined,paletteMethod:settings.distanceMethod,alphaMode:settings.alphaMode,background:settings.background
       },{priority:'low',signal}).promise;
       const low=document.createElement('canvas');low.width=logical.width;low.height=logical.height;
       const lowContext=low.getContext('2d');if(!lowContext)throw new Error('Could not initialize batch output.');
@@ -1530,8 +1751,11 @@ $('paletteFile').addEventListener('change',async event=>{
   const file=event.target.files?.[0];event.target.value='';
   if(!file)return;
   try {
-    if(file.size>64*1024)throw new RangeError('Palette JSON must be no larger than 64 KiB.');
-    const imported=parsePaletteJSON(await file.text());
+    const isJSON=/\.json$/i.test(file.name);
+    const format=detectPaletteFormat(file.name);
+    if(!isJSON&&!format)throw new Error('Choose a JSON, GPL, HEX/TXT or CSS palette.');
+    if(file.size>(isJSON?64*1024:MAX_PALETTE_TEXT_BYTES))throw new RangeError('Palette file exceeds the allowed size.');
+    const imported=isJSON?parsePaletteJSON(await file.text()):importPaletteText(await file.text(),format);
     const palette=createCustomPalette(imported.name,imported.colors);
     setActivePalette(palette);
     $('customPaletteName').value=palette.name;
@@ -1540,11 +1764,14 @@ $('paletteFile').addEventListener('change',async event=>{
 });
 $('exportPalette').addEventListener('click',()=>{
   try {
-    const blob=new Blob([serializePaletteJSON({name:activePalette.name,colors:activePalette.colors})],{type:'application/json'});
-    const url=URL.createObjectURL(blob);const link=document.createElement('a');
-    link.href=url;link.download=`${activePalette.name.toLowerCase().replace(/[^a-z0-9]+/g,'-')}.json`;
-    document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);
-    showPaletteMessage('Palette JSON exported.');
+    const format=$('paletteExportFormat').value;
+    const palette={name:activePalette.name,colors:activePalette.colors};
+    const definition=format==='json'?{extension:'json',mime:'application/json'}:PALETTE_TEXT_FORMATS[format];
+    const text=format==='json'?serializePaletteJSON(palette):exportPaletteText(palette,format);
+    const blob=new Blob([text],{type:definition.mime});
+    const stem=activePalette.name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'palette';
+    downloadBlob(blob,`${stem}.${definition.extension}`);
+    showPaletteMessage(`Palette ${format.toUpperCase()} exported.`);
   }catch(error){showPaletteMessage(error.message);}
 });
 $('extractPalette').addEventListener('click',async()=>{
@@ -1608,8 +1835,9 @@ $('editorPresetFile').addEventListener('change', async event => {
 function restoreSession() {
   const saved = sessionStore.load();
   if (!saved) return;
-  applySettings(saved.settings);
-  geometry = {...saved.geometry};
+  applySettings({...saved.settings,geometry:saved.geometry});
+  history.reset(getSettings());updateHistoryButtons();
+  geometry = validateGeometry(saved.geometry);
   if ($('geometryLabel')) $('geometryLabel').textContent = geometryLabel(geometry);
   setView(saved.view);
   applyTheme(saved.theme);
@@ -1703,6 +1931,7 @@ $('compareLine').addEventListener('keydown', event => {
   }
 });
 window.addEventListener('keydown', event => {
+  if ($('cropDialog').open) return;
   const modifier = event.ctrlKey || event.metaKey;
   const key = event.key?.toLowerCase?.() ?? '';
   if (modifier) {

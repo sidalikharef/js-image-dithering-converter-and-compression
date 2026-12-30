@@ -1,10 +1,10 @@
 /** Pure image operations. No browser dependencies. */
-export function outputDimensions(sourceWidth, sourceHeight, targetWidth) {
+export function outputDimensions(sourceWidth, sourceHeight, targetWidth, targetHeight = 0) {
   if (![sourceWidth, sourceHeight, targetWidth].every(n => Number.isFinite(n) && n > 0)) {
     throw new RangeError('Image dimensions must be positive finite numbers');
   }
   const width = Math.round(targetWidth);
-  const height = Math.round(sourceHeight * width / sourceWidth);
+  const height = targetHeight === 0 ? Math.max(1, Math.round(sourceHeight * width / sourceWidth)) : targetHeight;
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1) {
     throw new RangeError('Output dimensions are outside the supported range');
   }

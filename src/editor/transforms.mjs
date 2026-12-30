@@ -35,12 +35,50 @@ export function validateGeometry(geometry = DEFAULT_GEOMETRY) {
   if (typeof mirrored !== 'boolean') {
     throw new TypeError('Geometry mirrored must be a boolean.');
   }
-  return {rotation, mirrored};
+  const crop = geometry.crop;
+  if (crop === undefined || crop === null) return {rotation, mirrored};
+  if (!crop || typeof crop !== 'object' || Array.isArray(crop)) throw new TypeError('Crop must be an object.');
+  const {x, y, width, height} = crop;
+  if (![x,y,width,height].every(Number.isFinite) || x < 0 || y < 0 || width <= 0 || height <= 0
+      || x+width > 1+Number.EPSILON*4 || y+height > 1+Number.EPSILON*4) {
+    throw new RangeError('Crop must fit inside the source image.');
+  }
+  if (x===0 && y===0 && width===1 && height===1) return {rotation, mirrored};
+  return {rotation, mirrored, crop:{x,y,width,height}};
+}
+
+/** Resolve normalized, original-source crop boundaries to exact source pixels. */
+export function cropBounds(width, height, geometry = DEFAULT_GEOMETRY) {
+  if (![width,height].every(n => Number.isSafeInteger(n) && n > 0)) throw new RangeError('Invalid source dimensions.');
+  const crop = validateGeometry(geometry).crop;
+  if (!crop) return {x:0,y:0,width,height};
+  const x=Math.min(width-1,Math.round(crop.x*width));
+  const y=Math.min(height-1,Math.round(crop.y*height));
+  const right=Math.min(width,Math.max(x+1,Math.round((crop.x+crop.width)*width)));
+  const bottom=Math.min(height,Math.max(y+1,Math.round((crop.y+crop.height)*height)));
+  return {x,y,width:right-x,height:bottom-y};
+}
+
+export function cropFromPixels(rect,width,height) {
+  const {x,y,width:w,height:h} = rect ?? {};
+  if (![x,y,w,h,width,height].every(Number.isSafeInteger) || width<1 || height<1
+      || x<0 || y<0 || w<1 || h<1 || w>width-x || h>height-y) {
+    throw new RangeError('Crop must fit inside the source image.');
+  }
+  return validateGeometry({crop:{x:x/width,y:y/height,width:w/width,height:h/height}}).crop;
+}
+
+/** Largest centered crop for the requested aspect ratio. */
+export function centeredCrop(width,height,ratio) {
+  if (![width,height].every(n=>Number.isSafeInteger(n)&&n>0) || !Number.isFinite(ratio) || ratio<=0) throw new RangeError('Invalid crop ratio.');
+  const w=Math.min(width,Math.max(1,Math.round(height*ratio)));
+  const h=Math.min(height,Math.max(1,Math.round(width/ratio)));
+  return {x:Math.floor((width-w)/2),y:Math.floor((height-h)/2),width:w,height:h};
 }
 
 export function isIdentityGeometry(geometry = DEFAULT_GEOMETRY) {
   const value = validateGeometry(geometry);
-  return value.rotation === 0 && !value.mirrored;
+  return value.rotation === 0 && !value.mirrored && !value.crop;
 }
 
 /**
@@ -53,17 +91,17 @@ export function applyGeometryOperation(geometry, operation) {
   const mirrored = current.mirrored;
   switch (operation) {
     case 'rotate-cw':
-      return {rotation: (rotation + 90) % 360, mirrored};
+      return {...current, rotation: (rotation + 90) % 360, mirrored};
     case 'rotate-ccw':
-      return {rotation: (rotation + 270) % 360, mirrored};
+      return {...current, rotation: (rotation + 270) % 360, mirrored};
     case 'rotate-180':
-      return {rotation: (rotation + 180) % 360, mirrored};
+      return {...current, rotation: (rotation + 180) % 360, mirrored};
     case 'flip-h':
-      return {rotation: (360 - rotation) % 360, mirrored: !mirrored};
+      return {...current, rotation: (360 - rotation) % 360, mirrored: !mirrored};
     case 'flip-v':
-      return {rotation: (180 - rotation + 360) % 360, mirrored: !mirrored};
+      return {...current, rotation: (180 - rotation + 360) % 360, mirrored: !mirrored};
     case 'reset':
-      return {...DEFAULT_GEOMETRY};
+      return {...current, ...DEFAULT_GEOMETRY};
     default:
       throw new RangeError(`Unknown geometry operation: ${operation}`);
   }
@@ -74,9 +112,10 @@ export function transformedDimensions(width, height, geometry = DEFAULT_GEOMETRY
     throw new RangeError('Image dimensions must be positive integers.');
   }
   const value = validateGeometry(geometry);
+  const rect = cropBounds(width,height,value);
   return value.rotation === 90 || value.rotation === 270
-    ? {width: height, height: width}
-    : {width, height};
+    ? {width: rect.height, height: rect.width}
+    : {width: rect.width, height: rect.height};
 }
 
 export function geometryLabel(geometry = DEFAULT_GEOMETRY) {
@@ -151,6 +190,16 @@ function rotate(image, rotation) {
 export function transformImage(image, geometry = DEFAULT_GEOMETRY) {
   validateImage(image);
   const value = validateGeometry(geometry);
-  const mirrored = value.mirrored ? flipHorizontal(image) : copyImage(image);
+  const rect = cropBounds(image.width,image.height,value);
+  let cropped=image;
+  if(value.crop) {
+    const data=new Uint8ClampedArray(rect.width*rect.height*4);
+    for(let y=0;y<rect.height;y++) {
+      const start=((rect.y+y)*image.width+rect.x)*4;
+      data.set(image.data.subarray(start,start+rect.width*4), y*rect.width*4);
+    }
+    cropped={data,width:rect.width,height:rect.height};
+  }
+  const mirrored = value.mirrored ? flipHorizontal(cropped) : cropped;
   return rotate(mirrored, value.rotation);
 }
