@@ -206,6 +206,11 @@
             <input id="serpentine" type="checkbox" aria-label="Enable serpentine scanning" />
           </div>
         </section>
+        <section class="tool-section">
+          <h2>Pixel tools</h2>
+          <button class="text-button" type="button" id="tileInspectorOpen" aria-haspopup="dialog" disabled>Inspect repeating tile ↗</button>
+          <p class="palette-message">Check patterns, textures and edge matches before exporting.</p>
+        </section>
         <section class="tool-section transform-section">
           <h2>Transform</h2>
           <div class="geometry-actions" role="group" aria-label="Image transform">
@@ -408,7 +413,25 @@
         </div>
       </aside>
     </main>
-    <dialog id="algorithmCompare" class="algorithm-compare-dialog" aria-labelledby="algorithmCompareTitle">
+    <dialog class="algorithm-compare-dialog tile-inspector" id="tileInspector" aria-labelledby="tileInspectorTitle">
+    <header class="compare-dialog-header">
+      <div><span class="eyebrow">PIXEL TOOLS</span><h2 id="tileInspectorTitle">Tile inspector</h2></div>
+      <button class="icon-button" id="tileInspectorClose" type="button" aria-label="Close tile inspector">×</button>
+    </header>
+    <p class="tile-description">Preview the processed image as a repeated texture. Guides and edge diagnostics never change your original or export.</p>
+    <div class="tile-controls">
+      <label for="tileRepeats">Repeat grid <select id="tileRepeats"><option value="2">2 × 2</option><option value="3" selected>3 × 3</option><option value="4">4 × 4</option></select></label>
+      <label><input type="checkbox" id="tileGuides" /> Show tile borders</label>
+    </div>
+    <div class="tile-metrics">
+      <div><span>Left ↔ right matches</span><strong id="tileHorizontal">—</strong></div>
+      <div><span>Top ↔ bottom matches</span><strong id="tileVertical">—</strong></div>
+    </div>
+    <div id="tileSurface" class="tile-surface"><canvas id="tileCanvas" aria-label="Repeated output tile preview"></canvas><div id="tileGrid" class="tile-grid" hidden aria-hidden="true"></div></div>
+    <p id="tileInfo" class="tile-description" role="status"></p>
+    <p class="tile-description">Edge match counts compare exact visible RGBA pixels in the bounded preview, not the full-resolution export. A lower match is not necessarily a visible seam.</p>
+  </dialog>
+  <dialog id="algorithmCompare" class="algorithm-compare-dialog" aria-labelledby="algorithmCompareTitle">
       <div class="compare-dialog-header">
         <div><span class="eyebrow">STUDIO</span><h2 id="algorithmCompareTitle">Algorithm comparison</h2></div>
         <button class="icon-button" id="algorithmCompareClose" type="button" aria-label="Close comparison">×</button>

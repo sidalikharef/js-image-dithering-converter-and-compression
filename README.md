@@ -93,6 +93,7 @@ The landing, dark/light editor and mobile editor captures reflect the current Di
 - **Algorithm selector:** Algorithms are grouped by error-diffusion, ordered, and stochastic families, with descriptions and relevant controls.
 - **Algorithm-specific controls:** Error-diffusion strength and optional serpentine scan; Bayer 2×2, 4×4, and 8×8 matrices and ordered strength; seeded random value and randomness strength.
 - **Built-in presets:** Classic Mono, Retro Macintosh, Newspaper Texture, Soft Diffusion, Sharp Pixel Mono, and Experimental Noise.
+- **Tile inspector:** Repeat the current processed preview in 2×2, 3×3 or 4×4 grids, display optional tile boundaries, and compare matching left/right and top/bottom visible RGBA edges. Non-destructive, preview-only diagnostics for pixel art and textures.
 - **Algorithm comparison:** Render two algorithms from the same original image at a bounded preview resolution and apply either result to the editor.
 - **Processing metrics:** Worker algorithm time, decode duration, resize/preparation duration, preview and full-resolution dimensions, input bytes, encoding duration, total export time, measured encoded size, and comparison against a same-dimension encoded source.
 - **Color metrics:** Current mode, palette and color count, matching metric, and the measured duration of the most recent extraction.
@@ -402,7 +403,7 @@ The worker benchmark reports median direct processing, worker compute, worker en
 
 Phase E's core performance and export features are implemented: worker-backed previews, resolution-bounded previews, full-resolution format-aware export, measured target-size search, a bounded batch queue, and ZIP download. The following phases remain future work:
 
-- **Pixel-art studio —** sprite sheets, tile/grid previews, pixel-perfect exports, and game-engine workflows.
+- **Pixel-art studio —** sprite sheets, expanded pixel-grid tools, pixel-perfect exports, and game-engine workflows.
 - **Phase F — Developer toolkit:** TypeScript SDK, NPM library, CLI, and monorepo.
 - **Phase G — DitherRune experiment workspace:** A dedicated space for future image-processing experiments.
 - **Phase H — Sidali AutoLab:** Local-first intelligent optimization agents for exploring image-processing settings.

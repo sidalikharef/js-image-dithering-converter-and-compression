@@ -23,6 +23,7 @@ import {createPresetStore} from './src/editor/presets.mjs';
 import {createSessionStore} from './src/editor/session.mjs';
 import {importPaletteText,exportPaletteText,detectPaletteFormat,PALETTE_TEXT_FORMATS,MAX_PALETTE_TEXT_BYTES} from './src/engine/palettes/interchange.mjs';
 import {encodeProject,decodeProject} from './src/editor/project-file.mjs';
+import {drawTiles,compareEdges} from './src/editor/tile-inspector.mjs';
 
 const $ = id => document.getElementById(id);
 const controls = ['width', 'outputHeight', 'grain', 'threshold', 'contrast', 'strength', 'quality', 'algorithm', 'matrixSize', 'orderedStrength', 'seed', 'randomness', 'serpentine', 'preset', 'mode', 'paletteId', 'distanceMethod', 'alphaMode', 'background', 'brightness', 'adjustContrast', 'saturation', 'gamma', 'exposure', 'hue', 'temperature', 'tint', 'grayscale', 'invert'];
@@ -59,6 +60,7 @@ let executionMode = '—';
 let activePreviewJob = null;
 let activeComparisonJobs = [];
 let activeExportController = null;
+let exportStatusRevision = 0;
 let activeExtractionJob=null;
 let exportCapabilities = null;
 const processor = createImageProcessor({onExecutionMode:mode=>{
@@ -719,6 +721,7 @@ function downloadBlob(blob, filename) {
 
 async function exportCurrentImage() {
   if(!source||activeExportController)return;
+  ++exportStatusRevision;
   const controller=new AbortController();
   activeExportController=controller;
   const settings=getSettings(),image=source,exportGeometry=settings.geometry,name=sourceName;
@@ -986,6 +989,8 @@ function runImageJob(type, image, payload, {priority='high',signal}={}) {
 
 async function render() {
   const serial = ++renderSerial;
+  const exportRevisionAtStart = exportStatusRevision;
+  const previewMayReportExport = () => exportRevisionAtStart === exportStatusRevision && !activeExportController;
   activePreviewJob?.cancel('Superseded by a newer preview.');
   activePreviewJob=null;
   latestBlob = null;
@@ -1000,6 +1005,7 @@ async function render() {
   $('metricMode').textContent = settings.mode==='color' ? `Color · ${activePalette.name}` : 'Monochrome';
   $('metricColorMethod').textContent = settings.mode==='color' ? `${settings.distanceMethod} · ${activePalette.colors.length} colors` : '—';
   $('metricExtraction').textContent = extractionDuration ? `${extractionDuration.toFixed(2)} ms` : '—';
+  $('tileInspectorOpen').disabled = true;
   $('status').textContent = 'Rendering image…';
   $('statusDot').className = 'processing';
   try {
@@ -1051,10 +1057,10 @@ async function render() {
     const encodingStart = performance.now();
     let blob=null;
     try {blob=await encodeCanvas(outputCanvas,$('exportFormat').value,Number($('quality').value),{background:$('jpegBackground').value});}
-    catch(error) {blob=null;if(serial===renderSerial&&$('exportFormat').value==='indexed-png')$('exportStatus').textContent=error.message;}
+    catch(error) {blob=null;if(serial===renderSerial&&previewMayReportExport()&&$('exportFormat').value==='indexed-png')$('exportStatus').textContent=error.message;}
     encodingDuration = performance.now() - encodingStart;
     if (serial !== renderSerial) return;
-    if(blob&&$('exportFormat').value==='indexed-png')$('exportStatus').textContent='Indexed PNG preview encoded; full export is checked independently.';
+    if(blob&&previewMayReportExport()&&$('exportFormat').value==='indexed-png')$('exportStatus').textContent='Indexed PNG preview encoded; full export is checked independently.';
     latestBlob = blob;
     $('placeholder').hidden = true;
     $('canvasStage').hidden = false;
@@ -1079,6 +1085,7 @@ async function render() {
     $('status').textContent = `Preview ready · ${previewDimensions.width} × ${previewDimensions.height}${previewScale<1?' (reduced resolution)':''}`;
     $('executionMode').textContent=executionMode;
     $('statusDot').className = 'ready';
+    $('tileInspectorOpen').disabled = false;
     updateCanvasZoom();
     setView($('canvasStage').dataset.view || 'processed');
   } catch(error) {
@@ -1098,6 +1105,8 @@ async function render() {
 }
 
 function scheduleRender() {
+  if ($('tileInspector').open) $('tileInspector').close();
+  $('tileInspectorOpen').disabled = true;
   ++renderSerial;
   activePreviewJob?.cancel('Superseded by a newer preview.');
   activePreviewJob=null;
@@ -1684,6 +1693,29 @@ for (const button of document.querySelectorAll('.view-tab')) {
   button.addEventListener('click', () => setView(button.dataset.view));
 }
 $('compare').addEventListener('input', updateComparison);
+const tileInspector=$('tileInspector');
+function refreshTileInspector() {
+  const preview=$('outputCanvas');
+  const repeats=Number($('tileRepeats').value);
+  const plan=drawTiles($('tileCanvas'),preview,repeats);
+  const edges=compareEdges(preview.getContext('2d').getImageData(0,0,preview.width,preview.height));
+  function count(edge){return Math.round(100*edge.matching/edge.total)+'% · '+edge.matching+'/'+edge.total;}
+  $('tileHorizontal').textContent=count(edges.horizontal);
+  $('tileVertical').textContent=count(edges.vertical);
+  $('tileSurface').style.setProperty('--tile-step',(100/repeats)+'%');
+  $('tileGrid').hidden=!$('tileGuides').checked;
+  $('tileInfo').textContent=preview.width+' × '+preview.height+' px preview · '+repeats+' × '+repeats+' repeat'+(plan.scaled?' · reduced for inspection':'');
+}
+$('tileInspectorOpen').addEventListener('click',()=>{
+  if($('tileInspectorOpen').disabled || $('canvasStage').hidden)return;
+  refreshTileInspector();
+  tileInspector.showModal();
+});
+$('tileInspectorClose').addEventListener('click',()=>tileInspector.close());
+$('tileRepeats').addEventListener('change',refreshTileInspector);
+$('tileGuides').addEventListener('change',()=>{$('tileGrid').hidden=!$('tileGuides').checked;});
+tileInspector.addEventListener('close',()=>{if(!tileInspector.open)$('tileCanvas').width=$('tileCanvas').height=1;});
+
 $('algorithmCompareOpen').addEventListener('click', () => {
   $('algorithmCompare').showModal();
   renderAlgorithmComparison();
