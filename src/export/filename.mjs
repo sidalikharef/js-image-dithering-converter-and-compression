@@ -1,4 +1,4 @@
-const EXTENSIONS = Object.freeze({png:'png', jpeg:'jpg', webp:'webp', avif:'avif'});
+const EXTENSIONS = Object.freeze({'indexed-png':'png',png:'png', jpeg:'jpg', webp:'webp', avif:'avif'});
 
 export function safeOutputFilename(input, format, usedNames = new Set()) {
   const extension = EXTENSIONS[format];

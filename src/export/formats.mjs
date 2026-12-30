@@ -1,4 +1,7 @@
+import {encodeIndexedPNG,validateIndexedPngDimensions} from './indexed-png.mjs';
+
 export const EXPORT_FORMATS = Object.freeze({
+  'indexed-png':{mime:'image/png', extension:'png', lossy:false, quality:false, transparency:true},
   png:{mime:'image/png', extension:'png', lossy:false, quality:false, transparency:true},
   jpeg:{mime:'image/jpeg', extension:'jpg', lossy:true, quality:true, transparency:false},
   webp:{mime:'image/webp', extension:'webp', lossy:true, quality:true, transparency:true},
@@ -10,6 +13,13 @@ export async function encodeCanvas(canvas, format, quality = 0.8, {background = 
   if (!definition) throw Object.assign(new RangeError(`Unsupported export format: ${format}`), {code:'UNSUPPORTED_FORMAT'});
   if (!Number.isFinite(quality) || quality < 0 || quality > 1) {
     throw Object.assign(new RangeError('Quality must be between zero and one.'), {code:'INVALID_QUALITY'});
+  }
+  if(format==='indexed-png') {
+    // Check before reading pixels to prevent an unbounded image allocation.
+    validateIndexedPngDimensions(canvas?.width,canvas?.height);
+    const context=canvas.getContext?.('2d');
+    if(!context) throw Object.assign(new Error('Could not read pixels for indexed PNG encoding.'),{code:'ENCODER_FAILED'});
+    return encodeIndexedPNG(context.getImageData(0,0,canvas.width,canvas.height));
   }
   const input = format === 'jpeg' ? compositeCanvas(canvas, background) : canvas;
   const blob = await new Promise((resolve,reject) => {
