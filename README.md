@@ -31,7 +31,7 @@
 
 **DitherRune** is a lightweight, privacy-first image-processing application built with vanilla JavaScript, HTML, and CSS. Its reusable engine supports monochrome output and full-color palette dithering without uploading images or palettes.
 
-It provides nine monochrome and full-color dithering algorithms, six monochrome presets and eight color presets, algorithm/palette comparisons, adjustable processing controls, worker-backed previews, batch conversion, and format-aware exports.
+It provides nine monochrome and full-color dithering algorithms, six monochrome presets and eight color presets, algorithm/palette comparisons, non-destructive crop and resize, palette interchange, portable local project files, worker-backed previews, batch conversion, and format-aware exports.
 
 Everything runs locally in your browser. Your images are processed on your device without being uploaded to a server.
 
@@ -41,7 +41,7 @@ Designed for developers, digital artists, designers, and anyone interested in ex
 
 **[Website](https://ditherrune.sidalikharef.cc/)** · **[Open the Playground →](https://ditherrune-playground.sidalikharef.cc/)** · [Try sample artwork](https://ditherrune-playground.sidalikharef.cc/?sample=1)
 
-Production entry points use the DitherRune-branded hostnames. The former `ditterlab.sidalikharef.cc` host is kept as a compatibility alias (same landing/editor build) so existing browser-saved settings remain available on that origin; browser storage is origin-specific and is not migrated automatically. Export/import custom palettes and editor presets if you want to move them. Source images are never transferred between domains. For local development and GitHub Pages, the same-origin editor is at `editor.html`.
+Production entry points use the DitherRune-branded hostnames. The former `ditterlab.sidalikharef.cc` host is kept as a compatibility alias (same landing/editor build) so existing browser-saved settings remain available on that origin; browser storage is origin-specific and is not migrated automatically. Export/import custom palettes, editor presets or an explicit `.drune` project file if you want to move your work. The project file includes your original image and settings; no source images are transferred automatically between domains. For local development and GitHub Pages, the same-origin editor is at `editor.html`.
 
 No installation, account, or image upload to a server required.
 
@@ -92,7 +92,8 @@ The landing, dark/light editor and mobile editor captures reflect the current Di
 - **Algorithm comparison:** Render two algorithms from the same original image at a bounded preview resolution and apply either result to the editor.
 - **Processing metrics:** Worker algorithm time, decode duration, resize/preparation duration, preview and full-resolution dimensions, input bytes, encoding duration, total export time, measured encoded size, and comparison against a same-dimension encoded source.
 - **Color metrics:** Current mode, palette and color count, matching metric, and the measured duration of the most recent extraction.
-- **Adjustable output dimensions:** Resize images while preserving their aspect ratio.
+- **Non-destructive crop:** Select a region of the original image, use aspect-ratio presets or precise source-pixel coordinates, and reset or undo changes. Crop is anchored to the original pixels before rotation and mirror transforms.
+- **Adjustable output dimensions:** Resize with the original/cropped aspect ratio or enter an exact output width and height; the editor enforces safe pixel limits.
 - **Pixel-size control:** Create fine-grained dithering or bold pixelated styles.
 - **Black threshold:** Control the balance between black and transparent pixels.
 - **Contrast adjustment:** Fine-tune image detail before quantization.
@@ -101,7 +102,7 @@ The landing, dark/light editor and mobile editor captures reflect the current Di
 - **Full-color mode:** Quantize original image pixels to a selected palette using Floyd–Steinberg, Atkinson, Jarvis–Judice–Ninke, Stucki, Burkes, Sierra, Sierra Lite, Bayer, or seeded random dithering.
 - **Palette library:** Browse 19 built-in palettes in Classic, Retro Computing, Artistic, and Technical categories, including Game Boy Classic, CGA, Commodore 64, PICO-8, RGB332, and Web-safe.
 - **Color matching:** Choose RGB — Fast, Linear RGB — Light-aware, or CIELAB ΔE76 — Perceptual. These are explicit distance measures, not claims of universally optimal perception.
-- **Palette editing:** Create, name, duplicate, reorder, edit HEX or native color values, and add or remove unique colors. Custom palettes support 2–256 colors, JSON import/export, and versioned localStorage persistence.
+- **Palette editing:** Create, name, duplicate, reorder, edit HEX or native color values, and add or remove unique colors. Custom palettes support 2–256 colors, JSON import/export, and versioned localStorage persistence. Exchange palettes using GIMP GPL, plain HEX/TXT and static CSS custom-property files. Files are parsed as data, not executable CSS.
 - **Palette extraction:** Generate local palettes with deterministic Median Cut or seeded K-Means from a bounded representative sample of up to 50,000 visible pixels.
 - **Color adjustments:** Apply brightness, contrast, saturation, gamma, exposure, hue, temperature, and tint non-destructively to the decoded source before quantization.
 - **Alpha handling:** Preserve source alpha, composite onto a chosen background, or emit opaque palette-mapped pixels. Fully transparent pixels are excluded from preserved-mode diffusion.
@@ -110,8 +111,9 @@ The landing, dark/light editor and mobile editor captures reflect the current Di
 - **Worker-backed processing:** Interactive previews, algorithm comparisons, and explicit palette extraction use native module workers when available. Jobs use transferable pixel buffers, bounded priority scheduling, and stale-preview cancellation; a main-thread engine fallback remains available.
 - **Resolution-aware previews:** Previews are capped at 1024 pixels on the longest side and reuse the decoded source. Exports reprocess original pixels at the configured output dimensions instead of enlarging the preview.
 - **Batch conversion:** Queue up to 100 images and 200 MiB of source files, choose a shared processing preset and output format, pause/resume scheduling, cancel or retry items, and download completed results individually or as a ZIP. Batch output retention is capped at 256 MiB.
-- **Advanced export:** Export PNG, JPEG, or WebP; AVIF is enabled only when the browser's Canvas encoder returns a verified AVIF blob. JPEG transparency is composited on the selected background. Lossy quality controls are hidden for PNG.
-- **Target-size search:** For adjustable-quality formats, measure up to eight actual encodes and select the closest tested result. This bounded search does not guarantee a target; PNG does not support quality-based size search.
+- **Advanced export:** Export PNG, indexed PNG, JPEG, or WebP; AVIF is enabled only when the browser's Canvas encoder returns a verified AVIF blob. JPEG transparency is composited on the selected background. Lossy controls are hidden for lossless formats.
+- **True indexed PNG:** Create standard PNG color type 3 with a 1-, 2-, 4- or 8-bit palette and transparency when the processed buffer has at most 256 distinct RGBA entries. More than 256 colors/alpha combinations require regular PNG or a smaller palette/less alpha variation. No silent quantization or mislabeled fallback. Requires browser deflate support.
+- **Target-size search:** For adjustable-quality formats, measure up to eight actual encodes and select the closest tested result. This bounded search does not guarantee a target; PNG and indexed PNG do not support quality-based size search.
 
 ### 🖥️ Professional Editor
 
@@ -129,12 +131,13 @@ The landing, dark/light editor and mobile editor captures reflect the current Di
 - Adjustments for brightness, contrast, saturation, exposure, gamma, hue, grayscale, and inversion before quantization.
 - Built-in and locally saved editor presets, plus preset JSON import/export.
 - Versioned local session persistence for settings, geometry, view, and theme.
+- Portable `.drune` project files preserve the original image bytes, editor settings, crop, orientation, view, theme and custom palette, ready to reopen locally. Projects are explicit downloads, not automatic image storage or uploads.
 - Keyboard shortcuts for undo/redo, open/save/export, zoom, fit, actual size, pan, and help.
 - Responsive layouts for desktop and mobile.
 
 ### 📦 Image Optimization
 
-- PNG, JPEG, and WebP export, plus AVIF only when runtime encoding is verified.
+- PNG, indexed PNG, JPEG, and WebP export, plus AVIF only when runtime encoding is verified.
 - Adjustable quality for supported lossy formats; JPEG uses a selectable compositing background.
 - Optional bounded target-size quality search for lossy formats.
 - Actual encoded file-size reporting.
@@ -151,7 +154,7 @@ The landing, dark/light editor and mobile editor captures reflect the current Di
 - No mandatory cloud services.
 - Image processing happens in the browser.
 
-**Input limits:** 40 MiB per image file and 50 megapixels. Full-resolution export output is limited to 20 megapixels for browser memory safety.
+**Input limits:** 40 MiB per image file and 50 megapixels. Full-resolution export output is limited to 20 megapixels for browser memory safety. A portable project contains up to 40 MiB of source image data and a 64 KiB metadata header. Treat projects like images when sharing them, because they include the original file.
 
 ## 🚀 Getting Started
 
@@ -197,13 +200,13 @@ DitherRune always processes the decoded original image rather than feeding a pre
 
 The processing pipeline follows these steps:
 
-1. Resize the original image to the requested output dimensions while preserving its aspect ratio.
+1. Apply the selected crop and orientation to the original, then resize to the requested bounded output dimensions (aspect-locked or exact width and height).
 2. Reduce the image to a logical pixel grid.
 3. Calculate pixel luminance and apply contrast.
 4. Quantize each pixel into black or transparent with the selected algorithm.
 5. Apply the selected error-diffusion kernel, Bayer ordered threshold matrix, or seeded stochastic threshold.
 6. Scale the result using nearest-neighbor interpolation.
-7. Encode the final image as PNG, JPEG, WebP, or AVIF if supported.
+7. Encode the final image as PNG, indexed PNG, JPEG, WebP, or AVIF if supported.
 
 ### Error Diffusion Matrix
 
@@ -236,13 +239,13 @@ Built-in Commodore 64 colors use the common Pepto RGB palette variant; CGA uses 
 
 Color adjustments are applied to a fresh sample of the original on every render, in this order: decode sRGB to linear RGB; apply exposure; apply contrast and brightness; adjust saturation; rotate hue; apply temperature and tint offsets; apply grayscale; apply gamma; encode back to sRGB; then apply inversion. Brightness and temperature/tint ranges are normalized offsets; exposure uses EV stops; hue is degrees; gamma is a positive exponent control. Grayscale and inversion are explicit boolean controls. Adjustments never modify the uploaded image.
 
-The palette library is local and versioned. User-created palettes are stored under `sidali-ditherlab:custom-palettes:v1` in the current browser profile. Palette imports use a bounded, versioned JSON schema and are treated as data only. No image or palette information is sent to a service.
+The palette library is local and versioned. User-created palettes are stored under `sidali-ditherlab:custom-palettes:v1` in the current browser profile. Palette imports use bounded JSON, GPL, HEX/TXT or static CSS parsing and are treated as data only. No image or palette information is sent to a service.
 
 Median Cut splits sampled boxes by the largest channel range and uses each box's mean. K-Means uses seeded initialization, a bounded iteration count, and sampled RGB pixels; it is deterministic for fixed inputs and settings but does not guarantee a globally optimal palette. Fully transparent pixels are excluded from extraction. Uniform or limited-color images may yield fewer colors than requested.
 
 ## 📤 Export and Compression
 
-Images are encoded through the browser Canvas API in the selected supported format.
+Regular PNG, JPEG, WebP and AVIF use the browser Canvas API. Indexed PNG uses DitherRune’s own lossless palette writer and browser-native deflate compression. In one reproducible 1200 × 800 monochrome sample, indexed PNG used 68,232 bytes versus 147,403 bytes for a regular RGBA PNG encoded by Pillow 13 with default settings (53.7% smaller, identical decoded RGBA pixels). This is an example, not a universal compression guarantee or a comparison against every browser’s Canvas encoder.
 
 Monochrome controls include:
 
@@ -406,7 +409,7 @@ Phase E's core performance and export features are implemented: worker-backed pr
 - Canvas PNG/JPEG/WebP encoding and AVIF support vary by browser. AVIF remains disabled unless an actual test encode returns `image/avif`.
 - Target-size search performs at most eight sequential encodes; output sizes can be non-monotonic with quality, and a requested limit may not be met.
 - Batch work is limited to 100 images, 200 MiB of total input, 20 megapixels per output, and 256 MiB of retained output. ZIP output uses uncompressed stored entries, is limited to 256 MiB and classic ZIP bounds, and temporarily allocates archive memory.
-- PNG export is lossless but exposes no browser-controlled compression-quality setting. JPEG is opaque after background compositing; WebP may be lossy.
+- PNG and indexed PNG are lossless; neither exposes a lossy quality setting. Indexed PNG requires no more than 256 distinct RGBA entries and browser native deflate support. JPEG is opaque after background compositing; WebP may be lossy.
 - The interactive preview is capped at 1024 pixels on its longest side; export independently processes the full selected dimensions.
 - Browser Canvas dimensions, memory limits, worker support, and encoder behavior vary.
 - A CLI, TypeScript packages, and AI optimization agents are not yet available; see the future roadmap.

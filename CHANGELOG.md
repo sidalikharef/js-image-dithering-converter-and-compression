@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Added non-destructive crop with aspect presets, precise resize controls and undo/redo.
+- Added true indexed PNG export with exact palette entries, support for transparent and partially transparent entries when representable, and explicit limits/errors.
+- Added GPL, HEX/TXT and static CSS palette interchange while preserving versioned JSON support.
+- Added versioned offline `.drune` project files containing the original raster image and editable settings. Explicit save/open only; no auto-upload or cloud storage.
+
 - Changed canonical website and Playground hostnames to the new DitherRune domains, preserved old-host aliases and existing editor storage keys, and removed the visible legacy editor label.
 
 - Added the founder and maintainer contact details and official DitherRune community invitation to the landing page, README and editor help.
