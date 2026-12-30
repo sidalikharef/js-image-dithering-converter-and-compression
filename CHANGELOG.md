@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added installable offline studio for built editor roots, version-verified static caching, and local-only editing/export.
+
 - Added non-destructive crop with aspect presets, precise resize controls and undo/redo.
 - Added true indexed PNG export with exact palette entries, support for transparent and partially transparent entries when representable, and explicit limits/errors.
 - Added GPL, HEX/TXT and static CSS palette interchange while preserving versioned JSON support.

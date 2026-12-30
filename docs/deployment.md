@@ -26,6 +26,10 @@ npm run test:browser
 
 Alternatively, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE=/absolute/path/to/chromium` for testing. The distribution builder deliberately excludes development dependencies, tests, Git metadata and documentation. It regenerates only ignored `dist/` under this checkout.
 
+## Offline editor delivery
+
+The build generates each static root’s manifest and content-versioned service worker. Serve over HTTPS (localhost is sufficient for testing), return the correct JavaScript and manifest MIME types, and do not cache the service-worker script at the CDN. Do not rewrite asset errors to HTML. The offline install verifies every shell asset against its build digest before activation. No user files enter the service-worker cache. Test disconnect/reload and export on the installed editor before announcing offline availability.
+
 ## Deploy to an existing SSH server
 
 Use the actual approved branch and deployed SHA, not a guessed branch or root folder. Discover the existing DitherRune project/tunnel and examine compose/port bindings, Nginx config, and Cloudflare hostname routes read-only first. No current server path or port has been verified in this repository. Do not remove or repoint an existing hostname until both new static roots and compatibility path checks pass.

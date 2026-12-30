@@ -1,0 +1,47 @@
+import {expect,test} from '@playwright/test';
+import {readFileSync} from 'node:fs';
+
+for (const [name, url] of [['playground','/dist/playground/?sample=1'],['pages','/dist/pages/editor.html?sample=1'],['legacy','/dist/landing/editor.html?sample=1']]) {
+  test(name+' installs the offline shell and processes images without the network',async({page,context})=>{
+    await page.goto(url);
+    await expect(page.locator('#status')).toContainText('Preview ready');
+    await expect(page.locator('#offlineStatus')).toContainText('Offline ready',{timeout:20000});
+    const manifest=await page.locator('link[rel=manifest]').getAttribute('href');
+    expect(manifest).toBe('manifest.webmanifest');
+    const cached=await page.evaluate(async()=> (await Promise.all((await caches.keys()).map(async name=>(await (await caches.open(name)).keys()).map(r=>r.url)))).flat());
+    expect(cached.some(url=>url.endsWith('/src/workers/image-worker.mjs'))).toBeTruthy();
+    expect(cached.some(url=>url.includes('/screenshots/'))).toBeFalsy();
+    await context.setOffline(true);
+    await page.reload();
+    await expect(page.locator('#status')).toContainText('Preview ready');
+    await expect(page.locator('#offlineStatus')).toContainText('Offline ready');
+    await page.locator('#file').setInputFiles({name:'private-local-test.png',mimeType:'image/png',buffer:readFileSync('assets/sample-art.png')});
+    await expect(page.locator('#sourceName')).toContainText('private-local-test.png');
+    await expect(page.locator('#status')).toContainText('Preview ready');
+    await page.locator('#exportFormat').selectOption('indexed-png');
+    const downloaded=page.waitForEvent('download');
+    await page.locator('#download').click();
+    const file=await downloaded;
+    expect(readFileSync(await file.path())[25]).toBe(3);
+    const cacheAfter=await page.evaluate(async()=> (await Promise.all((await caches.keys()).map(async name=>(await (await caches.open(name)).keys()).map(r=>r.url)))).flat());
+    expect(cacheAfter).toEqual(cached);
+    expect(await page.evaluate(()=>fetch('not-a-cached-resource').then(()=>false,()=>true))).toBeTruthy();
+    await context.setOffline(false);
+  });
+}
+
+test('failed initial integrity check never claims offline readiness',async({page})=>{
+  // Serving the bytes from a different origin is unnecessary: use a temporary local copy
+  // with a deliberately corrupted script after static build.
+  const fs=await import('node:fs/promises');
+  const root='dist/pwa-corruption-fixture';
+  await fs.cp('dist/playground',root,{recursive:true});
+  try {
+    await fs.appendFile(root+'/main.js','\n// mismatched version\n');
+    await page.goto('/'+root+'/?sample=1');
+    await expect(page.locator('#status')).toContainText('Preview ready');
+    await expect(page.locator('#offlineStatus')).toContainText('Offline setup could not finish',{timeout:20000});
+    expect(await page.evaluate(()=>navigator.serviceWorker.controller)).toBeNull();
+    expect(await page.evaluate(async()=> (await caches.keys()).filter(name=>name.includes('/dist/pwa-corruption-fixture/')))).toEqual([]);
+  } finally {await fs.rm(root,{recursive:true,force:true});}
+});

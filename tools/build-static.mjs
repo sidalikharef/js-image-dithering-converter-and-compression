@@ -1,6 +1,7 @@
 import {cp, mkdir, readFile, rm, writeFile} from 'node:fs/promises';
 import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {buildPWA} from './build-pwa.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const out = join(root, 'dist');
@@ -33,4 +34,5 @@ await writeFile(join(out,'playground','editor.html'),productionEditor);
 await writeFile(join(out,'pages','index.html'),landing);
 await writeFile(join(out,'pages','editor.html'),editor);
 await writeFile(join(out,'pages','.nojekyll'),'');
+for (const name of ['landing','playground','pages']) await buildPWA(join(out,name),{playground:name==='playground'});
 console.log('Built dist/landing, dist/playground, dist/pages. No deployment performed.');
