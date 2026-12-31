@@ -438,14 +438,37 @@
     <div class="tile-controls">
       <label for="tileRepeats">Repeat grid <select id="tileRepeats"><option value="2">2 × 2</option><option value="3" selected>3 × 3</option><option value="4">4 × 4</option></select></label>
       <label><input type="checkbox" id="tileGuides" /> Show tile borders</label>
+      <label><input type="checkbox" id="tileMismatches" /> Show mismatch marks</label>
     </div>
     <div class="tile-metrics">
       <div><span>Left ↔ right matches</span><strong id="tileHorizontal">—</strong></div>
       <div><span>Top ↔ bottom matches</span><strong id="tileVertical">—</strong></div>
     </div>
-    <div id="tileSurface" class="tile-surface"><canvas id="tileCanvas" aria-label="Repeated output tile preview"></canvas><div id="tileGrid" class="tile-grid" hidden aria-hidden="true"></div></div>
+    <div class="tile-workspace">
+      <div class="tile-repeat-panel">
+    <div id="tileSurface" class="tile-surface"><canvas id="tileCanvas" aria-label="Repeated output tile preview"></canvas><div id="tileGrid" class="tile-grid" hidden aria-hidden="true"></div><canvas id="tileMismatchOverlay" aria-hidden="true" hidden></canvas></div>
     <p id="tileInfo" class="tile-description" role="status"></p>
-    <p class="tile-description">Edge match counts compare exact visible RGBA pixels in the bounded preview, not the full-resolution export. A lower match is not necessarily a visible seam.</p>
+    <p class="tile-description">Edge match counts compare exact visible RGBA pixels in the bounded preview, not the full-resolution export. A lower match is not necessarily a visible seam. Red marks show mismatches; lime marks highlight the selected pair. Reduced display pixels may combine multiple exact preview coordinates.</p>
+      </div>
+    <fieldset class="tile-mismatch-panel" id="tileMismatchPanel">
+      <legend>Exact edge mismatch navigator</legend>
+      <div class="tile-mismatch-nav">
+        <label for="tileMismatchAxis">Inspect opposite edges<select id="tileMismatchAxis"><option value="horizontal">Left ↔ right (rows)</option><option value="vertical">Top ↔ bottom (columns)</option></select></label>
+        <div class="tile-mismatch-buttons">
+          <button class="text-button" type="button" id="tileMismatchPrevious" aria-label="Previous edge mismatch" disabled>← Previous</button>
+          <button class="text-button" type="button" id="tileMismatchNext" aria-label="Next edge mismatch" disabled>Next →</button>
+        </div>
+      </div>
+      <p id="tileMismatchPosition" class="tile-mismatch-position" role="status" aria-live="polite">—</p>
+      <div class="tile-mismatch-pixels">
+        <div><span id="tileMismatchFirstLabel">Left</span><i class="pixel-swatch"><i id="tileMismatchFirstSwatch"></i></i><code id="tileMismatchFirst">—</code></div>
+        <div><span id="tileMismatchSecondLabel">Right</span><i class="pixel-swatch"><i id="tileMismatchSecondSwatch"></i></i><code id="tileMismatchSecond">—</code></div>
+      </div>
+      <p class="tile-description" id="tileMismatchDifference"></p>
+      <button class="text-button tile-report-button" id="tileMismatchDownload" type="button" disabled>↓ JSON mismatch report</button>
+      <p class="tile-description">All coordinates in the report are zero-based preview pixels (maximum 2,048 edge pairs). Both pixels with alpha zero match regardless of hidden RGB. If only one is transparent, the mismatch is classified as alpha. Color difference and visibility depend on the texture; this is an exact diagnostic, not an automatic seam repair.</p>
+    </fieldset>
+    </div>
   </dialog>
   <dialog class="algorithm-compare-dialog sprite-dialog" id="spriteDialog" aria-labelledby="spriteTitle">
     <header class="compare-dialog-header">

@@ -93,7 +93,11 @@ These are actual DitherRune captures using the bundled sample art, with the curr
 |---|---|
 | ![Actual original robot sprite fixture with full-resolution grid and animation range controls](./assets/screenshots/sprite-animation.webp) | ![Actual mobile silent sprite animation preview](./assets/screenshots/sprite-animation-mobile.webp) |
 
-> Screenshots show the actual current application with repository sample artwork and an original QA robot sprite fixture.
+| Exact tile seam diagnostics | Mobile mismatch navigator |
+|---|---|
+| ![Actual original texture fixture with repeated seam mismatch overlays and exact RGBA edge pair](./assets/screenshots/tile-seams.webp) | ![Actual mobile tile mismatch navigator](./assets/screenshots/tile-seams-mobile.webp) |
+
+> Screenshots show the actual current application with repository sample artwork and original QA sprite and texture fixtures.
 
 ## ⚡ Features
 
@@ -105,7 +109,7 @@ These are actual DitherRune captures using the bundled sample art, with the curr
 - **Built-in presets:** Classic Mono, Retro Macintosh, Newspaper Texture, Soft Diffusion, Sharp Pixel Mono, and Experimental Noise.
 - **Preview palette audit:** Measure exact visible RGB color counts, per-color coverage, opaque/partial/transparent pixel totals and the RGBA-entry limit for indexed PNG. Copy colors or export a JSON report; explicitly reuse 2–256 visible colors as an undoable custom palette. Measurements describe the rendered preview, not full-resolution export; rankings are omitted safely above 256 visible colors.
 - **Preview pixel inspector:** Click, tap, or use arrow keys to inspect the same zero-based preview coordinate before and after processing. Read/copy exact RGB or RGBA hex and alpha; previews may be reduced, so these samples do not claim to match full-resolution exports. Import images from an explicit clipboard paste or drop directly on the canvas.
-- **Tile inspector:** Repeat the current processed preview in 2×2, 3×3 or 4×4 grids, display optional tile boundaries, and compare matching left/right and top/bottom visible RGBA edges. Non-destructive, preview-only diagnostics for pixel art and textures.
+- **Tile inspector:** Repeat the current processed preview in 2×2, 3×3 or 4×4 grids, display optional tile boundaries, and compare matching left/right and top/bottom visible RGBA edges. Non-destructive, preview-only diagnostics for pixel art and textures. Optionally highlight exact mismatches at repeated boundaries, step through zero-based opposite-edge pixel pairs with their RGBA values, and export a bounded JSON seam report. Both fully transparent pixels match regardless of hidden RGB.
 - **Sprite-sheet slicer:** Export complete, full-resolution PNG frames with exact dimensions, offsets and horizontal/vertical gaps. Includes a row-major JSON coordinate manifest in a ZIP, up to 512 frames and 128 MiB. Preview animation silently at 1–24 fps on any contiguous frame range; step or scrub manually, loop or play once. Playback displays processed frames without modifying export or manifest.
 - **Algorithm comparison:** Render two algorithms from the same original image at a bounded preview resolution and apply either result to the editor.
 - **Processing metrics:** Worker algorithm time, decode duration, resize/preparation duration, preview and full-resolution dimensions, input bytes, encoding duration, total export time, measured encoded size, and comparison against a same-dimension encoded source.

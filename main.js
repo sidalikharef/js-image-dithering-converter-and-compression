@@ -23,7 +23,7 @@ import {createPresetStore} from './src/editor/presets.mjs';
 import {createSessionStore} from './src/editor/session.mjs';
 import {importPaletteText,exportPaletteText,detectPaletteFormat,PALETTE_TEXT_FORMATS,MAX_PALETTE_TEXT_BYTES} from './src/engine/palettes/interchange.mjs';
 import {encodeProject,decodeProject} from './src/editor/project-file.mjs';
-import {drawTiles,compareEdges} from './src/editor/tile-inspector.mjs';
+import {drawTiles,inspectTileSeams,seamMarks} from './src/editor/tile-inspector.mjs';
 import {validateAnimationRange,advanceAnimationFrame,animationPreviewSize} from './src/editor/sprite-animation.mjs';
 import {planSpriteSheet,createSpriteArchive} from './src/editor/sprite-sheet.mjs';
 import {auditPreviewPalette} from './src/editor/palette-audit.mjs';
@@ -2101,27 +2101,85 @@ $('auditUseColors').addEventListener('click',()=>{
   history.push(next);applySettings(next);
 });
 const tileInspector=$('tileInspector');
+let tileSeamReport=null,tileRepeatPlan=null,tileMismatchIndex=0;
+const displayRGBA=rgba=>'#'+rgba.map(n=>n.toString(16).padStart(2,'0')).join('').toUpperCase();
+function paintTileMismatchOverlay(){
+  const overlay=$('tileMismatchOverlay');
+  overlay.hidden=!$('tileMismatches').checked||!tileSeamReport||!tileRepeatPlan;
+  if(overlay.hidden){overlay.width=overlay.height=1;return;}
+  overlay.width=tileRepeatPlan.width;overlay.height=tileRepeatPlan.height;
+  const context=overlay.getContext('2d'),axis=$('tileMismatchAxis').value;
+  if(!context)return;
+  const selected=tileSeamReport[axis].mismatches[tileMismatchIndex];
+  const marks=seamMarks(tileSeamReport,tileRepeatPlan,{axis,coordinate:selected?.coordinate});
+  function stroke(mark,width,color){
+    context.fillStyle=color;
+    if(mark.axis==='horizontal')context.fillRect(mark.x-Math.floor(width/2),mark.y,width,mark.length);
+    else context.fillRect(mark.x,mark.y-Math.floor(width/2),mark.length,width);
+  }
+  for(const mark of marks)if(!mark.selected){stroke(mark,3,'#111315');stroke(mark,1,'#FF626C');}
+  for(const mark of marks)if(mark.selected){stroke(mark,5,'#111315');stroke(mark,3,'#C7F31B');}
+}
+function refreshMismatchNavigator(){
+  if(!tileSeamReport)return;
+  const axis=$('tileMismatchAxis').value,matches=tileSeamReport[axis].mismatches;
+  tileMismatchIndex=Math.max(0,Math.min(Math.max(0,matches.length-1),tileMismatchIndex));
+  const pair=matches[tileMismatchIndex],horizontal=axis==='horizontal';
+  $('tileMismatchPrevious').disabled=!pair||tileMismatchIndex===0;
+  $('tileMismatchNext').disabled=!pair||tileMismatchIndex===matches.length-1;
+  $('tileMismatchDownload').disabled=false;
+  $('tileMismatchFirstLabel').textContent=horizontal?'Left (x = 0)':'Top (y = 0)';
+  $('tileMismatchSecondLabel').textContent=horizontal?`Right (x = ${tileSeamReport.width-1})`:`Bottom (y = ${tileSeamReport.height-1})`;
+  $('tileMismatchPosition').textContent=pair?`Mismatch ${tileMismatchIndex+1} / ${matches.length} · ${horizontal?'y':'x'} = ${pair.coordinate}`:'No mismatches on these opposite edges.';
+  for(const [kind,rgba] of [['First',pair?.first],['Second',pair?.second]]){
+    $('tileMismatch'+kind).textContent=rgba?displayRGBA(rgba):'—';
+    $('tileMismatch'+kind+'Swatch').style.backgroundColor=rgba?displayRGBA(rgba):'transparent';
+  }
+  const difference=pair?.difference;
+  $('tileMismatchDifference').textContent=pair?`Difference: ${difference==='rgb'?'RGB':difference==='alpha'?'alpha':'RGB and alpha'}. Values are RGBA hex (#RRGGBBAA).`:'All pairs match under the alpha rule.';
+  paintTileMismatchOverlay();
+}
 function refreshTileInspector() {
-  const preview=$('outputCanvas');
-  const repeats=Number($('tileRepeats').value);
-  const plan=drawTiles($('tileCanvas'),preview,repeats);
-  const edges=compareEdges(preview.getContext('2d').getImageData(0,0,preview.width,preview.height));
+  const preview=$('outputCanvas'),repeats=Number($('tileRepeats').value);
+  tileRepeatPlan=drawTiles($('tileCanvas'),preview,repeats);
+  tileSeamReport=inspectTileSeams(preview.getContext('2d').getImageData(0,0,preview.width,preview.height));
   function count(edge){return Math.round(100*edge.matching/edge.total)+'% · '+edge.matching+'/'+edge.total;}
-  $('tileHorizontal').textContent=count(edges.horizontal);
-  $('tileVertical').textContent=count(edges.vertical);
+  $('tileHorizontal').textContent=count(tileSeamReport.horizontal);
+  $('tileVertical').textContent=count(tileSeamReport.vertical);
   $('tileSurface').style.setProperty('--tile-step',(100/repeats)+'%');
   $('tileGrid').hidden=!$('tileGuides').checked;
-  $('tileInfo').textContent=preview.width+' × '+preview.height+' px preview · '+repeats+' × '+repeats+' repeat'+(plan.scaled?' · reduced for inspection':'');
+  $('tileInfo').textContent=preview.width+' × '+preview.height+' px preview · '+repeats+' × '+repeats+' repeat'+(tileRepeatPlan.scaled?' · reduced for inspection':'');
+  refreshMismatchNavigator();
 }
 $('tileInspectorOpen').addEventListener('click',()=>{
   if($('tileInspectorOpen').disabled || $('canvasStage').hidden)return;
+  tileMismatchIndex=0;
+  $('tileMismatchAxis').value='horizontal';
   refreshTileInspector();
+  if(!tileSeamReport.horizontal.mismatches.length&&tileSeamReport.vertical.mismatches.length){
+    $('tileMismatchAxis').value='vertical';refreshMismatchNavigator();
+  }
   tileInspector.showModal();
 });
 $('tileInspectorClose').addEventListener('click',()=>tileInspector.close());
 $('tileRepeats').addEventListener('change',refreshTileInspector);
 $('tileGuides').addEventListener('change',()=>{$('tileGrid').hidden=!$('tileGuides').checked;});
-tileInspector.addEventListener('close',()=>{if(!tileInspector.open)$('tileCanvas').width=$('tileCanvas').height=1;});
+$('tileMismatches').addEventListener('change',paintTileMismatchOverlay);
+$('tileMismatchAxis').addEventListener('change',()=>{tileMismatchIndex=0;refreshMismatchNavigator();});
+$('tileMismatchPrevious').addEventListener('click',()=>{tileMismatchIndex--;refreshMismatchNavigator();});
+$('tileMismatchNext').addEventListener('click',()=>{tileMismatchIndex++;refreshMismatchNavigator();});
+$('tileMismatchDownload').addEventListener('click',()=>{
+  if(!tileSeamReport||!previewReady)return;
+  const blob=new Blob([JSON.stringify(tileSeamReport,null,2)+'\n'],{type:'application/json'});
+  downloadBlob(blob,safeOutputFilename(sourceName,'png',new Set(),{suffix:'-tile-seams'}).replace(/\.png$/,'.json'));
+});
+tileInspector.addEventListener('close',()=>{
+  if(!tileInspector.open){
+    $('tileCanvas').width=$('tileCanvas').height=1;
+    $('tileMismatchOverlay').width=$('tileMismatchOverlay').height=1;
+    tileSeamReport=null;tileRepeatPlan=null;tileMismatchIndex=0;$('tileMismatchDownload').disabled=true;
+  }
+});
 
 $('algorithmCompareOpen').addEventListener('click', () => {
   $('algorithmCompare').showModal();
