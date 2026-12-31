@@ -25,6 +25,7 @@ import {importPaletteText,exportPaletteText,detectPaletteFormat,PALETTE_TEXT_FOR
 import {encodeProject,decodeProject} from './src/editor/project-file.mjs';
 import {drawTiles,compareEdges} from './src/editor/tile-inspector.mjs';
 import {planSpriteSheet,createSpriteArchive} from './src/editor/sprite-sheet.mjs';
+import {auditPreviewPalette} from './src/editor/palette-audit.mjs';
 import {previewPixelAt,describePreviewPixel} from './src/editor/pixel-inspector.mjs';
 
 const $ = id => document.getElementById(id);
@@ -1928,6 +1929,63 @@ $('spriteExport').addEventListener('click',async()=>{
   }
 });
 
+const paletteAudit=$('paletteAudit');
+let paletteAuditResult=null;
+function showPaletteAudit(){
+  if(!previewReady)return;
+  const canvas=$('outputCanvas');
+  const audit=auditPreviewPalette(canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height));
+  paletteAuditResult=audit;
+  const fmt=new Intl.NumberFormat('en-US');
+  const count=value=>value===null?'>256':fmt.format(value);
+  const pct=value=>new Intl.NumberFormat('en-US',{style:'percent',maximumFractionDigits:2}).format(value);
+  $('paletteAuditScope').textContent=`${audit.width} × ${audit.height} rendered preview · ${count(audit.total)} pixels. Full-resolution exports may differ.`;
+  $('auditRGB').textContent=count(audit.visibleColorCount);
+  $('auditRGBA').textContent=count(audit.rgbaCount);
+  for(const [id,value] of [['auditOpaque',audit.opaque],['auditPartial',audit.partial],['auditTransparent',audit.transparent]])
+    $(id).textContent=`${count(value)} · ${pct(value/audit.total)}`;
+  $('auditIndexed').textContent=audit.rgbaCount===null?'Indexed PNG: this preview exceeds 256 distinct RGBA entries. Reduce colors or alpha variation, or use regular PNG.':'Indexed PNG: this preview fits the 256 RGBA-entry limit; full-resolution export is checked independently.';
+  $('auditColorList').replaceChildren();
+  if(audit.colors){
+    const rows=audit.colors.map(color=>{
+      const row=document.createElement('div');row.className='audit-color-row';row.setAttribute('role','listitem');
+      const swatch=document.createElement('span');swatch.className='audit-swatch';swatch.style.backgroundColor=color.hex;swatch.setAttribute('aria-hidden','true');
+      const detail=document.createElement('div'),hex=document.createElement('code'),sub=document.createElement('small');
+      hex.textContent=color.hex;sub.textContent=`${count(color.count)} px · ${count(color.partial)} partial alpha`;
+      detail.append(hex,sub);
+      const share=document.createElement('div');share.className='audit-share';
+      const label=document.createElement('strong');label.textContent=pct(color.share);
+      const bar=document.createElement('span');bar.className='audit-share-track';bar.setAttribute('aria-hidden','true');
+      const fill=document.createElement('i');fill.style.width=(color.share*100)+'%';bar.append(fill);share.append(label,bar);
+      const copy=document.createElement('button');copy.className='text-button';copy.type='button';copy.textContent='Copy';copy.setAttribute('aria-label','Copy '+color.hex);
+      copy.addEventListener('click',async()=>{
+        try{await navigator.clipboard.writeText(color.hex);if(paletteAuditResult===audit)$('auditStatus').textContent=color.hex+' copied.';}
+        catch{if(paletteAuditResult===audit){const selection=window.getSelection(),range=document.createRange();range.selectNodeContents(hex);selection.removeAllRanges();selection.addRange(range);$('auditStatus').textContent='Color selected. Use your device copy command.';}}
+      });
+      row.append(swatch,detail,share,copy);return row;
+    });
+    $('auditColorList').append(...rows);
+  }
+  $('auditUseColors').disabled=!audit.colors||audit.colors.length<2;
+  $('auditStatus').textContent=!audit.colors?'More than 256 visible RGB colors. Exact rankings are intentionally omitted; the transparency totals are still exact.':audit.colors.length===0?'This preview has no visible pixels.':audit.colors.length===1?'One visible RGB color. A reusable palette requires at least two colors.':'Sorted by pixel count, then RGB value.';
+  paletteAudit.showModal();
+}
+$('paletteAuditOpen').addEventListener('click',showPaletteAudit);
+$('paletteAuditClose').addEventListener('click',()=>paletteAudit.close());
+paletteAudit.addEventListener('close',()=>{if(!paletteAudit.open){paletteAuditResult=null;$('auditColorList').replaceChildren();}});
+$('auditDownload').addEventListener('click',()=>{
+  if(!paletteAuditResult||!previewReady)return;
+  const blob=new Blob([JSON.stringify(paletteAuditResult,null,2)+'\n'],{type:'application/json'});
+  downloadBlob(blob,safeOutputFilename(sourceName,'png',new Set(),{suffix:'-preview-palette'}).replace(/\.png$/,'.json'));
+});
+$('auditUseColors').addEventListener('click',()=>{
+  const audit=paletteAuditResult;
+  if(!previewReady||!audit?.colors||audit.colors.length<2)return;
+  const palette=createCustomPalette('Preview colors',audit.colors.map(color=>color.hex));
+  const next={...getSettings(),mode:'color',preset:'',paletteId:palette.id,paletteName:palette.name,paletteColors:palette.colors};
+  paletteAudit.close();
+  history.push(next);applySettings(next);
+});
 const tileInspector=$('tileInspector');
 function refreshTileInspector() {
   const preview=$('outputCanvas');
@@ -2140,6 +2198,8 @@ function clearPixelReadout(message='Choose a pixel') {
 }
 function setPreviewReady(value) {
   previewReady=value;
+  $('paletteAuditOpen').disabled=!value;
+  if(!value&&$('paletteAudit').open)$('paletteAudit').close();
   $('pixelInspect').disabled=!value;
   $('holdOriginal').disabled=!value;
   $('download').disabled=!value||!!activeExportController;

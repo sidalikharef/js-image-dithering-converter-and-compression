@@ -11,6 +11,7 @@ for (const [name, url] of [['playground','/dist/playground/?sample=1'],['pages',
     const cached=await page.evaluate(async()=> (await Promise.all((await caches.keys()).map(async name=>(await (await caches.open(name)).keys()).map(r=>r.url)))).flat());
     expect(cached.some(url=>url.endsWith('/src/workers/image-worker.mjs'))).toBeTruthy();
     expect(cached.some(url=>url.endsWith('/src/editor/pixel-inspector.mjs'))).toBeTruthy();
+    expect(cached.some(url=>url.endsWith('/src/editor/palette-audit.mjs'))).toBeTruthy();
     expect(cached.some(url=>url.includes('/screenshots/'))).toBeFalsy();
     await context.setOffline(true);
     await page.reload();
@@ -23,6 +24,14 @@ for (const [name, url] of [['playground','/dist/playground/?sample=1'],['pages',
     await page.locator('#outputCanvas').click({position:{x:20,y:20}});
     await expect(page.locator('#pixelOutput')).toHaveText(/^#[0-9A-F]{6}([0-9A-F]{2})?$/);
     await page.locator('#pixelInspect').click();
+    await page.locator('#paletteAuditOpen').click();
+    await expect(page.locator('#auditRGBA')).not.toHaveText('—');
+    const auditDownload=page.waitForEvent('download');
+    await page.locator('#auditDownload').click();
+    const audit=JSON.parse(readFileSync(await (await auditDownload).path(),'utf8'));
+    expect(audit.scope).toBe('rendered-preview');
+    expect(audit.opaque+audit.transparent+audit.partial).toBe(audit.total);
+    await page.locator('#paletteAuditClose').click();
     await page.locator('#exportFormat').selectOption('indexed-png');
     const downloaded=page.waitForEvent('download');
     await page.locator('#download').click();

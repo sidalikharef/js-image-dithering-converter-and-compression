@@ -224,7 +224,8 @@
           <h2>Pixel tools</h2>
           <button class="text-button" type="button" id="tileInspectorOpen" aria-haspopup="dialog" disabled>Inspect repeating tile ↗</button>
           <button class="text-button" type="button" id="spriteOpen" aria-haspopup="dialog" disabled>Slice sprite sheet ↗</button>
-          <p class="palette-message">Inspect repeating patterns or slice full-resolution sprite frames.</p>
+          <button class="text-button" type="button" id="paletteAuditOpen" aria-haspopup="dialog" disabled>Audit preview palette ↗</button>
+          <p class="palette-message">Inspect repeating patterns, audit color usage, or slice full-resolution sprite frames.</p>
         </section>
         <section class="tool-section transform-section">
           <h2>Transform</h2>
@@ -471,6 +472,30 @@
       <button class="text-button" id="spriteCancel" type="button" hidden>Cancel export</button>
       <button class="export-button" id="spriteExport" type="button" disabled>↓ PNG frames + JSON</button>
     </div>
+  </dialog>
+  <dialog id="paletteAudit" class="algorithm-compare-dialog palette-audit-dialog" aria-labelledby="paletteAuditTitle">
+    <header class="compare-dialog-header">
+      <div><span class="eyebrow">PIXEL TOOLS · EXACT PREVIEW</span><h2 id="paletteAuditTitle">Palette audit</h2></div>
+      <button class="icon-button" id="paletteAuditClose" type="button" aria-label="Close palette audit">×</button>
+    </header>
+    <p class="tile-description" id="paletteAuditScope"></p>
+    <div class="palette-audit-metrics">
+      <div><span>Visible RGB colors</span><strong id="auditRGB">—</strong></div>
+      <div><span>RGBA entries</span><strong id="auditRGBA">—</strong></div>
+      <div><span>Opaque pixels</span><strong id="auditOpaque">—</strong></div>
+      <div><span>Partial alpha</span><strong id="auditPartial">—</strong></div>
+      <div><span>Transparent pixels</span><strong id="auditTransparent">—</strong></div>
+    </div>
+    <p class="tile-description" id="auditIndexed"></p>
+    <h3>Visible color usage</h3>
+    <p class="tile-description">RGB groups ignore fully transparent pixels and combine alpha variants. Coverage is the share of all preview pixels (including transparent ones).</p>
+    <div id="auditColorList" class="audit-color-list" role="list" aria-label="Visible RGB colors by coverage"></div>
+    <p id="auditStatus" class="tile-description" role="status" aria-live="polite"></p>
+    <div class="audit-actions">
+      <button class="text-button" id="auditDownload" type="button">↓ JSON report</button>
+      <button class="export-button" id="auditUseColors" type="button" disabled>Use visible colors</button>
+    </div>
+    <p class="tile-description">“Use visible colors” sets a new RGB palette and switches to Color mode. This reprocesses the source and can be undone. It does not retain alpha values or save a palette automatically.</p>
   </dialog>
   <dialog id="algorithmCompare" class="algorithm-compare-dialog" aria-labelledby="algorithmCompareTitle">
       <div class="compare-dialog-header">
