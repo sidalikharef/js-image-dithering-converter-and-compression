@@ -326,14 +326,19 @@ input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--color-ac
 .batch-summary { padding:12px 0; color:var(--color-text-muted); font-family:"JetBrains Mono","SFMono-Regular",Consolas,monospace; font-size:10px; }
 .batch-list { display:grid; max-height:52vh; gap:8px; overflow:auto; }
 .batch-item { display:grid; grid-template-columns:54px minmax(100px,1fr) auto; align-items:center; gap:12px; padding:9px; border:1px solid var(--color-border); border-radius:8px; background:var(--color-surface-raised); }
-.batch-item img { width:54px; height:42px; object-fit:cover; border-radius:4px; background:var(--color-canvas); }
+.batch-thumb { display:grid; width:54px; height:42px; place-items:center; border-radius:4px; background:var(--color-canvas); color:var(--color-text-muted); font:650 9px monospace; object-fit:cover; }
 .batch-item-info { min-width:0; display:grid; gap:4px; }
 .batch-item-info strong { overflow:hidden; font-size:11px; text-overflow:ellipsis; white-space:nowrap; }
 .batch-item-info small { color:var(--color-text-muted); font-size:9px; }
-.batch-item-actions { display:flex; align-items:center; gap:8px; }
+.batch-item-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
 .batch-state { color:var(--color-accent-foreground); font-size:10px; }
 .batch-state[data-state="failed"] { color:var(--color-error); }
 .batch-state[data-state="running"] { color:var(--color-processing); }
+.batch-hint { color:var(--color-text-muted); font-size:11px; line-height:1.5; margin:10px 0 0; }
+.batch-toolbar input[type="color"] { width:100%; min-width:75px; min-height:34px; border:1px solid var(--color-border); background:var(--color-surface-raised); border-radius:6px; }
+.batch-clear-button { padding:6px 10px; border:1px solid var(--color-border); border-radius:6px; min-height:34px; }
+.batch-item-info small.batch-error { color:var(--color-error); overflow-wrap:anywhere; }
+.batch-toolbar button:disabled,.batch-item-actions button:disabled { opacity:.4; cursor:not-allowed; }
 [hidden] { display: none !important; }
 .transform-section, .adjustments-section, .editor-presets-section { margin-top: 24px; }
 .geometry-actions { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -416,7 +421,7 @@ input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--color-ac
   .batch-toolbar>* { flex:1 1 42%; }
   .batch-toolbar label:not(.batch-add-button) select { width:100%; min-width:0; }
   .batch-item { grid-template-columns:42px minmax(0,1fr); gap:8px; }
-  .batch-item img { width:42px; height:38px; }
+  .batch-thumb { width:42px; height:38px; }
   .batch-item-actions { grid-column:1/-1; justify-content:space-between; }
 }
 /* On phone-sized layouts, full-width property controls stay readable and
@@ -551,3 +556,26 @@ button:disabled { cursor:not-allowed; }
 .canvas-wrap.drop-target { outline:2px solid var(--color-accent-foreground); outline-offset:-4px; }
 @media(max-width:900px) { .pixel-inspector { grid-template-columns:repeat(2,minmax(0,1fr)); } .pixel-inspector-meta { grid-column:1/-1; } }
 @media(max-width:640px) { .pixel-inspector { padding:8px 10px; } .pixel-copy { min-height:36px; } .pixel-inspect-toggle { min-height:36px; } }
+
+/* Batch studio: keep phone controls readable and aligned with the editor. */
+.batch-dialog .compare-dialog-header > div { display:grid; justify-content:start; gap:3px; min-width:0; }
+.batch-dialog .compare-dialog-header h2 { margin:0; }
+.batch-toolbar label:not(.batch-add-button) { min-width:0; font-size:11px; }
+.batch-toolbar select {
+  min-height:38px; max-width:100%; padding:6px 9px; border:1px solid var(--color-border);
+  border-radius:7px; background:var(--color-surface-raised); color:var(--color-text); font-size:11px;
+}
+.batch-toolbar input[type="range"] { width:100%; min-width:0; accent-color:var(--color-accent-foreground); }
+.batch-toolbar button { min-height:38px; justify-content:center; margin-left:0; }
+.batch-toolbar .text-button, .batch-item-actions .text-button {
+  padding:6px 9px; border:1px solid var(--color-border); border-radius:6px; background:var(--color-surface-raised); font-size:10px;
+}
+.batch-toolbar #batchAddImages { border-color:var(--color-accent-foreground); color:var(--color-accent-foreground); }
+.batch-item-actions .text-button { min-height:32px; }
+.batch-item-actions [data-batch-action="download"] { color:var(--color-accent-foreground); }
+.batch-summary { line-height:1.5; }
+@media (max-width:480px) {
+  .batch-toolbar { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .batch-toolbar #batchAddImages,.batch-toolbar label[for="batchPreset"],.batch-toolbar #batchClearFinished { grid-column:1/-1; }
+  .batch-toolbar button,.batch-toolbar select { min-height:40px; font-size:11px; }
+}

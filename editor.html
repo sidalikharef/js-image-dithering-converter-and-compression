@@ -502,17 +502,20 @@
         <button class="icon-button" id="batchClose" type="button" aria-label="Close batch workspace">×</button>
       </div>
       <div class="batch-toolbar">
-        <label class="batch-add-button" for="batchFiles">Add images</label>
+        <button class="batch-add-button" id="batchAddImages" type="button">Add images</button>
         <input id="batchFiles" type="file" accept="image/*" multiple hidden />
         <label for="batchPreset">Shared preset<select id="batchPreset"><option value="">Use current settings</option></select></label>
         <label for="batchFormat">Export format<select id="batchFormat"><option value="png">PNG</option><option value="indexed-png">Indexed PNG</option><option value="jpeg">JPEG</option><option value="webp" selected>WebP</option><option value="avif" disabled>AVIF</option></select></label>
         <label for="batchQuality">Lossy quality<input id="batchQuality" type="range" min="0.1" max="1" step="0.05" value="0.75" /></label>
+        <label for="batchJpegBackground" hidden>JPEG background<input id="batchJpegBackground" type="color" value="#FFFFFF" /></label>
         <button class="export-button" id="batchStart" type="button">Start queue</button>
         <button class="text-button" id="batchPause" type="button">Pause</button>
         <button class="text-button" id="batchResume" type="button">Resume</button>
         <button class="text-button" id="batchCancel" type="button">Cancel batch</button>
         <button class="text-button" id="batchDownloadZip" type="button" disabled>Download ZIP</button>
+        <button class="text-button batch-clear-button" id="batchClearFinished" type="button" disabled>Clear finished</button>
       </div>
+      <p class="batch-hint">Settings apply to files when added. Download results before clearing them; removing finished items frees local queue space without touching your original files or existing downloads.</p>
       <div class="batch-summary" id="batchSummary" aria-live="polite">No images queued.</div>
       <p class="compare-dialog-status" id="batchStatus" role="status" aria-live="polite">Add up to 100 images. Files are processed locally.</p>
       <div class="batch-list" id="batchList"></div>
