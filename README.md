@@ -81,6 +81,10 @@ These are actual DitherRune captures using the bundled sample art, with the curr
 |---|---|
 | ![Full-resolution sprite-sheet grid and frame export controls](./assets/screenshots/sprite-sheet.png) | ![Repeated texture preview with visible-edge diagnostics](./assets/screenshots/tile-inspector.png) |
 
+| Precision pixel inspection | Mobile light workbench |
+|---|---|
+| ![Original/output split and exact preview pixel inspector](./assets/screenshots/pixel-inspector.webp) | ![320px light-theme preview with touch pixel inspector](./assets/screenshots/pixel-inspector-mobile.webp) |
+
 > Screenshots show the actual current application and repository sample artwork.
 
 ## ⚡ Features
@@ -91,6 +95,7 @@ These are actual DitherRune captures using the bundled sample art, with the curr
 - **Algorithm selector:** Algorithms are grouped by error-diffusion, ordered, and stochastic families, with descriptions and relevant controls.
 - **Algorithm-specific controls:** Error-diffusion strength and optional serpentine scan; Bayer 2×2, 4×4, and 8×8 matrices and ordered strength; seeded random value and randomness strength.
 - **Built-in presets:** Classic Mono, Retro Macintosh, Newspaper Texture, Soft Diffusion, Sharp Pixel Mono, and Experimental Noise.
+- **Preview pixel inspector:** Click, tap, or use arrow keys to inspect the same zero-based preview coordinate before and after processing. Read/copy exact RGB or RGBA hex and alpha; previews may be reduced, so these samples do not claim to match full-resolution exports. Import images from an explicit clipboard paste or drop directly on the canvas.
 - **Tile inspector:** Repeat the current processed preview in 2×2, 3×3 or 4×4 grids, display optional tile boundaries, and compare matching left/right and top/bottom visible RGBA edges. Non-destructive, preview-only diagnostics for pixel art and textures.
 - **Sprite-sheet slicer:** Export complete, full-resolution PNG frames with exact dimensions, offsets and horizontal/vertical gaps. Includes a row-major JSON coordinate manifest in a ZIP, up to 512 frames and 128 MiB.
 - **Algorithm comparison:** Render two algorithms from the same original image at a bounded preview resolution and apply either result to the editor.
