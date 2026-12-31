@@ -107,6 +107,7 @@ test('320px sprite preview is scrollable and stops on invalid range/grid, export
   await downloadZip(page);expect(await pending(page)).toBe(0);
   await expect(page.locator('#spriteAnimationControls')).toBeEnabled();
   await page.locator('#animationCanvas').scrollIntoViewIfNeeded();
+  await page.locator('#spriteDialog').evaluate(el=>{const canvas=document.getElementById('animationCanvas')!;el.scrollTop+=canvas.getBoundingClientRect().top-el.getBoundingClientRect().top-78;});
   await page.screenshot({path:testInfo.outputPath('sprite-animation-mobile.png')});
   await page.locator('#animationPlay').click();await expect.poll(()=>pending(page)).toBe(1);
   await page.keyboard.press('Escape');await expect(page.locator('#spriteDialog')).toBeHidden();expect(await pending(page)).toBe(0);
