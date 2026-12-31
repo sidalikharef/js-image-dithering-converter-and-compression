@@ -45,23 +45,63 @@ function checkCancelled(signal) {
   if(signal?.aborted)throw new DOMException('Sprite export cancelled.','AbortError');
 }
 
-/** Encode each frame independently without modifying the processed sheet. */
-export async function createSpriteArchive(sheet,plan,{signal,createCanvas=()=>document.createElement('canvas'),encodePng=canvas=>encodeCanvas(canvas,'png'),onProgress=()=>{}}={}) {
+// Read alpha in bounded stripes instead of materializing another complete
+// full-resolution frame. Every nonzero alpha pixel is retained exactly.
+export const MAX_TRIM_STRIPE_PIXELS=262_144;
+export function spriteContentBounds(context,frame,{signal}={}) {
+  const {x,y,width,height}=frame;
+  if(![x,y,width,height].every(Number.isSafeInteger)||x<0||y<0||width<1||height<1||
+     width>32767||height>32767||width*height>MAX_SPRITE_PIXELS)
+    throw new RangeError('Invalid sprite frame bounds.');
+  if(typeof context?.getImageData!=='function')throw new TypeError('Sprite source pixels are unavailable.');
+  let left=width,top=height,right=-1,bottom=-1;
+  const rowsPerStripe=Math.max(1,Math.floor(MAX_TRIM_STRIPE_PIXELS/width));
+  for(let row=0;row<height;row+=rowsPerStripe){
+    checkCancelled(signal);
+    const rows=Math.min(rowsPerStripe,height-row);
+    const pixels=context.getImageData(x,y+row,width,rows).data;
+    if(!(pixels instanceof Uint8ClampedArray)||pixels.length!==width*rows*4)throw new Error('Invalid sprite alpha buffer.');
+    for(let localY=0;localY<rows;localY++)for(let localX=0;localX<width;localX++){
+      if(pixels[(localY*width+localX)*4+3]===0)continue;
+      left=Math.min(left,localX);right=Math.max(right,localX);
+      top=Math.min(top,row+localY);bottom=Math.max(bottom,row+localY);
+    }
+  }
+  return right<0?null:{x:left,y:top,width:right-left+1,height:bottom-top+1};
+}
+
+/** Encode each frame independently without modifying the processed sheet.
+ * Default v1 archives retain complete frames; opt-in v2 records exact trim
+ * offsets and preserves empty cells with a 1×1 transparent PNG. */
+export async function createSpriteArchive(sheet,plan,{signal,trimTransparent=false,createCanvas=()=>document.createElement('canvas'),encodePng=canvas=>encodeCanvas(canvas,'png'),onProgress=()=>{}}={}) {
   checkCancelled(signal);
+  if(typeof trimTransparent!=='boolean')throw new TypeError('Transparent trimming must be enabled or disabled.');
   const valid=planSpriteSheet(plan.width,plan.height,plan);
   if(sheet?.width!==valid.width||sheet?.height!==valid.height)throw new RangeError('Sprite sheet dimensions changed. Open the tool again.');
-  const canvas=createCanvas();canvas.width=valid.frameWidth;canvas.height=valid.frameHeight;
+  const sheetContext=trimTransparent?sheet.getContext?.('2d'):null;
+  if(trimTransparent&&!sheetContext)throw new Error('Sprite source pixels are unavailable.');
+  const canvas=createCanvas();canvas.width=trimTransparent?1:valid.frameWidth;canvas.height=trimTransparent?1:valid.frameHeight;
   const context=canvas.getContext('2d');
   if(!context)throw new Error('Could not allocate the sprite frame canvas.');
-  const manifest=new Blob([JSON.stringify(spriteManifest(valid),null,2)+'\n'],{type:'application/json'});
-  let bytes=manifest.size;
-  const entries=[];
+  const manifestValue=spriteManifest(valid);
+  let manifest=trimTransparent?null:new Blob([JSON.stringify(manifestValue,null,2)+'\n'],{type:'application/json'});
+  let bytes=manifest?.size??0;
+  const entries=[],trimmedFrames=[];
   try{
     context.imageSmoothingEnabled=false;
     for(const frame of valid.frames){
       checkCancelled(signal);
-      context.clearRect(0,0,frame.width,frame.height);
-      context.drawImage(sheet,frame.x,frame.y,frame.width,frame.height,0,0,frame.width,frame.height);
+      if(trimTransparent){
+        const contentRect=spriteContentBounds(sheetContext,frame,{signal});
+        const pngWidth=contentRect?.width??1,pngHeight=contentRect?.height??1;
+        canvas.width=pngWidth;canvas.height=pngHeight;context.imageSmoothingEnabled=false;
+        context.clearRect(0,0,pngWidth,pngHeight);
+        if(contentRect)context.drawImage(sheet,frame.x+contentRect.x,frame.y+contentRect.y,pngWidth,pngHeight,0,0,pngWidth,pngHeight);
+        trimmedFrames.push({...frame,contentRect,pngWidth,pngHeight,empty:contentRect===null});
+      }else{
+        context.clearRect(0,0,frame.width,frame.height);
+        context.drawImage(sheet,frame.x,frame.y,frame.width,frame.height,0,0,frame.width,frame.height);
+      }
       const blob=await encodePng(canvas);
       checkCancelled(signal);
       if(!(blob instanceof Blob)||blob.type!=='image/png'||blob.size===0)throw new Error('Sprite frame PNG encoding failed.');
@@ -69,6 +109,16 @@ export async function createSpriteArchive(sheet,plan,{signal,createCanvas=()=>do
       if(bytes>MAX_SPRITE_ARCHIVE_BYTES)throw new RangeError('Sprite archive exceeds the 128 MiB limit. Use fewer or smaller frames.');
       entries.push({name:frame.filename,data:blob});
       onProgress({stage:'encoding',completed:frame.index,total:valid.count});
+    }
+    if(trimTransparent){
+      // Existing x/y/width/height continue to describe the original complete
+      // sheet cell. contentRect is local to that cell, not the full sheet.
+      manifest=new Blob([JSON.stringify({...manifestValue,schemaVersion:2,
+        trim:{mode:'alpha-zero-only',coordinateSystem:'contentRect is relative to the original frame; top-left; zero-based pixels',
+        emptyFrame:'contentRect null, empty true, transparent 1x1 PNG'},
+        frames:trimmedFrames},null,2)+'\n'],{type:'application/json'});
+      bytes+=manifest.size;
+      if(bytes>MAX_SPRITE_ARCHIVE_BYTES)throw new RangeError('Sprite archive exceeds the 128 MiB limit. Use fewer or smaller frames.');
     }
     entries.push({name:'frames.json',data:manifest});
     const zip=await createStoredZip(entries,{signal,maxBytes:MAX_SPRITE_ARCHIVE_BYTES,

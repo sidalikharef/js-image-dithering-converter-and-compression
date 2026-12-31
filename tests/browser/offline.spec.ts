@@ -37,6 +37,21 @@ for (const [name, url] of [['playground','/dist/playground/?sample=1'],['pages',
     await expect(page.locator('#animationNext')).toBeEnabled();
     await page.locator('#animationNext').click();
     await expect(page.locator('#animationPosition')).toContainText('Frame 2 /');
+    if(name==='playground'){
+      await page.locator('#spriteWidth').fill('1200');await page.locator('#spriteHeight').fill('800');
+      await page.locator('#spriteTrimInspect').click();
+      await expect(page.locator('#spriteTrimInfo')).toContainText('Frame 1:');
+      await page.locator('#spriteTrim').check();
+      const event=page.waitForEvent('download');await page.locator('#spriteExport').click();const file=await event;
+      expect(file.suggestedFilename()).toBe('private-local-test-sprites-trimmed.zip');
+      const zip=readFileSync(await file.path());let offset=0,manifest;
+      while(zip.readUInt32LE(offset)===0x04034b50){
+        const size=zip.readUInt32LE(offset+18),n=zip.readUInt16LE(offset+26),extra=zip.readUInt16LE(offset+28),start=offset+30+n+extra;
+        if(zip.subarray(offset+30,offset+30+n).toString()==='frames.json')manifest=JSON.parse(zip.subarray(start,start+size).toString());
+        offset=start+size;
+      }
+      expect(manifest.schemaVersion).toBe(2);expect(manifest.frames).toHaveLength(1);
+    }
     await page.locator('#spriteClose').click();
     await page.locator('#tileInspectorOpen').click();
     await page.locator('#tileMismatches').check();
