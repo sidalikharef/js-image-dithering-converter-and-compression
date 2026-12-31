@@ -38,6 +38,15 @@ for (const [name, url] of [['playground','/dist/playground/?sample=1'],['pages',
     await page.locator('#animationNext').click();
     await expect(page.locator('#animationPosition')).toContainText('Frame 2 /');
     await page.locator('#spriteClose').click();
+    await page.locator('#tileInspectorOpen').click();
+    await page.locator('#tileMismatches').check();
+    const seamDownload=page.waitForEvent('download');
+    await page.locator('#tileMismatchDownload').click();
+    const seams=JSON.parse(readFileSync(await (await seamDownload).path(),'utf8'));
+    expect(seams.scope).toBe('rendered-preview');
+    expect(seams.horizontal.matching+seams.horizontal.mismatches.length).toBe(seams.height);
+    expect(seams.vertical.matching+seams.vertical.mismatches.length).toBe(seams.width);
+    await page.locator('#tileInspectorClose').click();
     await page.locator('#exportFormat').selectOption('indexed-png');
     const downloaded=page.waitForEvent('download');
     await page.locator('#download').click();
