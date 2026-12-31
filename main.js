@@ -787,6 +787,9 @@ async function exportCurrentImage() {
   const format=$('exportFormat').value;
   const quality=Number($('quality').value);
   const jpegBackground=$('jpegBackground').value;
+  // Capture the user's request before any asynchronous full-resolution processing.
+  const targetRequested=$('targetSizeEnabled').checked;
+  const targetInput=$('targetSize').value,targetUnit=$('targetSizeUnit').value;
   const totalStart=performance.now();
   let processMs=0;
   let resizeMs=0;
@@ -802,6 +805,7 @@ async function exportCurrentImage() {
     if(format==='avif'&&!exportCapabilities?.formats.avif) {
       throw Object.assign(new Error('AVIF encoding is not supported by this browser. Choose PNG, JPEG, or WebP.'),{code:'UNSUPPORTED_ENCODER'});
     }
+    const targetBytes=targetRequested&&EXPORT_FORMATS[format].quality?parseTargetBytes(targetInput,targetUnit):null;
     const rendered=await renderExportCanvas(image,settings,{signal:controller.signal,
       onProcessing:()=>{$('exportStatus').textContent='Processing original image at export resolution…';},
       onJob:job=>{controller.cancelProcessing=job.cancel;}});
@@ -812,8 +816,7 @@ async function exportCurrentImage() {
     const encodingStart=performance.now();
     let blob,selectedQuality=quality,targetResult=null;
     const encodeAtQuality=value=>encodeCanvas(output,format,value,{background:jpegBackground});
-    if($('targetSizeEnabled').checked&&EXPORT_FORMATS[format].quality) {
-      const targetBytes=parseTargetBytes($('targetSize').value,$('targetSizeUnit').value);
+    if(targetBytes!==null) {
       targetResult=await findClosestTargetSize(encodeAtQuality,{targetBytes,minQuality:.1,maxQuality:1,attempts:8,signal:controller.signal});
       blob=targetResult.blob;selectedQuality=targetResult.quality;
       $('target').textContent=targetResult.compliant
@@ -821,30 +824,31 @@ async function exportCurrentImage() {
         : `Closest result exceeds target (${formatBytes(blob.size)})`;
       $('target').className=targetResult.compliant?'target-good':'';
     } else {
-      if($('targetSizeEnabled').checked) {
+      if(targetRequested) {
         $('target').textContent='This format is lossless; target quality search unavailable.';
       }
       blob=await encodeAtQuality(quality);
     }
     if(controller.signal.aborted)throw new DOMException('Export cancelled.','AbortError');
-    const baseline=document.createElement('canvas');baselineCanvas=baseline;
-    baseline.width=dimensions.width;baseline.height=dimensions.height;
-    const baselineContext=baseline.getContext('2d');
-    if(!baselineContext)throw new Error('Could not allocate the comparison-size canvas.');
-    drawSourceTransformed(baselineContext,image,exportGeometry,dimensions.width,dimensions.height);
     let reduction=null;
     try {
+      // Size comparison is diagnostic only. A valid output must still download
+      // when the independent resized-original encoder cannot produce a baseline.
+      const baseline=document.createElement('canvas');baselineCanvas=baseline;
+      baseline.width=dimensions.width;baseline.height=dimensions.height;
+      const baselineContext=baseline.getContext('2d');
+      if(!baselineContext)throw new Error('Could not allocate the comparison-size canvas.');
+      drawSourceTransformed(baselineContext,image,exportGeometry,dimensions.width,dimensions.height);
       const baselineBlob=await encodeCanvas(baseline,format,selectedQuality,{background:jpegBackground});
       if(baselineBlob.size) reduction=((baselineBlob.size-blob.size)/baselineBlob.size)*100;
     }catch(error){
-      if(format!=='indexed-png'||error.code!=='INDEXED_PNG_PALETTE_LIMIT')throw error;
+      if(controller.signal.aborted||error?.name==='AbortError')throw error;
     }
     if(controller.signal.aborted)throw new DOMException('Export cancelled.','AbortError');
     encodingDuration=performance.now()-encodingStart;
     latestBlob=blob;
-    $('filesize').textContent=formatBytes(blob.size);
     $('encodedFileSize').textContent=formatBytes(blob.size);
-    $('exportReduction').textContent=reduction===null?'Comparison unavailable':`${reduction.toFixed(1)}% ${reduction>=0?'smaller':'larger'}`;
+    $('exportReduction').textContent=reduction===null?'Comparison unavailable':`${Math.abs(reduction).toFixed(1)}% ${reduction>=0?'smaller':'larger'}`;
     $('processingTime').textContent=`${processMs.toFixed(2)} ms`;
     $('encodingTime').textContent=`${encodingDuration.toFixed(2)} ms`;
     $('resizeTime').textContent=`${resizeMs.toFixed(2)} ms`;
@@ -853,9 +857,9 @@ async function exportCurrentImage() {
     $('exportStatus').textContent=`Exported ${formatBytes(blob.size)} ${format.toUpperCase()} in ${(performance.now()-totalStart).toFixed(2)} ms`;
     $('exportTotalTime').textContent=`${(performance.now()-totalStart).toFixed(2)} ms`;
     $('target').textContent=targetResult
-      ? `${targetResult.compliant?'Within target':'Closest measured'} · ${formatBytes(blob.size)}`
+      ? `${targetResult.compliant?'Within target':'Closest measured'} · ${formatBytes(blob.size)} / ${formatBytes(targetBytes)}`
       : $('target').textContent==='—'?'—':$('target').textContent;
-    downloadBlob(blob,safeOutputFilename(`${name.replace(/\.[^.]+$/,'')}-dithered`,format));
+    downloadBlob(blob,safeOutputFilename(name,format,new Set(),{suffix:'-dithered'}));
     $('status').textContent=`Export complete · ${formatBytes(blob.size)} ${format.toUpperCase()}`;
     $('statusDot').className='ready';
   } catch(error) {
@@ -867,7 +871,7 @@ async function exportCurrentImage() {
     if(outputCanvas)outputCanvas.width=outputCanvas.height=1;
     if(baselineCanvas)baselineCanvas.width=baselineCanvas.height=1;
     if(activeExportController===controller)activeExportController=null;
-    $('download').disabled=!source;
+    $('download').disabled=!source||!previewReady;
     $('cancelExport').hidden=true;
     $('exportProgress').hidden=true;
   }
@@ -1024,7 +1028,7 @@ async function render() {
   activePreviewJob?.cancel('Superseded by a newer preview.');
   activePreviewJob=null;
   latestBlob = null;
-  $('download').disabled = !source;
+  $('download').disabled = true;
   if (!source) return;
   syncResizeControls();
   const settings = getSettings();
@@ -1111,7 +1115,7 @@ async function render() {
     $('metricPreset').textContent = presetName(settings.preset);
     $('target').textContent = $('targetSizeEnabled').checked?'Not measured':'—';
     $('target').className = '';
-    $('download').disabled = false;
+    $('download').disabled = !!activeExportController;
     $('zoomOut').disabled = false;
     $('zoomValue').disabled = false;
     $('zoomIn').disabled = false;
@@ -1437,7 +1441,7 @@ async function chooseFile(file,{projectState=null}={}) {
     if (token !== renderSerial) return;
     $('status').textContent = error instanceof Error ? error.message : 'Failed to read image.';
     $('statusDot').className = 'error';
-    $('download').disabled=!source;
+    $('download').disabled=true;
     if (hadReadyPreview && source && !$('canvasStage').hidden) setPreviewReady(true);
     return false;
   }
@@ -2082,6 +2086,7 @@ function setPreviewReady(value) {
   previewReady=value;
   $('pixelInspect').disabled=!value;
   $('holdOriginal').disabled=!value;
+  $('download').disabled=!value||!!activeExportController;
   if(!value){
     clearPixelReadout('Preview updating…');
     setHoldingOriginal(false);

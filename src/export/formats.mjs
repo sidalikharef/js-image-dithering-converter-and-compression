@@ -22,16 +22,22 @@ export async function encodeCanvas(canvas, format, quality = 0.8, {background = 
     return encodeIndexedPNG(context.getImageData(0,0,canvas.width,canvas.height));
   }
   const input = format === 'jpeg' ? compositeCanvas(canvas, background) : canvas;
-  const blob = await new Promise((resolve,reject) => {
-    if (typeof input.toBlob !== 'function') return reject(new Error('Canvas blob encoding is unavailable.'));
-    try { input.toBlob(resolve, definition.mime, definition.quality ? quality : undefined); }
-    catch (error) { reject(error); }
-  });
-  if (!blob) throw Object.assign(new Error(`${format.toUpperCase()} encoding failed.`), {code:'ENCODER_FAILED'});
-  if (blob.type !== definition.mime) {
-    throw Object.assign(new Error(`This browser did not encode ${format.toUpperCase()} (returned ${blob.type || 'unknown'}).`), {code:'UNSUPPORTED_ENCODER'});
+  try {
+    const blob = await new Promise((resolve,reject) => {
+      if (typeof input.toBlob !== 'function') return reject(new Error('Canvas blob encoding is unavailable.'));
+      try { input.toBlob(resolve, definition.mime, definition.quality ? quality : undefined); }
+      catch (error) { reject(error); }
+    });
+    if (!blob) throw Object.assign(new Error(`${format.toUpperCase()} encoding failed.`), {code:'ENCODER_FAILED'});
+    if (blob.type !== definition.mime) {
+      throw Object.assign(new Error(`This browser did not encode ${format.toUpperCase()} (returned ${blob.type || 'unknown'}).`), {code:'UNSUPPORTED_ENCODER'});
+    }
+    return blob;
+  } finally {
+    // JPEG's temporary opaque compositing surface is no longer needed once
+    // encoding settles; release it even when an encoder fails or retries.
+    if(input!==canvas)input.width=input.height=1;
   }
-  return blob;
 }
 
 export async function detectExportCapabilities(createCanvas = () => document.createElement('canvas')) {
