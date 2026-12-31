@@ -89,7 +89,11 @@ These are actual DitherRune captures using the bundled sample art, with the curr
 |---|---|
 | ![Actual desktop preview palette audit with color usage counts](./assets/screenshots/palette-audit.webp) | ![Actual 320px mobile preview transparency metrics](./assets/screenshots/palette-audit-mobile.webp) |
 
-> Screenshots show the actual current application and repository sample artwork.
+| Silent sprite animation | Mobile animation controls |
+|---|---|
+| ![Actual original robot sprite fixture with full-resolution grid and animation range controls](./assets/screenshots/sprite-animation.webp) | ![Actual mobile silent sprite animation preview](./assets/screenshots/sprite-animation-mobile.webp) |
+
+> Screenshots show the actual current application with repository sample artwork and an original QA robot sprite fixture.
 
 ## ⚡ Features
 
@@ -102,7 +106,7 @@ These are actual DitherRune captures using the bundled sample art, with the curr
 - **Preview palette audit:** Measure exact visible RGB color counts, per-color coverage, opaque/partial/transparent pixel totals and the RGBA-entry limit for indexed PNG. Copy colors or export a JSON report; explicitly reuse 2–256 visible colors as an undoable custom palette. Measurements describe the rendered preview, not full-resolution export; rankings are omitted safely above 256 visible colors.
 - **Preview pixel inspector:** Click, tap, or use arrow keys to inspect the same zero-based preview coordinate before and after processing. Read/copy exact RGB or RGBA hex and alpha; previews may be reduced, so these samples do not claim to match full-resolution exports. Import images from an explicit clipboard paste or drop directly on the canvas.
 - **Tile inspector:** Repeat the current processed preview in 2×2, 3×3 or 4×4 grids, display optional tile boundaries, and compare matching left/right and top/bottom visible RGBA edges. Non-destructive, preview-only diagnostics for pixel art and textures.
-- **Sprite-sheet slicer:** Export complete, full-resolution PNG frames with exact dimensions, offsets and horizontal/vertical gaps. Includes a row-major JSON coordinate manifest in a ZIP, up to 512 frames and 128 MiB.
+- **Sprite-sheet slicer:** Export complete, full-resolution PNG frames with exact dimensions, offsets and horizontal/vertical gaps. Includes a row-major JSON coordinate manifest in a ZIP, up to 512 frames and 128 MiB. Preview animation silently at 1–24 fps on any contiguous frame range; step or scrub manually, loop or play once. Playback displays processed frames without modifying export or manifest.
 - **Algorithm comparison:** Render two algorithms from the same original image at a bounded preview resolution and apply either result to the editor.
 - **Processing metrics:** Worker algorithm time, decode duration, resize/preparation duration, preview and full-resolution dimensions, input bytes, encoding duration, total export time, measured encoded size, and comparison against a same-dimension encoded source.
 - **Color metrics:** Current mode, palette and color count, matching metric, and the measured duration of the most recent extraction.
