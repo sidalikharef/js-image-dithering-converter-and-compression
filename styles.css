@@ -558,6 +558,7 @@ button:disabled { cursor:not-allowed; }
 @media(max-width:640px) { .pixel-inspector { padding:8px 10px; } .pixel-copy { min-height:36px; } .pixel-inspect-toggle { min-height:36px; } }
 
 /* Batch studio: keep phone controls readable and aligned with the editor. */
+.batch-dialog .compare-dialog-header { position:sticky; top:-20px; z-index:2; padding:8px 0; background:var(--color-surface); }
 .batch-dialog .compare-dialog-header > div { display:grid; justify-content:start; gap:3px; min-width:0; }
 .batch-dialog .compare-dialog-header h2 { margin:0; }
 .batch-toolbar label:not(.batch-add-button) { min-width:0; font-size:11px; }
@@ -576,6 +577,7 @@ button:disabled { cursor:not-allowed; }
 .batch-summary { line-height:1.5; }
 @media (max-width:480px) {
   .batch-toolbar { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .batch-dialog .compare-dialog-header { top:-13px; }
   .batch-toolbar #batchAddImages,.batch-toolbar label[for="batchPreset"],.batch-toolbar #batchClearFinished { grid-column:1/-1; }
   .batch-toolbar button,.batch-toolbar select { min-height:40px; font-size:11px; }
 }

@@ -61,47 +61,53 @@ The Playground can also be installed for local offline work after a successful o
 
 ## 📸 DitherRune screenshots
 
-These are actual DitherRune captures using the bundled sample art, with the current graphite and acid-lime identity. The gallery focuses on the current landing, desktop and mobile editor, precise crop, restored project, texture diagnostics and sprite-sheet tools.
+Real captures of the current graphite and acid-lime studio, using the bundled
+sample artwork and original local QA sprite/texture fixtures. Nothing here is a
+mockup.
 
 | Landing — Desktop | Landing — Mobile |
 |---|---|
-| ![DitherRune desktop landing](./assets/screenshots/landing-desktop.png) | ![DitherRune mobile landing](./assets/screenshots/landing-mobile.png) |
+| ![Current DitherRune desktop landing](./assets/screenshots/landing-current-desktop.webp) | ![Current DitherRune mobile landing](./assets/screenshots/landing-current-mobile.webp) |
 
-| Editor — Dark Theme | Editor — Light Theme |
+| Desktop editor | Mobile workbench |
 |---|---|
-| ![DitherRune dark editor](./assets/screenshots/editor-dark.png) | ![DitherRune light editor](./assets/screenshots/editor-light.png) |
+| ![Current dark editor with local pixel tools](./assets/screenshots/editor-current-dark.webp) | ![Current responsive mobile editor](./assets/screenshots/editor-current-mobile.webp) |
 
-![Responsive mobile editor with export and processing controls](./assets/screenshots/mobile-editor.png)
-
-| Non-destructive crop | Restored portable project |
+| Preview palette audit | Local batch conversion |
 |---|---|
-| ![Crop and aspect-ratio controls](./assets/screenshots/crop-editor.png) | ![Restored portable project](./assets/screenshots/portable-project.png) |
+| ![Exact preview RGB color coverage and alpha usage](./assets/screenshots/palette-audit.webp) | ![Actual completed three-image local batch with downloadable ZIP](./assets/screenshots/batch-showcase.webp) |
 
-| Sprite-sheet slicing | Tile inspector |
+| Sprite playback and export | Exact tile seam diagnostics |
 |---|---|
-| ![Full-resolution sprite-sheet grid and frame export controls](./assets/screenshots/sprite-sheet.png) | ![Repeated texture preview with visible-edge diagnostics](./assets/screenshots/tile-inspector.png) |
+| ![Original robot sprite fixture with silent animation range and optional transparent trim](./assets/screenshots/sprite-animation.webp) | ![Actual original texture fixture with exact mismatch overlay and RGBA navigator](./assets/screenshots/tile-seams.webp) |
 
-| Precision pixel inspection | Mobile light workbench |
+| Optional transparent trim | Pixel inspection |
 |---|---|
-| ![Original/output split and exact preview pixel inspector](./assets/screenshots/pixel-inspector.webp) | ![320px light-theme preview with touch pixel inspector](./assets/screenshots/pixel-inspector-mobile.webp) |
+| ![Measured nonzero-alpha sprite bounds and opt-in v2 export](./assets/screenshots/sprite-trim.webp) | ![Actual paired original/output pixel readout and comparison](./assets/screenshots/pixel-inspector.webp) |
 
-| Color coverage and palette audit | Mobile transparency audit |
+<details>
+<summary>More actual editor and mobile captures</summary>
+
+| Light editor | Non-destructive crop |
 |---|---|
-| ![Actual desktop preview palette audit with color usage counts](./assets/screenshots/palette-audit.webp) | ![Actual 320px mobile preview transparency metrics](./assets/screenshots/palette-audit-mobile.webp) |
+| ![Current light-theme editor](./assets/screenshots/editor-current-light.webp) | ![Actual crop controls and source-pixel coordinates](./assets/screenshots/crop-current.webp) |
 
-| Silent sprite animation | Mobile animation controls |
+| Restored portable project | Mobile light inspection |
 |---|---|
-| ![Actual original robot sprite fixture with full-resolution grid and animation range controls](./assets/screenshots/sprite-animation.webp) | ![Actual mobile silent sprite animation preview](./assets/screenshots/sprite-animation-mobile.webp) |
+| ![Actual restored project source and output size](./assets/screenshots/project-current.webp) | ![320px mobile light editor with pixel inspection](./assets/screenshots/pixel-inspector-mobile.webp) |
 
-| Exact tile seam diagnostics | Mobile mismatch navigator |
+| Mobile palette audit | Mobile batch results |
 |---|---|
-| ![Actual original texture fixture with repeated seam mismatch overlays and exact RGBA edge pair](./assets/screenshots/tile-seams.webp) | ![Actual mobile tile mismatch navigator](./assets/screenshots/tile-seams-mobile.webp) |
+| ![320px actual preview transparency metrics](./assets/screenshots/palette-audit-mobile.webp) | ![320px actual completed local batch results](./assets/screenshots/batch-showcase-mobile.webp) |
 
-| Transparent sprite trim measurement | Empty-frame export semantics on mobile |
+| Mobile sprite playback | Mobile seam navigator |
 |---|---|
-| ![Actual measured nonzero-alpha sprite bounds and opted-in trim export](./assets/screenshots/sprite-trim.webp) | ![Actual mobile empty-frame trim measurement and 1×1 placeholder explanation](./assets/screenshots/sprite-trim-mobile.webp) |
+| ![320px actual sprite animation controls](./assets/screenshots/sprite-animation-mobile.webp) | ![320px exact mismatch navigation](./assets/screenshots/tile-seams-mobile.webp) |
 
-> Screenshots show the actual current application with repository sample artwork and original QA sprite and texture fixtures.
+[Mobile transparent-frame trim measurement](./assets/screenshots/sprite-trim-mobile.webp) ·
+[Current landing feature cards](./assets/screenshots/landing-current-features.webp)
+
+</details>
 
 ## ⚡ Features
 

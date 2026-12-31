@@ -18,7 +18,7 @@ test('landing serves a real, interactive palette demo and a direct sample editor
   await expect(page.locator('#split-value')).toHaveText('25%');
   await expect(page.getByRole('heading',{name:/Every pixel, intentional/})).toBeVisible();
   await expect(page.locator('#gallery')).toBeVisible();
-  await expect(page.locator('#gallery img')).toHaveCount(3);
+  await expect(page.locator('#gallery img')).toHaveCount(5);
   await expect(page.locator('#gallery img').first()).toHaveAttribute('src','assets/screenshots/pixel-inspector.webp');
   await expect(page.locator('.feature-media img')).toHaveCount(3);
   for (const img of await page.locator('#gallery img,.feature-media img').all()) {
@@ -57,4 +57,38 @@ test('mobile landing fits viewport and supports reduced motion', async ({page}) 
   await expect(page.getByRole('link', {name:'Try with sample'})).toBeVisible();
   await page.setViewportSize({width:320,height:667});
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
+test('built landing showcases genuine current workflows and fits desktop/mobile without external images',async({page,request},testInfo)=>{
+  const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
+  const remote:string[]=[];page.on('request',r=>{if(!r.url().startsWith('http://127.0.0.1:8081/'))remote.push(r.url());});
+  await page.setViewportSize({width:1440,height:900});
+  await page.goto('/dist/landing/');
+  await expect(page.locator('#demo-canvas')).toBeVisible();
+  for(const src of ['sprite-animation.webp','tile-seams.webp','palette-audit.webp','batch-showcase.webp']){
+    const image=page.locator('img[src="assets/screenshots/'+src+'"]');
+    await expect(image).toHaveCount(1);await image.scrollIntoViewIfNeeded();
+    await expect.poll(()=>image.evaluate((el:HTMLImageElement)=>el.complete&&el.naturalWidth>0)).toBe(true);
+  }
+  for(const name of ['sprite-trim.webp','palette-audit-mobile.webp','batch-showcase-mobile.webp']){
+    const link=page.locator('a[href="assets/screenshots/'+name+'"]');
+    await expect(link).toHaveCount(1);
+    const response=await request.get(new URL((await link.getAttribute('href'))!,page.url()).href);
+    expect(response.ok()).toBe(true);expect(response.headers()['content-type']).toContain('image/webp');
+  }
+  await expect(page.locator('#features')).toContainText('1–24 fps');
+  await expect(page.locator('#features')).toContainText('reconstructable offsets');
+  await expect(page.locator('#gallery')).toContainText('Exact preview counts');
+  await expect(page.locator('#gallery')).toContainText('up to 100 images');
+  await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:testInfo.outputPath('landing-current-desktop.png')});
+  await page.locator('#features').screenshot({path:testInfo.outputPath('landing-current-features.png')});
+  await page.locator('.gallery-extra').screenshot({path:testInfo.outputPath('landing-current-extra.png')});
+  for(const width of [1440,780,390,320]){
+    await page.setViewportSize({width,height:900});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await page.setViewportSize({width:390,height:844});
+  await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:testInfo.outputPath('landing-current-mobile.png')});
+  await page.locator('.gallery-extra').scrollIntoViewIfNeeded();
+  expect(errors).toEqual([]);expect(remote).toEqual([]);
 });
