@@ -194,6 +194,44 @@ test('batch queue pauses scheduling and can cancel the whole queue',async()=>{
   assert.ok(items.every(item=>queue.items.find(value=>value.id===item.id)));
 });
 
+test('batch savings compare completed pairs only; finished removal releases capacity and names',async()=>{
+  const queue=new BatchQueue({concurrency:1,maxItems:3,processItem:async item=>{
+    if(item.name==='bad.png')throw new Error('invalid');
+    return {blob:new Blob(['result'])};
+  }});
+  queue.pause();
+  const settings={format:'png',geometry:{crop:{x:0.25}},paletteColors:['#000000','#FFFFFF']};
+  const [good,bad,cancelled]=queue.add([{name:'good.png',size:12},{name:'bad.png',size:100},{name:'cancel.png',size:100}],settings);
+  settings.geometry.crop.x=0.75;settings.paletteColors[0]='#FF0000';
+  assert.equal(good.settings.geometry.crop.x,0.25);
+  assert.equal(bad.settings.paletteColors[0],'#000000');
+  const before=queue.summary();
+  assert.equal(before.inputBytes,212);assert.equal(before.completedInputBytes,0);assert.equal(before.savedBytes,0);assert.equal(before.savedPercent,null);
+  assert.equal(queue.remove(cancelled.id),false);assert.equal(queue.clearFinished(),0);
+  queue.cancel(cancelled.id);
+  queue.resume();await new Promise(resolve=>setTimeout(resolve,10));
+  const done=queue.summary();
+  assert.equal(done.completed,1);assert.equal(done.failed,1);assert.equal(done.cancelled,1);
+  assert.equal(done.completedInputBytes,12);assert.equal(done.outputBytes,6);assert.equal(done.savedBytes,6);assert.equal(done.savedPercent,50);
+  assert.equal(queue.remove(bad.id),true);
+  assert.equal(queue.clearFinished(),2);
+  assert.equal(queue.summary().total,0);
+  queue.pause();assert.equal(queue.add([{name:'good.png',size:12}],{format:'png'})[0].outputName,'good.png');
+});
+
+test('batch add is atomic and rejects removing an active item',async()=>{
+  let release;
+  const queue=new BatchQueue({concurrency:1,processItem:()=>new Promise(resolve=>{release=resolve;})});
+  queue.pause();
+  assert.throws(()=>queue.add([{name:'valid.png',size:10},{name:'invalid.png',size:-1}],{format:'png'}),/Invalid batch/);
+  assert.equal(queue.summary().total,0);
+  const [item]=queue.add([{name:'valid.png',size:10}],{format:'png'});
+  queue.resume();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(queue.remove(item.id),false);assert.equal(queue.clearFinished(),0);
+  release({blob:new Blob(['ok'])});await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(queue.remove(item.id),true);
+});
+
 test('stored ZIP emits UTF-8 filenames, CRC-bearing entries, and rejects unsafe duplicates',async()=>{
   const zip=await createStoredZip([
     {name:'output 1.png',data:new Blob(['first'])},

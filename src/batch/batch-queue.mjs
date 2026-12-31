@@ -20,17 +20,22 @@ export class BatchQueue {
   add(files, settings={}) {
     if(!Array.isArray(files))throw new TypeError('Batch files must be an array.');
     if(this.#items.size+files.length>this.maxItems)throw new RangeError(`A batch is limited to ${this.maxItems} images.`);
+    // Validate all inputs before touching the running queue.
+    for(const file of files) {
+      if(!file||typeof file.name!=='string'||!Number.isSafeInteger(file.size)||file.size<0)
+        throw new TypeError('Invalid batch image file.');
+    }
     const queuedBytes=this.items.reduce((sum,item)=>sum+item.size,0);
-    const addedBytes=files.reduce((sum,file)=>sum+(Number(file?.size)||0),0);
+    const addedBytes=files.reduce((sum,file)=>sum+file.size,0);
     if(queuedBytes+addedBytes>200*1024*1024)throw new RangeError('A batch is limited to 200 MiB of source images.');
     const used=new Set(this.items.map(item=>item.outputName.toLocaleLowerCase()));
-    const added=files.map((file,index)=>{
-      if(!file || typeof file.name!=='string' || !Number.isFinite(file.size))throw new TypeError('Invalid batch image file.');
+    const added=files.map(file=>{
       const id=`batch-${++this.#sequence}`;
-      const item={id,file,name:file.name,size:file.size,status:'queued',progress:null,output:null,error:null,
-        outputName:safeOutputFilename(file.name,settings.format ?? 'webp',used),settings:{...settings}};
-      this.#items.set(id,item);this.#queue.push(item);this.#publish(item);return item;
+      return {id,file,name:file.name,size:file.size,status:'queued',progress:null,output:null,error:null,
+        outputName:safeOutputFilename(file.name,settings.format ?? 'webp',used),settings:structuredClone(settings)};
     });
+    for(const item of added){this.#items.set(item.id,item);this.#queue.push(item);}
+    if(added.length)this.#publish();
     this.#pump();
     return added;
   }
@@ -40,9 +45,11 @@ export class BatchQueue {
 
   cancel(id) {
     if(id===undefined){
-      this.#paused=false;
-      for(const item of this.#queue.splice(0))this.#set(item,'cancelled');
+      this.#paused=true;
+      const cancelled=this.#queue.splice(0);
+      for(const item of cancelled)item.status='cancelled';
       for(const item of this.#items.values())if(item.status==='running'){item.controller.abort('Batch cancelled.');}
+      if(cancelled.length)this.#publish();
       return;
     }
     const item=this.#items.get(id);
@@ -59,15 +66,34 @@ export class BatchQueue {
     this.#queue.push(item);this.#publish(item);this.#pump();return true;
   }
 
+  remove(id) {
+    const item=this.#items.get(id);
+    if(!item||!TERMINAL.has(item.status))return false;
+    this.#items.delete(id);
+    this.#publish();
+    return true;
+  }
+
+  clearFinished() {
+    let removed=0;
+    for(const item of this.#items.values())if(TERMINAL.has(item.status)){
+      this.#items.delete(item.id);
+      removed++;
+    }
+    if(removed)this.#publish();
+    return removed;
+  }
+
   summary() {
     const items=this.items;
     const count=status=>items.filter(item=>item.status===status).length;
     const inputBytes=items.reduce((sum,item)=>sum+item.size,0);
     const completed=items.filter(item=>item.status==='completed'&&item.output);
+    const completedInputBytes=completed.reduce((sum,item)=>sum+item.size,0);
     const outputBytes=completed.reduce((sum,item)=>sum+(item.output?.blob?.size??item.output?.size??0),0);
     return {total:items.length,queued:count('queued'),running:count('running'),completed:count('completed'),
-      failed:count('failed'),cancelled:count('cancelled'),inputBytes,outputBytes,
-      savedBytes:inputBytes-outputBytes,savedPercent:inputBytes?((inputBytes-outputBytes)/inputBytes)*100:null};
+      failed:count('failed'),cancelled:count('cancelled'),inputBytes,completedInputBytes,outputBytes,
+      savedBytes:completedInputBytes-outputBytes,savedPercent:completedInputBytes?((completedInputBytes-outputBytes)/completedInputBytes)*100:null};
   }
 
   #set(item,status,details={}){item.status=status;Object.assign(item,details);this.#publish(item);}

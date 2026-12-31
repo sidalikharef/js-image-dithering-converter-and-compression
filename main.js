@@ -76,6 +76,7 @@ const jobScheduler = new JobScheduler({concurrency:2});
 let batchQueue = null;
 const batchObjectUrls = new Map();
 let batchRetainedOutputBytes=0;
+let batchZipBusy=false;
 const batchOutputReservations=new Map();
 
 function getSettings() {
@@ -412,11 +413,19 @@ function saveActivePalette() {
   } catch(error) { showPaletteMessage(error.message); }
 }
 
+// Preset definitions use "method", but canonical editor/batch state uses
+// distanceMethod. The six algorithm presets are expressly monochrome.
+function mergeProcessingPreset(settings,preset) {
+  const {method,extractionMethod,colorCount,...fields}=preset.settings;
+  return {...settings,...fields,mode:fields.mode??'monochrome',preset:preset.id,
+    ...(method?{distanceMethod:method}:{})};
+}
+
 function applyColorPreset(presetId) {
   const preset=getColorPreset(presetId);
   $('preset').value=preset.id;
   $('editorPreset').value='';
-  const next={...getSettings(),...preset.settings,preset:preset.id};
+  const next=mergeProcessingPreset(getSettings(),preset);
   if(preset.settings.paletteId==='adaptive') {
     if(!source) {showPaletteMessage('Import an image before applying Adaptive 8-Color.');return;}
     const image=readSourcePixels(512);
@@ -469,7 +478,7 @@ function applyPreset(presetId) {
     return;
   }
   const preset = getPreset(presetId);
-  const next = {...getSettings(), ...preset.settings, preset:preset.id};
+  const next = mergeProcessingPreset(getSettings(),preset);
   history.push(next);
   applySettings(next);
 }
@@ -714,6 +723,7 @@ function updateExportControls() {
     ?'JPEG does not support transparency; transparent areas are composited onto the selected background.'
     :'Output dimensions follow the resize and crop settings.';
   if($('batchQuality'))$('batchQuality').closest('label').hidden=!EXPORT_FORMATS[$('batchFormat').value]?.quality;
+  $('batchJpegBackground').closest('label').hidden=$('batchFormat').value!=='jpeg';
 }
 
 function downloadBlob(blob, filename) {
@@ -726,7 +736,7 @@ function downloadBlob(blob, filename) {
 
 // Both normal image export and sprite slicing use the exact same original-source,
 // crop/resize, adjustment and dither pipeline; never slice the reduced preview.
-async function renderExportCanvas(image,settings,{signal,onProcessing=()=>{},onJob=()=>{}}={}) {
+async function renderExportCanvas(image,settings,{signal,priority='medium',onProcessing=()=>{},onJob=()=>{}}={}) {
   if(signal?.aborted)throw new DOMException('Export cancelled.','AbortError');
   let sample,low,output,success=false;
   try {
@@ -752,7 +762,7 @@ async function renderExportCanvas(image,settings,{signal,onProcessing=()=>{},onJ
       options:settings.mode==='color'?colorProcessingSettings(settings,settings.paletteColors):resolveAlgorithmSettings(settings),
       palette:settings.mode==='color'?settings.paletteColors:undefined,
       paletteMethod:settings.distanceMethod,alphaMode:settings.alphaMode,background:settings.background
-    },{priority:'medium',signal});
+    },{priority,signal});
     onJob(job);
     const result=await job.promise;
     const processMs=result.processingMs??(performance.now()-processStart);
@@ -1583,10 +1593,10 @@ function batchPresetSettings() {
   const id=$('batchPreset').value;
   if(!id)return settings;
   const monochrome=PRESETS.find(preset=>preset.id===id);
-  if(monochrome)return {...settings,...monochrome.settings,preset:id};
+  if(monochrome)return mergeProcessingPreset(settings,monochrome);
   const color=getColorPreset(id);
   if(color){
-    Object.assign(settings,color.settings,{preset:id});
+    Object.assign(settings,mergeProcessingPreset(settings,color));
     const palette=color.settings.paletteId==='adaptive'?null:getPalette(color.settings.paletteId);
     if(palette)Object.assign(settings,{paletteId:palette.id,paletteName:palette.name,paletteColors:palette.colors.slice()});
   }
@@ -1594,108 +1604,146 @@ function batchPresetSettings() {
 }
 
 function renderBatchQueue(items,summary) {
-  const savings=summary.savedBytes>=0
-    ?`saved ${formatBytes(summary.savedBytes)}${summary.savedPercent===null?'':` (${summary.savedPercent.toFixed(1)}%)`}`
-    :`output +${formatBytes(-summary.savedBytes)} (${Math.abs(summary.savedPercent??0).toFixed(1)}% larger)`;
+  const savings=summary.savedPercent===null
+    ? 'Savings available after processing.'
+    : summary.savedBytes>=0
+      ? `saved ${formatBytes(summary.savedBytes)} (${summary.savedPercent.toFixed(1)}%)`
+      : `output +${formatBytes(-summary.savedBytes)} (${Math.abs(summary.savedPercent).toFixed(1)}% larger)`;
   $('batchSummary').textContent=items.length
-    ? `${summary.total} total · ${summary.queued} queued · ${summary.running} running · ${summary.completed} completed · ${summary.failed} failed · ${summary.cancelled} cancelled · in ${formatBytes(summary.inputBytes)} · out ${formatBytes(summary.outputBytes)} · ${savings}`
+    ? `${summary.total} total · ${summary.queued} queued · ${summary.running} running · ${summary.completed} completed · ${summary.failed} failed · ${summary.cancelled} cancelled · source ${formatBytes(summary.inputBytes)} · completed ${formatBytes(summary.completedInputBytes)} → ${formatBytes(summary.outputBytes)} · ${savings}`
     : 'No images queued.';
-  if(summary.total>0&&summary.queued===0&&summary.running===0){
+  if(!batchZipBusy&&summary.total>0&&summary.queued===0&&summary.running===0){
     $('batchStatus').textContent=`Batch finished · ${summary.completed} completed · ${summary.failed} failed · ${summary.cancelled} cancelled.`;
   }
-  $('batchDownloadZip').disabled=summary.completed===0;
+  $('batchDownloadZip').disabled=batchZipBusy||summary.completed===0;
+  $('batchClearFinished').disabled=batchZipBusy||summary.completed+summary.failed+summary.cancelled===0;
   const list=$('batchList');
+  const previousFocus=document.activeElement?.closest?.('[data-batch-action]');
+  const focusedItem=previousFocus?.dataset.batchItem,focusedAction=previousFocus?.dataset.batchAction;
   list.replaceChildren();
   for(const item of items){
-    const row=document.createElement('article');row.className='batch-item';
-    const image=document.createElement('img');image.alt='';image.src=batchObjectUrls.get(item.id)??'';
+    const row=document.createElement('article');row.className='batch-item';row.dataset.batchItem=item.id;
+    const url=batchObjectUrls.get(item.id);
+    const thumb=document.createElement(url?'img':'span');thumb.className='batch-thumb';thumb.setAttribute('aria-hidden','true');
+    if(url){thumb.alt='';thumb.src=url;thumb.loading='lazy';thumb.decoding='async';}
+    else thumb.textContent='IMG';
     const info=document.createElement('div');info.className='batch-item-info';
     const name=document.createElement('strong');name.textContent=item.name;
     const dimensions=document.createElement('small');dimensions.textContent=
       `${item.dimensions?`${item.dimensions.width} × ${item.dimensions.height} px · `:''}${formatBytes(item.size)} · ${item.settings.format.toUpperCase()} · ${item.status}${item.output?` · ${formatBytes(item.output.blob.size)} · ${item.output.durationMs.toFixed(2)} ms`:''}`;
-    if(item.error)dimensions.title=item.error.message;
     info.append(name,dimensions);
+    if(item.error){
+      const error=document.createElement('small');error.className='batch-error';error.textContent=item.error.message;
+      info.append(error);
+    }
     const actions=document.createElement('div');actions.className='batch-item-actions';
     const state=document.createElement('strong');state.className='batch-state';state.dataset.state=item.status;
     state.textContent=item.status==='running'
-      ?`${item.progress?.stage==='encoding'?'Encoding':'Processing'}…`
-      :item.status;
+      ? `${item.progress?.stage==='encoding'?'Encoding':item.progress?.stage==='preparing'?'Preparing':'Processing'}…`
+      : item.status;
     actions.append(state);
-    if(item.output){
-      const download=document.createElement('button');download.type='button';download.className='text-button';
-      download.textContent='Download';download.addEventListener('click',()=>downloadBlob(item.output.blob,item.outputName));actions.append(download);
-    }else if(item.status==='failed'){
-      const retry=document.createElement('button');retry.type='button';retry.className='text-button';
-      retry.textContent='Retry';retry.addEventListener('click',()=>batchQueue.retry(item.id));actions.append(retry);
-    }else if(item.status==='queued'||item.status==='running'){
-      const cancel=document.createElement('button');cancel.type='button';cancel.className='text-button';
-      cancel.textContent='Cancel item';cancel.setAttribute('aria-label',`Cancel ${item.name}`);
-      cancel.addEventListener('click',()=>batchQueue.cancel(item.id));actions.append(cancel);
+    function button(action,label,handler,disabled=false) {
+      const result=document.createElement('button');result.type='button';result.className='text-button';result.textContent=label;
+      result.dataset.batchItem=item.id;result.dataset.batchAction=action;
+      result.setAttribute('aria-label',`${label} ${item.name}`);result.disabled=disabled;
+      result.addEventListener('click',handler);actions.append(result);
     }
-    row.append(image,info,actions);list.append(row);
+    if(item.output){
+      button('download','Download',()=>downloadBlob(item.output.blob,item.outputName));
+    }else if(item.status==='failed'){
+      button('retry','Retry',()=>batchQueue.retry(item.id));
+    }else if(item.status==='queued'||item.status==='running'){
+      button('cancel','Cancel item',()=>batchQueue.cancel(item.id));
+    }
+    if(['completed','failed','cancelled'].includes(item.status))button('remove','Remove',()=>{
+      if(batchZipBusy)return;
+      if(batchQueue.remove(item.id))$('batchStatus').textContent='Finished item removed; local queue space freed.';
+    },batchZipBusy);
+    row.append(thumb,info,actions);list.append(row);
   }
+  // A status update should not make keyboard users lose their focused action.
+  if(focusedItem&&focusedAction){
+    const replacement=Array.from(list.querySelectorAll('[data-batch-action]'))
+      .find(button=>button.dataset.batchItem===focusedItem&&button.dataset.batchAction===focusedAction);
+    if(replacement&&!replacement.disabled)replacement.focus({preventScroll:true});
+    else if(!document.activeElement||document.activeElement===document.body) $('batchAddImages').focus({preventScroll:true});
+  }
+}
+
+async function makeBatchThumbnail(item,image,signal) {
+  if(batchObjectUrls.has(item.id)||signal.aborted)return;
+  let canvas;
+  try {
+    const scale=Math.min(1,96/image.width,72/image.height);
+    canvas=document.createElement('canvas');
+    canvas.width=Math.max(1,Math.round(image.width*scale));
+    canvas.height=Math.max(1,Math.round(image.height*scale));
+    const context=canvas.getContext('2d');if(!context)return;
+    context.drawImage(image,0,0,canvas.width,canvas.height);
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+    if(blob&&!signal.aborted)batchObjectUrls.set(item.id,resources.createObjectURL(blob));
+  }catch {
+    // A thumbnail is optional; decoding and actual output remain authoritative.
+  }finally{if(canvas)canvas.width=canvas.height=1;}
 }
 
 batchQueue=new BatchQueue({
   concurrency:2,maxItems:100,
   processItem:async(item,{signal,onProgress})=>{
     const started=performance.now();
-    let image;
+    let image,outputCanvas,sourceCanvas;
     try {
       image=await loadImage(item.file);
       if(signal.aborted)throw new DOMException('Batch item cancelled.','AbortError');
       if(image.width*image.height>50_000_000)throw new Error('Image exceeds the 50-megapixel input limit.');
+      item.dimensions={width:image.width,height:image.height};
+      await makeBatchThumbnail(item,image,signal);
+      if(signal.aborted)throw new DOMException('Batch item cancelled.','AbortError');
+      onProgress({stage:'preparing'});
       let settings=item.settings;
       const batchGeometry=settings.geometry??DEFAULT_GEOMETRY;
       const transformed=transformedDimensions(image.width,image.height,batchGeometry);
-      if(settings.paletteId==='adaptive'){
+      if(settings.mode==='color'&&settings.paletteId==='adaptive'){
         const scale=Math.min(1,512/transformed.width,512/transformed.height);
-        const sourceCanvas=document.createElement('canvas');sourceCanvas.width=Math.max(1,Math.round(transformed.width*scale));
+        sourceCanvas=document.createElement('canvas');sourceCanvas.width=Math.max(1,Math.round(transformed.width*scale));
         sourceCanvas.height=Math.max(1,Math.round(transformed.height*scale));
         const sourceContext=sourceCanvas.getContext('2d',{willReadFrequently:true});
         if(!sourceContext)throw new Error('Could not allocate palette extraction canvas.');
         drawSourceTransformed(sourceContext,image,batchGeometry,sourceCanvas.width,sourceCanvas.height);
-        const extracted=await runImageJob('extract-palette',sourceContext.getImageData(0,0,sourceCanvas.width,sourceCanvas.height),
+        const pixels=sourceContext.getImageData(0,0,sourceCanvas.width,sourceCanvas.height);
+        sourceCanvas.width=sourceCanvas.height=1;
+        const extracted=await runImageJob('extract-palette',pixels,
           {options:{method:'median-cut',colorCount:8}},{priority:'low',signal}).promise;
         if(extracted.colors.length<2)throw new Error('Image has fewer than two visible colors for adaptive palette extraction.');
         settings={...settings,paletteColors:extracted.colors};
       }
-      const dimensions=outputDimensions(transformed.width,transformed.height,settings.width,settings.outputHeight);
-      if(dimensions.width>32767||dimensions.height>32767||dimensions.width*dimensions.height>MAX_OUTPUT_PIXELS)throw new Error('Batch output exceeds the 20-megapixel memory-safe limit.');
-      const logical=processingDimensions(dimensions.width,dimensions.height,settings.grain);
-      const sample=document.createElement('canvas');sample.width=logical.width;sample.height=logical.height;
-      const sampleContext=sample.getContext('2d',{willReadFrequently:true});
-      if(!sampleContext)throw new Error('Could not allocate batch processing canvas.');
-      drawSourceTransformed(sampleContext,image,batchGeometry,logical.width,logical.height);
-      const pixels=sampleContext.getImageData(0,0,logical.width,logical.height);
-      onProgress({stage:'processing'});
-      const result=await runImageJob('process-editor-image',pixels,{
-        mode:settings.mode,algorithm:settings.algorithm,adjustments:adjustmentsFromSettings(settings),
-        options:settings.mode==='color'?colorProcessingSettings(settings,settings.paletteColors):resolveAlgorithmSettings(settings),
-        palette:settings.mode==='color'?settings.paletteColors:undefined,paletteMethod:settings.distanceMethod,alphaMode:settings.alphaMode,background:settings.background
-      },{priority:'low',signal}).promise;
-      const low=document.createElement('canvas');low.width=logical.width;low.height=logical.height;
-      const lowContext=low.getContext('2d');if(!lowContext)throw new Error('Could not initialize batch output.');
-      lowContext.putImageData(new ImageData(new Uint8ClampedArray(result.buffer),logical.width,logical.height),0,0);
-      const canvas=document.createElement('canvas');canvas.width=dimensions.width;canvas.height=dimensions.height;
-      const outputContext=canvas.getContext('2d');if(!outputContext)throw new Error('Could not allocate batch export canvas.');
-      outputContext.imageSmoothingEnabled=false;outputContext.drawImage(low,0,0,dimensions.width,dimensions.height);
+      const rendered=await renderExportCanvas(image,{...settings,geometry:batchGeometry},{signal,priority:'low',
+        onProcessing:()=>onProgress({stage:'processing'})});
+      outputCanvas=rendered.output;
       onProgress({stage:'encoding'});
       const encodingStarted=performance.now();
-      const blob=await encodeCanvas(canvas,settings.format,settings.quality,{background:$('jpegBackground').value});
+      const blob=await encodeCanvas(outputCanvas,settings.format,settings.quality,{background:settings.jpegBackground});
       if(signal.aborted)throw new DOMException('Batch item cancelled.','AbortError');
-      if(batchRetainedOutputBytes+blob.size>256*1024*1024)throw new Error('Batch output memory limit reached (256 MiB). Download or clear completed results before continuing.');
+      if(batchRetainedOutputBytes+blob.size>256*1024*1024)throw new Error('Batch output memory limit reached (256 MiB). Download and clear finished results before continuing.');
       batchRetainedOutputBytes+=blob.size;
       batchOutputReservations.set(item.id,blob.size);
-      return {blob,width:dimensions.width,height:dimensions.height,
+      return {blob,width:rendered.dimensions.width,height:rendered.dimensions.height,
         durationMs:performance.now()-started,encodingMs:performance.now()-encodingStarted};
-    }finally{image?.close?.();}
+    }finally{
+      image?.close?.();
+      if(outputCanvas)outputCanvas.width=outputCanvas.height=1;
+      if(sourceCanvas)sourceCanvas.width=sourceCanvas.height=1;
+    }
   },
   onChange:(items,summary)=>{
-    for(const item of items){
-      if((item.status==='failed'||item.status==='cancelled')&&!item.output&&batchOutputReservations.has(item.id)){
-        batchRetainedOutputBytes-=batchOutputReservations.get(item.id);
-        batchOutputReservations.delete(item.id);
+    const current=new Map(items.map(item=>[item.id,item]));
+    for(const [id,url] of batchObjectUrls)if(!current.has(id)){
+      resources.revokeObjectURL(url);batchObjectUrls.delete(id);
+    }
+    for(const [id,size] of batchOutputReservations){
+      const item=current.get(id);
+      if(!item||((item.status==='failed'||item.status==='cancelled')&&!item.output)){
+        batchRetainedOutputBytes-=size;batchOutputReservations.delete(id);
       }
     }
     renderBatchQueue(items,summary);
@@ -1712,31 +1760,35 @@ function addBatchFiles(files) {
   const images=[...files].filter(file=>file.type.startsWith('image/')||/\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(file.name));
   if(!images.length){$('batchStatus').textContent='Choose one or more browser-supported image files.';return;}
   try{
-    const settings={...batchPresetSettings(),format:$('batchFormat').value,quality:Number($('batchQuality').value)};
+    const settings={...batchPresetSettings(),format:$('batchFormat').value,quality:Number($('batchQuality').value),
+      jpegBackground:$('batchJpegBackground').value};
+    // Source decode and small thumbnail generation happen only when a bounded
+    // worker slot starts, rather than decoding every queued source at import.
     const items=batchQueue.add(images,settings);
-    for(const item of items){
-      const url=resources.createObjectURL(item.file);batchObjectUrls.set(item.id,url);
-      loadImage(item.file).then(bitmap=>{
-        item.dimensions={width:bitmap.width,height:bitmap.height};bitmap.close?.();
-        renderBatchQueue(batchQueue.items,batchQueue.summary());
-      }).catch(error=>{item.error=error;renderBatchQueue(batchQueue.items,batchQueue.summary());});
-    }
-    $('batchStatus').textContent=`Queued ${items.length} image${items.length===1?'':'s'} for local processing.`;
+    if(!batchZipBusy)$('batchStatus').textContent=`Queued ${items.length} image${items.length===1?'':'s'} for local processing.`;
   }catch(error){$('batchStatus').textContent=error.message;}
 }
 
 $('openBatch').addEventListener('click',()=>$('batchDialog').showModal());
 $('batchClose').addEventListener('click',()=>$('batchDialog').close());
+$('batchAddImages').addEventListener('click',()=>$('batchFiles').click());
 $('batchFiles').addEventListener('change',event=>{addBatchFiles(event.target.files??[]);event.target.value='';});
 $('batchFormat').addEventListener('change',updateExportControls);
 $('batchStart').addEventListener('click',()=>{batchQueue.resume();$('batchStatus').textContent='Queued batch work is running.';});
 $('batchPause').addEventListener('click',()=>{batchQueue.pause();$('batchStatus').textContent='Scheduling paused; active items will finish.';});
 $('batchResume').addEventListener('click',()=>{batchQueue.resume();$('batchStatus').textContent='Batch scheduling resumed.';});
 $('batchCancel').addEventListener('click',()=>{batchQueue.cancel();$('batchStatus').textContent='Batch cancelled; active worker jobs are being stopped.';});
+$('batchClearFinished').addEventListener('click',()=>{
+  if(batchZipBusy)return;
+  const count=batchQueue.clearFinished();
+  if(count)$('batchStatus').textContent=`Cleared ${count} finished item${count===1?'':'s'}; local queue space freed.`;
+});
 $('batchDownloadZip').addEventListener('click',async()=>{
+  if(batchZipBusy)return;
   const results=batchQueue.items.filter(item=>item.status==='completed'&&item.output);
   if(!results.length)return;
-  $('batchDownloadZip').disabled=true;$('batchStatus').textContent='Creating ZIP archive…';
+  batchZipBusy=true;renderBatchQueue(batchQueue.items,batchQueue.summary());
+  $('batchStatus').textContent='Creating ZIP archive…';
   try{
     const entries=results.map(item=>({name:item.outputName,data:item.output.blob}));
     const blob=await createStoredZip(entries,{maxBytes:256*1024*1024,onProgress:progress=>{
@@ -1745,7 +1797,11 @@ $('batchDownloadZip').addEventListener('click',async()=>{
     downloadBlob(blob,'ditherrune-batch.zip');
     $('batchStatus').textContent=`ZIP ready · ${results.length} completed image${results.length===1?'':'s'} · ${formatBytes(blob.size)}.`;
   }catch(error){$('batchStatus').textContent=`ZIP export failed: ${error.message}`;}
-  finally{$('batchDownloadZip').disabled=batchQueue.summary().completed===0;}
+  finally{
+    const archiveStatus=$('batchStatus').textContent;
+    batchZipBusy=false;renderBatchQueue(batchQueue.items,batchQueue.summary());
+    $('batchStatus').textContent=archiveStatus;
+  }
 });
 $('batchDialog').addEventListener('dragover',event=>event.preventDefault());
 $('batchDialog').addEventListener('drop',event=>{

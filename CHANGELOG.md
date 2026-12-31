@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Batch conversion now measures only completed-file savings, snapshots JPEG backgrounds with each queued item, provides accessible remove/clear controls to release finished results, and decodes files only when bounded processing slots start. Shared named presets now apply the intended monochrome mode or color distance method consistently in single-image and batch exports.
+
 - Full-resolution exports capture the requested target size up front, keep multi-dot filenames and safe printable suffixes, and download successfully even when an optional original-size comparison cannot be encoded.
 
 - Added an opt-in preview pixel inspector with paired original/output hex and alpha, pointer and keyboard navigation, explicit clipboard image paste, and canvas drop. Corrected the comparison direction, keyboard and hold-original interaction, and removed raw pointer debug logging.
