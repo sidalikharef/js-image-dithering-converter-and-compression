@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {planSpriteSheet,spriteManifest,createSpriteArchive,MAX_SPRITE_FRAMES} from '../src/editor/sprite-sheet.mjs';
+import {planSpriteSheet,spriteManifest,createSpriteArchive,MAX_SPRITE_FRAMES,spriteContentBounds,MAX_TRIM_STRIPE_PIXELS} from '../src/editor/sprite-sheet.mjs';
 
 test('sprite grid uses full-resolution pixel offsets, gaps and complete row-major frames',()=>{
   const p=planSpriteSheet(1200,800,{frameWidth:500,frameHeight:300,offsetX:10,offsetY:25,spacingX:20,spacingY:50});
@@ -72,4 +72,48 @@ test('archive cancellation and mismatched source dimensions fail without partial
   assert.equal(canvas.width,1);
   await assert.rejects(()=>createSpriteArchive({width:9,height:10},plan),/dimensions changed/);
   await assert.rejects(()=>createSpriteArchive(sheet,plan,{createCanvas:()=>canvas,encodePng:async()=>new Blob(['bad'],{type:'image/jpeg'})}),/PNG encoding failed/);
+});
+
+test('transparent bounds scan exact nonzero alpha, retains partial alpha, reads bounded stripes and ignores hidden RGB',()=>{
+  const frame={x:7,y:9,width:1024,height:600},requests=[];
+  const context={getImageData(x,y,width,height){
+    requests.push({x,y,width,height});
+    const data=new Uint8ClampedArray(width*height*4);
+    data[0]=255; // hidden RGB must not make a frame nonempty
+    for(const [px,py,alpha] of [[100,3,255],[800,599,1]])if(py>=y-frame.y&&py<y-frame.y+height)
+      data[((py-(y-frame.y))*width+px)*4+3]=alpha;
+    return {data};
+  }};
+  assert.deepEqual(spriteContentBounds(context,frame),{x:100,y:3,width:701,height:597});
+  assert.equal(requests.length,3);
+  assert.ok(requests.every(r=>r.width*r.height<=MAX_TRIM_STRIPE_PIXELS));
+  assert.equal(requests[0].x,7);assert.equal(requests[0].y,9);
+  assert.equal(spriteContentBounds({getImageData:()=>({data:new Uint8ClampedArray([1,2,3,0])})},{x:0,y:0,width:1,height:1}),null);
+  assert.throws(()=>spriteContentBounds(context,{x:0,y:0,width:40000,height:1}));
+  const controller=new AbortController();controller.abort();
+  assert.throws(()=>spriteContentBounds(context,frame,{signal:controller.signal}),error=>error.name==='AbortError');
+});
+
+test('opt-in trim archive preserves original frame geometry with v2 offsets and transparent placeholder',async()=>{
+  const plan=planSpriteSheet(8,4,{frameWidth:4,frameHeight:4});
+  const sheet={width:8,height:4,getContext:()=>({getImageData(x,y,width,height){
+    const data=new Uint8ClampedArray(width*height*4);
+    if(x===0){data[(1*width+2)*4+3]=1;data[(2*width+3)*4+3]=255;}
+    return {data};
+  }})};
+  const draws=[],clears=[],sizes=[];
+  const canvas={width:0,height:0,getContext:()=>({clearRect:(...args)=>clears.push(args),drawImage:(...args)=>draws.push(args)})};
+  const zip=await createSpriteArchive(sheet,plan,{trimTransparent:true,createCanvas:()=>canvas,encodePng:async()=>{sizes.push([canvas.width,canvas.height]);return new Blob(['test'],{type:'image/png'});}});
+  assert.deepEqual(sizes,[[2,2],[1,1]]);assert.deepEqual(draws,[[sheet,2,1,2,2,0,0,2,2]]);
+  assert.deepEqual(clears,[[0,0,2,2],[0,0,1,1]]);
+  assert.equal(canvas.width,1);assert.equal(canvas.height,1);
+  const files=await readZip(zip),manifest=JSON.parse(new TextDecoder().decode(files.get('frames.json')));
+  assert.equal(manifest.schemaVersion,2);assert.equal(manifest.trim.mode,'alpha-zero-only');
+  assert.deepEqual(manifest.frames,[
+    {...plan.frames[0],contentRect:{x:2,y:1,width:2,height:2},pngWidth:2,pngHeight:2,empty:false},
+    {...plan.frames[1],contentRect:null,pngWidth:1,pngHeight:1,empty:true}
+  ]);
+  assert.deepEqual(Object.keys(spriteManifest(plan)),['schemaVersion','coordinateSystem','order','sheet','grid','frames']);
+  assert.equal(spriteManifest(plan).schemaVersion,1);
+  await assert.rejects(()=>createSpriteArchive(sheet,plan,{trimTransparent:'true'}),TypeError);
 });

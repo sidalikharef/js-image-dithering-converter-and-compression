@@ -671,3 +671,13 @@ button:disabled { cursor:not-allowed; }
   .tile-mismatch-pixels>div>span { grid-column:auto; }
   .tile-report-button { width:100%; }
 }
+
+/* Optional trim is explicitly distinct from the unchanged full-frame preview. */
+.sprite-trim-options { margin-top:14px; border-top:1px solid var(--color-border); padding-top:12px; }
+.sprite-trim-choice { display:flex; gap:8px; align-items:center; font-size:12px; font-weight:600; color:var(--color-text); }
+.sprite-trim-choice input { accent-color:var(--color-accent-foreground); }
+.sprite-trim-options p { margin:8px 0; }
+.sprite-trim-actions { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; }
+.sprite-trim-actions button { min-height:36px; border:1px solid var(--color-border); background:var(--color-surface-raised); border-radius:6px; padding:7px 10px; font-size:11px; }
+.sprite-trim-actions output { flex:1 1 180px; color:var(--color-text); min-width:0; overflow-wrap:anywhere; }
+@media(max-width:480px){ .sprite-trim-actions button{width:100%;justify-content:center;min-height:40px;} }

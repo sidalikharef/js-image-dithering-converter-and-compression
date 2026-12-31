@@ -514,6 +514,14 @@
           <p id="animationStatus" class="tile-description" role="status" aria-live="polite">Choose a valid frame grid to preview.</p>
         </div>
       </div>
+      <div class="sprite-trim-options">
+        <label class="sprite-trim-choice"><input id="spriteTrim" type="checkbox" /> Trim transparent padding on PNG export</label>
+        <p id="spriteTrimHint" class="tile-description">Default v1 exports complete frames, including transparent padding. Trim is optional.</p>
+        <div class="sprite-trim-actions">
+          <button id="spriteTrimInspect" class="text-button" type="button" disabled>Measure selected frame</button>
+          <output id="spriteTrimInfo" class="tile-description" role="status" aria-live="polite">Select a frame to measure its retained content.</output>
+        </div>
+      </div>
     </fieldset>
     <div class="sprite-actions">
       <progress id="spriteProgress" aria-label="Sprite export progress" max="1" value="0" hidden></progress>

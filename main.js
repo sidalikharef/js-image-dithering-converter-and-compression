@@ -25,7 +25,7 @@ import {importPaletteText,exportPaletteText,detectPaletteFormat,PALETTE_TEXT_FOR
 import {encodeProject,decodeProject} from './src/editor/project-file.mjs';
 import {drawTiles,inspectTileSeams,seamMarks} from './src/editor/tile-inspector.mjs';
 import {validateAnimationRange,advanceAnimationFrame,animationPreviewSize} from './src/editor/sprite-animation.mjs';
-import {planSpriteSheet,createSpriteArchive} from './src/editor/sprite-sheet.mjs';
+import {planSpriteSheet,createSpriteArchive,spriteContentBounds} from './src/editor/sprite-sheet.mjs';
 import {auditPreviewPalette} from './src/editor/palette-audit.mjs';
 import {previewPixelAt,describePreviewPixel} from './src/editor/pixel-inspector.mjs';
 
@@ -1828,6 +1828,28 @@ const spriteInputIds=['spriteWidth','spriteHeight','spriteOffsetX','spriteOffset
 let spriteSheet=null,spritePlan=null,spriteName='image',spriteRun=null;
 
 let animationRange=null,animationFrame=1,animationRaf=null,animationTime=null;
+function clearSpriteTrimInfo(){
+  delete $('spriteTrimInfo').dataset.frame;
+  $('spriteTrimInfo').textContent='Select a frame to measure its retained content.';
+}
+function updateSpriteTrimChoice(){
+  const trim=$('spriteTrim').checked;
+  $('spriteTrimHint').textContent=trim?'Trim v2 retains every nonzero-alpha pixel and records its offset inside the original frame. Empty cells become a 1 × 1 transparent PNG. Grid and animation stay at original size.':'Default v1 exports complete frames, including transparent padding. Trim is optional.';
+  $('spriteExport').textContent=trim?'↓ Trim PNG frames + JSON':'↓ PNG frames + JSON';
+}
+$('spriteTrim').addEventListener('change',updateSpriteTrimChoice);
+$('spriteTrimInspect').addEventListener('click',()=>{
+  if(!spritePlan||!spriteSheet||!animationRange||spriteRun)return;
+  stopSpriteAnimation('Preview paused for measurement.');
+  const frame=spritePlan.frames[animationFrame-1];
+  if(!frame)return;
+  try{
+    const bounds=spriteContentBounds(spriteSheet.getContext('2d'),frame);
+    $('spriteTrimInfo').dataset.frame=String(animationFrame);
+    $('spriteTrimInfo').textContent=bounds?`Frame ${animationFrame}: ${frame.width} × ${frame.height} → ${bounds.width} × ${bounds.height} px · offset (${bounds.x}, ${bounds.y}).`:`Frame ${animationFrame}: fully transparent · 1 × 1 PNG placeholder.`;
+  }catch(error){clearSpriteTrimInfo();$('spriteTrimInfo').textContent=error.message;}
+});
+
 const animationInputIds=['animationStart','animationEnd','animationFps','animationLoop'];
 
 function updateAnimationButtons() {
@@ -1838,6 +1860,7 @@ function updateAnimationButtons() {
   $('animationPrevious').disabled=!ready||animationFrame<=animationRange.start;
   $('animationNext').disabled=!ready||animationFrame>=animationRange.end;
   $('animationSeek').disabled=!ready||animationRange.start===animationRange.end;
+  $('spriteTrimInspect').disabled=!ready;
 }
 function stopSpriteAnimation(message) {
   if(animationRaf!==null)cancelAnimationFrame(animationRaf);
@@ -1847,7 +1870,7 @@ function stopSpriteAnimation(message) {
 }
 function resetSpriteAnimation() {
   stopSpriteAnimation();
-  animationRange=null;animationFrame=1;
+  animationRange=null;animationFrame=1;clearSpriteTrimInfo();
   $('spriteAnimationControls').disabled=true;
   $('animationCanvas').width=$('animationCanvas').height=1;
   $('animationPosition').textContent='Frame —';
@@ -1869,6 +1892,7 @@ function drawAnimationFrame() {
   $('animationPosition').textContent=`Frame ${animationFrame} / ${spritePlan.count} · row ${frame.row+1}, column ${frame.column+1}`;
   $('animationDimensions').textContent=`${frame.width} × ${frame.height} px${size.reduced?' · reduced for preview':''}`;
   $('animationSeek').value=animationFrame;
+  if($('spriteTrimInfo').dataset.frame&&Number($('spriteTrimInfo').dataset.frame)!==animationFrame)clearSpriteTrimInfo();
   $('animationCanvas').setAttribute('aria-label',`Sprite frame ${animationFrame} of ${spritePlan.count}`);
   updateAnimationButtons();
 }
@@ -1893,7 +1917,7 @@ function readSpriteAnimationRange({reset=false}={}) {
     $('animationStatus').textContent=animationRange.start===animationRange.end?'Single frame selected.':'Ready. Play a silent preview or step through frames.';
     drawAnimationFrame();
   }catch(error){
-    animationRange=null;
+    animationRange=null;clearSpriteTrimInfo();
     $('animationCanvas').width=$('animationCanvas').height=1;
     $('animationPosition').textContent='Frame —';$('animationDimensions').textContent='';
     $('animationStatus').textContent=error.message;updateAnimationButtons();
@@ -1986,6 +2010,7 @@ $('spriteOpen').addEventListener('click',async()=>{
   if(activeExportController){$('status').textContent='Finish the current image export before opening the sprite sheet.';return;}
   resetSpritePreview();
   $('animationFps').value=8;$('animationFpsLabel').textContent='8 fps';$('animationLoop').checked=true;
+  $('spriteTrim').checked=false;updateSpriteTrimChoice();
   spriteName=sourceName;
   $('spriteSummary').textContent='Preparing full-resolution output…';
   $('spriteStatus').textContent='Rendering your original with the current edit settings.';
@@ -2016,22 +2041,22 @@ for(const id of spriteInputIds)$(id).addEventListener('input',refreshSpriteGrid)
 $('spriteCancel').addEventListener('click',()=>spriteRun?.abort('Cancelled by user.'));
 $('spriteExport').addEventListener('click',async()=>{
   if(!spritePlan||!spriteSheet||spriteRun)return;
-  const controller=new AbortController(),sheet=spriteSheet,plan=spritePlan;
+  const controller=new AbortController(),sheet=spriteSheet,plan=spritePlan,trimTransparent=$('spriteTrim').checked;
   stopSpriteAnimation('Preview paused for export.');
   spriteRun=controller;
   $('spriteAnimationControls').disabled=true;updateAnimationButtons();
   $('spriteExport').disabled=true;$('spriteControls').disabled=true;
   $('spriteCancel').hidden=false;$('spriteProgress').hidden=false;$('spriteProgress').value=0;
   try {
-    const blob=await createSpriteArchive(sheet,plan,{signal:controller.signal,onProgress:({stage,completed,total})=>{
+    const blob=await createSpriteArchive(sheet,plan,{signal:controller.signal,trimTransparent,onProgress:({stage,completed,total})=>{
       if(spriteRun!==controller||controller.signal.aborted)return;
       $('spriteProgress').value=completed/total;
       $('spriteStatus').textContent=`${stage==='encoding'?'Encoding PNG frames':'Writing ZIP'} · ${completed}/${total}`;
     }});
     if(spriteRun!==controller||controller.signal.aborted)return;
-    const filename=safeOutputFilename(spriteName,'png').replace(/\.png$/i,'-sprites.zip');
+    const filename=safeOutputFilename(spriteName,'png').replace(/\.png$/i,trimTransparent?'-sprites-trimmed.zip':'-sprites.zip');
     downloadBlob(blob,filename);
-    $('spriteStatus').textContent=`Exported ${plan.count} PNG frames and frames.json · ${formatBytes(blob.size)}.`;
+    $('spriteStatus').textContent=`Exported ${plan.count} PNG frames and frames.json${trimTransparent?' (trim v2)':''} · ${formatBytes(blob.size)}.`;
   }catch(error){
     if(spriteRun===controller)$('spriteStatus').textContent=controller.signal.aborted?'Sprite export cancelled.':error.message;
   }finally {
