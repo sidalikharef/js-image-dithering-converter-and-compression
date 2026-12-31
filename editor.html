@@ -522,6 +522,17 @@
           <output id="spriteTrimInfo" class="tile-description" role="status" aria-live="polite">Select a frame to measure its retained content.</output>
         </div>
       </div>
+      <section class="sprite-apng-options" aria-labelledby="apngTitle">
+        <h3 id="apngTitle">Animated PNG</h3>
+        <p class="tile-description">Export the selected full-resolution frame range at its current FPS with exact RGBA transparency. This is a separate file; the PNG frame ZIP and trim choice are unchanged.</p>
+        <div class="apng-controls">
+          <div class="control"><label for="apngPlays">Number of plays (0 = forever)</label><input id="apngPlays" type="number" min="0" max="99" step="1" value="1" inputmode="numeric" /></div>
+          <button class="export-button" id="apngExport" type="button" disabled>↓ Animated PNG (APNG)</button>
+        </div>
+        <p id="apngSummary" class="tile-description">Select a valid frame range.</p>
+        <p id="apngStatus" class="tile-description" role="status" aria-live="polite"></p>
+        <p class="tile-description">2–256 frames, at most 4,096 px per side / 1,048,576 pixels per frame, 20 MP total and 64 MiB encoded. APNG-capable viewers play the animation; others display its first frame. No audio.</p>
+      </section>
     </fieldset>
     <div class="sprite-actions">
       <progress id="spriteProgress" aria-label="Sprite export progress" max="1" value="0" hidden></progress>

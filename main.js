@@ -10,6 +10,7 @@ import {
 } from './src/engine/index.mjs';
 import {createImageProcessor} from './src/workers/worker-client.mjs';
 import {JobScheduler} from './src/workers/job-scheduler.mjs';
+import {encodeAnimatedPNG,validateAnimatedPNG,supportsAnimatedPNG} from './src/export/animated-png.mjs';
 import {encodeCanvas, detectExportCapabilities, EXPORT_FORMATS} from './src/export/formats.mjs';
 import {findClosestTargetSize, parseTargetBytes} from './src/export/target-size.mjs';
 import {safeOutputFilename} from './src/export/filename.mjs';
@@ -1828,6 +1829,67 @@ const spriteInputIds=['spriteWidth','spriteHeight','spriteOffsetX','spriteOffset
 let spriteSheet=null,spritePlan=null,spriteName='image',spriteRun=null;
 
 let animationRange=null,animationFrame=1,animationRaf=null,animationTime=null;
+const animatedPngSupported=supportsAnimatedPNG();
+function getApngSettings(){
+  if(!animatedPngSupported)throw new Error('Animated PNG export is unavailable in this browser. Use PNG frames + JSON instead.');
+  if(!spritePlan||!animationRange||!spriteSheet)throw new Error('Choose a valid sprite grid and frame range.');
+  const plays=$('apngPlays').value.trim();
+  if(!plays)throw new Error('Enter 0 for forever or 1–99 plays.');
+  return validateAnimatedPNG({width:spritePlan.frameWidth,height:spritePlan.frameHeight,
+    frameCount:animationRange.end-animationRange.start+1,fps:animationRange.fps,plays:Number(plays)});
+}
+function updateApngControls(){
+  let message,enabled=false;
+  try{
+    const settings=getApngSettings();
+    message=`Frames ${animationRange.start}–${animationRange.end} · ${settings.frameCount} frames · ${settings.width} × ${settings.height} px · ${settings.fps} fps · ${settings.plays===0?'plays forever':settings.plays+' play'+(settings.plays===1?'':'s')}.`;
+    enabled=!spriteRun;
+  }catch(error){message=error.message;}
+  if($('apngSummary').textContent!==message)$('apngSummary').textContent=message;
+  $('apngExport').disabled=!enabled;
+}
+$('apngPlays').addEventListener('input',updateApngControls);
+$('apngExport').addEventListener('click',async()=>{
+  if(spriteRun)return;
+  let settings;
+  try{settings=getApngSettings();}catch(error){$('apngStatus').textContent=error.message;return;}
+  const sheet=spriteSheet,plan=spritePlan,start=animationRange.start,controller=new AbortController();
+  stopSpriteAnimation('Preview paused for animated PNG export.');
+  spriteRun=controller;
+  $('spriteControls').disabled=true;$('spriteAnimationControls').disabled=true;$('spriteExport').disabled=true;
+  updateAnimationButtons();
+  $('spriteCancel').hidden=false;$('spriteProgress').hidden=false;$('spriteProgress').value=0;
+  $('apngStatus').textContent='';
+  $('spriteStatus').textContent='Encoding animated PNG…';
+  try{
+    const context=sheet.getContext('2d');
+    if(!context)throw new Error('Could not read full-resolution sprite pixels.');
+    const blob=await encodeAnimatedPNG(settings,{signal:controller.signal,readFrame:index=>{
+      const frame=plan.frames[start-1+index];
+      return context.getImageData(frame.x,frame.y,frame.width,frame.height);
+    },onProgress:({completed,total})=>{
+      if(spriteRun!==controller||controller.signal.aborted)return;
+      $('spriteProgress').value=completed/total;
+      $('spriteStatus').textContent=`Encoding animated PNG · ${completed}/${total}`;
+    }});
+    if(spriteRun!==controller||controller.signal.aborted)return;
+    downloadBlob(blob,safeOutputFilename(spriteName,'png',new Set(),{suffix:'-animation'}));
+    $('apngStatus').textContent=`Last APNG export: ${settings.frameCount} frames · ${settings.fps} fps · ${formatBytes(blob.size)}.`;
+    $('spriteStatus').textContent='Animated PNG exported.';
+  }catch(error){
+    if(spriteRun===controller){
+      $('apngStatus').textContent=controller.signal.aborted?'Animated PNG export cancelled.':error.message;
+      $('spriteStatus').textContent=$('apngStatus').textContent;
+    }
+  }finally{
+    if(spriteRun===controller){
+      spriteRun=null;$('spriteControls').disabled=false;$('spriteAnimationControls').disabled=!spritePlan;
+      $('spriteCancel').hidden=true;$('spriteProgress').hidden=true;$('spriteExport').disabled=!spritePlan;
+      updateAnimationButtons();
+    }
+  }
+});
+
 function clearSpriteTrimInfo(){
   delete $('spriteTrimInfo').dataset.frame;
   $('spriteTrimInfo').textContent='Select a frame to measure its retained content.';
@@ -1861,6 +1923,7 @@ function updateAnimationButtons() {
   $('animationNext').disabled=!ready||animationFrame>=animationRange.end;
   $('animationSeek').disabled=!ready||animationRange.start===animationRange.end;
   $('spriteTrimInspect').disabled=!ready;
+  updateApngControls();
 }
 function stopSpriteAnimation(message) {
   if(animationRaf!==null)cancelAnimationFrame(animationRaf);
@@ -2011,6 +2074,7 @@ $('spriteOpen').addEventListener('click',async()=>{
   resetSpritePreview();
   $('animationFps').value=8;$('animationFpsLabel').textContent='8 fps';$('animationLoop').checked=true;
   $('spriteTrim').checked=false;updateSpriteTrimChoice();
+  $('apngPlays').value=1;$('apngStatus').textContent='';updateApngControls();
   spriteName=sourceName;
   $('spriteSummary').textContent='Preparing full-resolution output…';
   $('spriteStatus').textContent='Rendering your original with the current edit settings.';
