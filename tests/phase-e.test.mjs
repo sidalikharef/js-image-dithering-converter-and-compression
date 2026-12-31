@@ -145,6 +145,17 @@ test('safe filenames normalize paths, extensions, Unicode, and collisions',()=>{
   assert.throws(()=>safeOutputFilename('file','exe'),RangeError);
 });
 
+test('single-image names preserve multi-dot stems and the requested suffix',()=>{
+  const names=new Set();
+  assert.equal(safeOutputFilename('portrait.v2.final.png','jpeg',names,{suffix:'-dithered'}),'portrait.v2.final-dithered.jpg');
+  assert.equal(safeOutputFilename('portrait.v2.final.webp','jpeg',names,{suffix:'-dithered'}),'portrait.v2.final-dithered (2).jpg');
+  assert.equal(safeOutputFilename('CON.png','png'), '_CON.png');
+  assert.equal(safeOutputFilename('LPT1.custom.png','png'), '_LPT1.custom.png');
+  assert.equal(safeOutputFilename('  ...alpha. .png','png'), 'alpha.png');
+  assert.ok(safeOutputFilename('a'.repeat(159)+'😀.png','png',new Set(),{suffix:'-dithered'}).endsWith('-dithered.png'));
+  assert.throws(()=>safeOutputFilename('image.png','png',new Set(),{suffix:'../unsafe'}),TypeError);
+});
+
 test('batch queue enforces bounds, retries failures, cancellation, and aggregates real output sizes',async()=>{
   const attempts=new Map();
   const queue=new BatchQueue({concurrency:1,processItem:async item=>{
