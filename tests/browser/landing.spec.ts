@@ -19,6 +19,7 @@ test('landing serves a real, interactive palette demo and a direct sample editor
   await expect(page.getByRole('heading',{name:/Every pixel, intentional/})).toBeVisible();
   await expect(page.locator('#gallery')).toBeVisible();
   await expect(page.locator('#gallery img')).toHaveCount(3);
+  await expect(page.locator('#gallery img').first()).toHaveAttribute('src','assets/screenshots/pixel-inspector.webp');
   await expect(page.locator('.feature-media img')).toHaveCount(3);
   for (const img of await page.locator('#gallery img,.feature-media img').all()) {
     await img.scrollIntoViewIfNeeded();

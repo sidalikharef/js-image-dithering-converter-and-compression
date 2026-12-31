@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added an opt-in preview pixel inspector with paired original/output hex and alpha, pointer and keyboard navigation, explicit clipboard image paste, and canvas drop. Corrected the comparison direction, keyboard and hold-original interaction, and removed raw pointer debug logging.
+
 - Redesigned the website and Playground around a premium graphite and acid-lime pixel-studio identity, with a working local live preview, actual editor captures, honest creator workflows, and the local Node CLI example.
 
 - Added full-resolution sprite-sheet slicing with offsets and spacing, complete transparent PNG frames, ZIP download and coordinate manifest.

@@ -10,6 +10,7 @@ for (const [name, url] of [['playground','/dist/playground/?sample=1'],['pages',
     expect(manifest).toBe('manifest.webmanifest');
     const cached=await page.evaluate(async()=> (await Promise.all((await caches.keys()).map(async name=>(await (await caches.open(name)).keys()).map(r=>r.url)))).flat());
     expect(cached.some(url=>url.endsWith('/src/workers/image-worker.mjs'))).toBeTruthy();
+    expect(cached.some(url=>url.endsWith('/src/editor/pixel-inspector.mjs'))).toBeTruthy();
     expect(cached.some(url=>url.includes('/screenshots/'))).toBeFalsy();
     await context.setOffline(true);
     await page.reload();
@@ -18,6 +19,10 @@ for (const [name, url] of [['playground','/dist/playground/?sample=1'],['pages',
     await page.locator('#file').setInputFiles({name:'private-local-test.png',mimeType:'image/png',buffer:readFileSync('assets/sample-art.png')});
     await expect(page.locator('#sourceName')).toContainText('private-local-test.png');
     await expect(page.locator('#status')).toContainText('Preview ready');
+    await page.locator('#pixelInspect').click();
+    await page.locator('#outputCanvas').click({position:{x:20,y:20}});
+    await expect(page.locator('#pixelOutput')).toHaveText(/^#[0-9A-F]{6}([0-9A-F]{2})?$/);
+    await page.locator('#pixelInspect').click();
     await page.locator('#exportFormat').selectOption('indexed-png');
     const downloaded=page.waitForEvent('download');
     await page.locator('#download').click();

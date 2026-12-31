@@ -25,6 +25,7 @@ import {importPaletteText,exportPaletteText,detectPaletteFormat,PALETTE_TEXT_FOR
 import {encodeProject,decodeProject} from './src/editor/project-file.mjs';
 import {drawTiles,compareEdges} from './src/editor/tile-inspector.mjs';
 import {planSpriteSheet,createSpriteArchive} from './src/editor/sprite-sheet.mjs';
+import {previewPixelAt,describePreviewPixel} from './src/editor/pixel-inspector.mjs';
 
 const $ = id => document.getElementById(id);
 const controls = ['width', 'outputHeight', 'grain', 'threshold', 'contrast', 'strength', 'quality', 'algorithm', 'matrixSize', 'orderedStrength', 'seed', 'randomness', 'serpentine', 'preset', 'mode', 'paletteId', 'distanceMethod', 'alphaMode', 'background', 'brightness', 'adjustContrast', 'saturation', 'gamma', 'exposure', 'hue', 'temperature', 'tint', 'grayscale', 'invert'];
@@ -38,6 +39,9 @@ let applyingSettings = false;
 let spacePressed = false;
 let panState = null;
 let holdingOriginal = false;
+let inspectorEnabled = false;
+let previewReady = false;
+let inspectedPixel = null;
 let activePalette = getPalette('black-white');
 let customPalettes = loadPalettes();
 let extractionDuration = 0;
@@ -919,6 +923,7 @@ function updateCanvasZoom() {
   original.style.left = '0';
   canvas.style.left = sideBySide ? `${width + gap}px` : '0';
   $('zoomValue').textContent = fitZoom ? 'Fit' : `${Math.round(zoom * 100)}%`;
+  updatePixelMarkers();
   for (const id of ['zoomOut', 'zoomIn', 'zoomActual', 'zoomValue']) {
     if ($(id)) $(id).disabled = false;
   }
@@ -939,8 +944,7 @@ function setZoom(nextZoom) {
 function setView(mode) {
   const stage = $('canvasStage');
   stage.dataset.view = mode;
-  stage.classList.remove('holding-original');
-  $('holdOriginal').setAttribute('aria-pressed', 'false');
+  setHoldingOriginal(false);
   for (const button of document.querySelectorAll('.view-tab')) {
     const active = button.dataset.view === mode;
     button.classList.toggle('active', active);
@@ -949,7 +953,6 @@ function setView(mode) {
   const comparing = mode === 'compare';
   $('compareControl').hidden = !comparing;
   $('compareLine').hidden = !comparing;
-  if (!comparing) $('outputCanvas').style.clipPath = 'inset(0 0 0 0)';
   updateComparison();
   updateCanvasZoom();
   scheduleSessionSave();
@@ -960,7 +963,9 @@ function updateComparison() {
   const isComparing = $('canvasStage').dataset.view === 'compare';
   const slider = $('compare');
   if (slider) slider.value = String(value);
-  $('outputCanvas').style.clipPath = isComparing ? `inset(0 ${100-value}% 0 0)` : 'inset(0 0 0 0)';
+  // Clip both layers: transparent output must reveal the checkerboard, not the original.
+  $('originalCanvas').style.clipPath = isComparing ? `inset(0 ${100-value}% 0 0)` : 'none';
+  $('outputCanvas').style.clipPath = isComparing ? `inset(0 0 0 ${value}%)` : 'none';
   $('compareLine').style.left = `${value}%`;
   $('compareLine').setAttribute('aria-valuenow', String(Math.round(value)));
   $('compareValue').textContent = `${value}%`;
@@ -1032,6 +1037,7 @@ async function render() {
   $('metricExtraction').textContent = extractionDuration ? `${extractionDuration.toFixed(2)} ms` : '—';
   $('tileInspectorOpen').disabled = true;
   $('spriteOpen').disabled = true;
+  setPreviewReady(false);
   $('status').textContent = 'Rendering image…';
   $('statusDot').className = 'processing';
   try {
@@ -1063,6 +1069,7 @@ async function render() {
     },{priority:'high'});
     activePreviewJob=job;
     const result=await job.promise;
+    if (serial !== renderSerial) return;
     const dithered={...result,data:new Uint8ClampedArray(result.buffer)};
     processingDuration = result.processingMs ?? (performance.now() - processStart);
     lowContext.putImageData(new ImageData(dithered.data, logical.width, logical.height), 0, 0);
@@ -1113,6 +1120,7 @@ async function render() {
     $('statusDot').className = 'ready';
     $('tileInspectorOpen').disabled = false;
     $('spriteOpen').disabled = false;
+    setPreviewReady(true);
     updateCanvasZoom();
     setView($('canvasStage').dataset.view || 'processed');
   } catch(error) {
@@ -1136,6 +1144,7 @@ function scheduleRender() {
   if ($('spriteDialog').open) closeSpriteDialog();
   $('tileInspectorOpen').disabled = true;
   $('spriteOpen').disabled = true;
+  setPreviewReady(false);
   ++renderSerial;
   activePreviewJob?.cancel('Superseded by a newer preview.');
   activePreviewJob=null;
@@ -1374,8 +1383,11 @@ $('redo').addEventListener('click', () => {
 
 async function chooseFile(file,{projectState=null}={}) {
   if (!file) return false;
+  const hadReadyPreview=previewReady;
   if($('cropDialog').open)$('cropDialog').close();
   if($('spriteDialog').open)closeSpriteDialog();
+  if($('tileInspector').open)$('tileInspector').close();
+  setPreviewReady(false);
   activeExportController?.abort('Superseded by a new source image.');
   activeExportController?.cancelProcessing?.('Superseded by a new source image.');
   ++renderSerial;
@@ -1426,6 +1438,7 @@ async function chooseFile(file,{projectState=null}={}) {
     $('status').textContent = error instanceof Error ? error.message : 'Failed to read image.';
     $('statusDot').className = 'error';
     $('download').disabled=!source;
+    if (hadReadyPreview && source && !$('canvasStage').hidden) setPreviewReady(true);
     return false;
   }
 }
@@ -1492,6 +1505,31 @@ for (const name of ['dragleave', 'drop']) $('dropzone').addEventListener(name, e
   $('dropzone').classList.remove('dragover');
 });
 $('dropzone').addEventListener('drop', event => chooseFile(event.dataTransfer?.files?.[0]));
+function acceptsDrop(event) { return Array.from(event.dataTransfer?.types ?? []).includes('Files'); }
+let canvasDragDepth=0;
+$('canvasWrap').addEventListener('dragenter', event => {
+  if (!acceptsDrop(event)) return;
+  event.preventDefault();
+  canvasDragDepth++;
+  $('canvasWrap').classList.add('drop-target');
+});
+$('canvasWrap').addEventListener('dragover',event=>{if(acceptsDrop(event)){event.preventDefault();event.dataTransfer.dropEffect='copy';}});
+$('canvasWrap').addEventListener('dragleave',()=>{canvasDragDepth=Math.max(0,canvasDragDepth-1);if(!canvasDragDepth)$('canvasWrap').classList.remove('drop-target');});
+$('canvasWrap').addEventListener('drop',event=>{
+  if(!acceptsDrop(event))return;
+  event.preventDefault();canvasDragDepth=0;$('canvasWrap').classList.remove('drop-target');
+  chooseFile(event.dataTransfer.files?.[0]);
+});
+// Never read the clipboard in the background or intercept paste into fields.
+// Only a user's explicit OS paste event can supply an image file.
+window.addEventListener('paste',event=>{
+  if(event.defaultPrevented||isEditableKeyboardTarget(event.target)||document.querySelector('dialog[open]'))return;
+  const file=Array.from(event.clipboardData?.files??[]).find(item=>item.type.startsWith('image/')) ??
+    Array.from(event.clipboardData?.items??[]).find(item=>item.kind==='file'&&item.type.startsWith('image/'))?.getAsFile();
+  if(!file)return;
+  event.preventDefault();
+  chooseFile(file);
+});
 $('download').addEventListener('click', () => {
   exportCurrentImage();
 });
@@ -2012,15 +2050,107 @@ function restoreSession() {
   applyTheme(saved.theme);
 }
 
+function updatePixelMarkers() {
+  const stage=$('canvasStage'), mode=stage.dataset.view ?? 'processed';
+  const active=inspectorEnabled&&previewReady&&inspectedPixel;
+  for(const [id,canvasId,visible] of [
+    ['pixelMarkerOriginal','originalCanvas',mode==='side-by-side'||mode==='original'||holdingOriginal],
+    ['pixelMarkerOutput','outputCanvas',!holdingOriginal&&mode!=='original']
+  ]){
+    const marker=$(id), canvas=$(canvasId);
+    marker.hidden=!active||!visible;
+    if(!marker.hidden){
+      const zoomX=canvas.clientWidth/canvas.width,zoomY=canvas.clientHeight/canvas.height;
+      marker.style.left=`${canvas.offsetLeft+(inspectedPixel.x+.5)*zoomX}px`;
+      marker.style.top=`${canvas.offsetTop+(inspectedPixel.y+.5)*zoomY}px`;
+    }
+  }
+}
+function clearPixelReadout(message='Choose a pixel') {
+  inspectedPixel=null;
+  $('pixelPosition').textContent=message;
+  $('pixelCopyStatus').textContent='';
+  for(const kind of ['Original','Output']){
+    $('pixel'+kind).textContent='—';
+    $('pixel'+kind+'Alpha').textContent='—';
+    $('pixel'+kind+'Swatch').style.backgroundColor='transparent';
+    $('pixelCopy'+kind).disabled=true;
+  }
+  updatePixelMarkers();
+}
+function setPreviewReady(value) {
+  previewReady=value;
+  $('pixelInspect').disabled=!value;
+  $('holdOriginal').disabled=!value;
+  if(!value){
+    clearPixelReadout('Preview updating…');
+    setHoldingOriginal(false);
+  }else if(inspectorEnabled&&!inspectedPixel)clearPixelReadout();
+}
+function samplePreviewPixel(x,y) {
+  if(!inspectorEnabled||!previewReady)return;
+  const canvas=$('outputCanvas');
+  x=Math.max(0,Math.min(canvas.width-1,x));y=Math.max(0,Math.min(canvas.height-1,y));
+  inspectedPixel={x,y};
+  $('pixelPosition').textContent=`X ${x} · Y ${y} / ${canvas.width} × ${canvas.height}`;
+  $('pixelCopyStatus').textContent='';
+  for(const [kind,id] of [['Original','originalCanvas'],['Output','outputCanvas']]){
+    const data=$(id).getContext('2d').getImageData(x,y,1,1).data;
+    const value=describePreviewPixel(data);
+    $('pixel'+kind).textContent=value.hex;
+    $('pixel'+kind+'Alpha').textContent=`Alpha ${value.alpha}%`;
+    $('pixel'+kind+'Swatch').style.backgroundColor=value.rgba;
+    $('pixelCopy'+kind).disabled=false;
+  }
+  updatePixelMarkers();
+}
+$('pixelInspect').addEventListener('click',()=>{
+  if(!previewReady)return;
+  inspectorEnabled=!inspectorEnabled;
+  $('pixelInspect').setAttribute('aria-pressed',String(inspectorEnabled));
+  $('pixelInspector').hidden=!inspectorEnabled;
+  $('canvasStage').classList.toggle('inspecting',inspectorEnabled);
+  $('canvasStage').tabIndex=inspectorEnabled?0:-1;
+  clearPixelReadout();
+  if(inspectorEnabled)$('canvasStage').focus({preventScroll:true});
+  if(fitZoom)requestAnimationFrame(updateCanvasZoom);
+});
+$('canvasStage').addEventListener('click',event=>{
+  if(!inspectorEnabled||!previewReady||spacePressed||event.button!==0)return;
+  for(const canvas of [$('outputCanvas'),$('originalCanvas')]){
+    const point=previewPixelAt(event.clientX,event.clientY,canvas.getBoundingClientRect(),canvas.width,canvas.height);
+    if(point){samplePreviewPixel(point.x,point.y);$('canvasStage').focus({preventScroll:true});break;}
+  }
+});
+$('canvasStage').addEventListener('keydown',event=>{
+  if(!inspectorEnabled||!previewReady||event.target!==$('canvasStage'))return;
+  const steps={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
+  if(!steps[event.key])return;
+  event.preventDefault();
+  const base=inspectedPixel??{x:0,y:0}, [dx,dy]=steps[event.key];
+  const step=event.shiftKey?10:1;
+  samplePreviewPixel(base.x+dx*step,base.y+dy*step);
+});
+for(const kind of ['Original','Output'])$('pixelCopy'+kind).addEventListener('click',async()=>{
+  const hex=$('pixel'+kind).textContent;
+  try{await navigator.clipboard.writeText(hex);$('pixelCopyStatus').textContent=kind+' pixel color copied.';}
+  catch{
+    const selection=window.getSelection(),range=document.createRange();
+    range.selectNodeContents($('pixel'+kind));selection.removeAllRanges();selection.addRange(range);
+    $('pixelCopyStatus').textContent='Color selected. Use your device copy command.';
+  }
+});
 function setHoldingOriginal(value) {
-  holdingOriginal = value;
-  $('canvasStage').classList.toggle('holding-original', value);
-  $('holdOriginal').setAttribute('aria-pressed', String(value));
+  holdingOriginal = Boolean(value&&previewReady);
+  $('canvasStage').classList.toggle('holding-original', holdingOriginal);
+  $('holdOriginal').setAttribute('aria-pressed', String(holdingOriginal));
+  updatePixelMarkers();
 }
 $('holdOriginal').addEventListener('pointerdown', event => {
+  if(event.button!==0)return;
   event.preventDefault();
   setHoldingOriginal(true);
-  try { $('holdOriginal').releasePointerCapture?.(event.pointerId); } catch {}
+  try { $('holdOriginal').setPointerCapture?.(event.pointerId); } catch {}
 });
 $('holdOriginal').addEventListener('pointerup', event => {
   event.preventDefault();
@@ -2029,6 +2159,9 @@ $('holdOriginal').addEventListener('pointerup', event => {
 });
 $('holdOriginal').addEventListener('pointercancel', () => setHoldingOriginal(false));
 $('holdOriginal').addEventListener('lostpointercapture', () => setHoldingOriginal(false));
+$('holdOriginal').addEventListener('keydown',event=>{if([' ','Enter'].includes(event.key)){event.preventDefault();event.stopPropagation();setHoldingOriginal(true);}});
+$('holdOriginal').addEventListener('keyup',event=>{if([' ','Enter'].includes(event.key)){event.preventDefault();setHoldingOriginal(false);}});
+$('holdOriginal').addEventListener('blur',()=>setHoldingOriginal(false));
 
 $('zoomIn').addEventListener('click', () => setZoom(zoom * 1.25));
 $('zoomOut').addEventListener('click', () => setZoom(zoom / 1.25));
@@ -2047,7 +2180,7 @@ $('theme').addEventListener('click', () => {
   applyTheme(next);
 });
 const canvasWrap = $('canvasWrap');
-canvasWrap.addEventListener('pointerdown', event => { console.log('POINTERDOWN', {target:event.target?.id, spacePressed, button:event.button, pointerType:event.pointerType});
+canvasWrap.addEventListener('pointerdown', event => {
   if (!spacePressed && event.button !== 1) return;
   event.preventDefault();
   try { canvasWrap.setPointerCapture?.(event.pointerId); } catch {}
@@ -2060,7 +2193,7 @@ canvasWrap.addEventListener('pointerdown', event => { console.log('POINTERDOWN',
 });
 canvasWrap.addEventListener('lostpointercapture', () => {panState = null;});
 canvasWrap.addEventListener('pointermove', event => {
-  if (!panState) { console.log('PAN move ignored: no panState'); return; }
+  if (!panState) return;
   event.preventDefault();
   canvasWrap.scrollLeft = Math.max(0, panState.scrollLeft - (event.clientX - panState.x));
   canvasWrap.scrollTop = Math.max(0, panState.scrollTop - (event.clientY - panState.y));
@@ -2100,7 +2233,7 @@ $('compareLine').addEventListener('keydown', event => {
   }
 });
 window.addEventListener('keydown', event => {
-  if ($('cropDialog').open || $('spriteDialog').open) return;
+  if (event.defaultPrevented || document.querySelector('dialog[open]') || isEditableKeyboardTarget(event.target)) return;
   const modifier = event.ctrlKey || event.metaKey;
   const key = event.key?.toLowerCase?.() ?? '';
   if (modifier) {
@@ -2137,6 +2270,7 @@ window.addEventListener('keydown', event => {
   }
   if (isEditableKeyboardTarget(event.target)) return;
   if (key === ' ') {
+    if(event.target instanceof Element && event.target.closest('button,a,[role=button],[role=slider]'))return;
     event.preventDefault();
     spacePressed = true;
     return;
@@ -2152,6 +2286,7 @@ window.addEventListener('keydown', event => {
   if (key === '0') { event.preventDefault(); resetZoomAndPan(); return; }
   if (key === '1') { event.preventDefault(); setZoom(1); return; }
 });
+window.addEventListener('blur',()=>{spacePressed=false;panState=null;setHoldingOriginal(false);});
 window.addEventListener('keyup', event => {
   const key = event.key?.toLowerCase?.() ?? '';
   if (key === ' ') spacePressed = false;
