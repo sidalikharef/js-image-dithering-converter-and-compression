@@ -371,7 +371,7 @@ input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--color-ac
 }
 @media (max-width: 950px) {
   .editor { grid-template-columns: 220px minmax(0, 1fr); }
-  .right-sidebar { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 0 30px; border-top: 1px solid var(--color-border); border-left: 0; }
+  .right-sidebar { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 30px; border-top: 1px solid var(--color-border); border-left: 0; }
   .right-sidebar .properties-heading, .right-sidebar .properties-bottom { grid-column: 1 / -1; }
   .right-sidebar .tool-section { margin-top: 17px; }
   .right-sidebar .export-settings { border-top: 0; }
@@ -394,7 +394,7 @@ input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--color-ac
   .canvas-wrap { min-height: 42vh; padding: 16px; }
   .canvas-footer { min-height: 32px; padding: 0 11px; font-size: 8px; }
   .left-sidebar, .right-sidebar { display: block; padding: 18px 16px; border-right: 0; border-left: 0; border-top: 1px solid var(--color-border); }
-  .right-sidebar { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
+  .right-sidebar { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 18px; }
   .right-sidebar .properties-heading, .right-sidebar .properties-bottom { grid-column: 1 / -1; }
   .left-sidebar .tool-section { max-width: none; }
   .dropzone { min-height: 105px; }
@@ -418,6 +418,12 @@ input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--color-ac
   .batch-item { grid-template-columns:42px minmax(0,1fr); gap:8px; }
   .batch-item img { width:42px; height:38px; }
   .batch-item-actions { grid-column:1/-1; justify-content:space-between; }
+}
+/* On phone-sized layouts, full-width property controls stay readable and
+   avoid intrinsic grid minimum widths pushing the page beyond the viewport. */
+@media (max-width: 480px) {
+  .right-sidebar { grid-template-columns: minmax(0,1fr); }
+  .right-sidebar .tool-section { min-width:0; }
 }
 @media (max-width: 400px) {
   .topbar { gap:8px; padding-right:8px; padding-left:8px; }

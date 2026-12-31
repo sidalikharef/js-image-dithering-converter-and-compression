@@ -76,6 +76,13 @@ test('mobile touch inspection, clipboard/import drop, keyboard hold/release and 
   await page.screenshot({path:testInfo.outputPath('precision-mobile.png')});
   await page.setViewportSize({width:320,height:740});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  // Wider native system fonts can expand intrinsic grid minimums. Exercise the
+  // fallback explicitly as well as the browser's default font at a 320px width.
+  await page.evaluate(()=>{document.documentElement.style.fontFamily='DejaVu Sans, sans-serif';});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  const columnCount=await page.locator('.right-sidebar').evaluate(node=>getComputedStyle(node).gridTemplateColumns.split(' ').length);
+  expect(columnCount).toBe(1);
+  await page.evaluate(()=>{document.documentElement.style.removeProperty('font-family');});
   await page.locator('#theme').click();
   await expect(page.locator('html')).toHaveAttribute('data-theme','light');
   await page.screenshot({path:testInfo.outputPath('precision-mobile-light.png')});
