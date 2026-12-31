@@ -12,6 +12,7 @@ for (const [name, url] of [['playground','/dist/playground/?sample=1'],['pages',
     expect(cached.some(url=>url.endsWith('/src/workers/image-worker.mjs'))).toBeTruthy();
     expect(cached.some(url=>url.endsWith('/src/editor/pixel-inspector.mjs'))).toBeTruthy();
     expect(cached.some(url=>url.endsWith('/src/editor/palette-audit.mjs'))).toBeTruthy();
+    expect(cached.some(url=>url.endsWith('/src/editor/sprite-animation.mjs'))).toBeTruthy();
     expect(cached.some(url=>url.includes('/screenshots/'))).toBeFalsy();
     await context.setOffline(true);
     await page.reload();
@@ -32,6 +33,11 @@ for (const [name, url] of [['playground','/dist/playground/?sample=1'],['pages',
     expect(audit.scope).toBe('rendered-preview');
     expect(audit.opaque+audit.transparent+audit.partial).toBe(audit.total);
     await page.locator('#paletteAuditClose').click();
+    await page.locator('#spriteOpen').click();
+    await expect(page.locator('#animationNext')).toBeEnabled();
+    await page.locator('#animationNext').click();
+    await expect(page.locator('#animationPosition')).toContainText('Frame 2 /');
+    await page.locator('#spriteClose').click();
     await page.locator('#exportFormat').selectOption('indexed-png');
     const downloaded=page.waitForEvent('download');
     await page.locator('#download').click();

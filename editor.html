@@ -467,6 +467,31 @@
     <div class="tile-surface sprite-surface"><canvas id="spriteCanvas" aria-label="Processed sprite sheet with frame boundaries"></canvas></div>
     <p id="spriteSummary" class="tile-description" role="status">Preparing full-resolution output…</p>
     <p id="spriteStatus" class="tile-description" role="status" aria-live="polite">Working locally. Maximum 512 complete frames.</p>
+    <fieldset class="sprite-animation" id="spriteAnimationControls" disabled>
+      <legend>Animation preview · silent</legend>
+      <div class="animation-layout">
+        <div class="animation-display">
+          <div class="tile-surface animation-surface"><canvas id="animationCanvas" aria-label="Selected sprite frame"></canvas></div>
+          <strong id="animationPosition">Frame —</strong>
+          <small id="animationDimensions"></small>
+        </div>
+        <div class="animation-settings">
+          <div class="animation-range">
+            <div class="control"><label for="animationStart">First frame</label><input id="animationStart" type="number" min="1" step="1" value="1" inputmode="numeric" /></div>
+            <div class="control"><label for="animationEnd">Last frame</label><input id="animationEnd" type="number" min="1" step="1" value="1" inputmode="numeric" /></div>
+            <div class="control"><label for="animationFps">Speed <output id="animationFpsLabel">8 fps</output></label><input id="animationFps" type="range" min="1" max="24" step="1" value="8" /></div>
+            <label class="animation-loop"><input id="animationLoop" type="checkbox" checked /> Loop range</label>
+          </div>
+          <div class="control animation-seek"><label for="animationSeek">Frame position</label><input id="animationSeek" type="range" min="1" max="1" value="1" step="1" /></div>
+          <div class="animation-buttons">
+            <button class="text-button" id="animationPrevious" type="button" aria-label="Previous frame">← Previous</button>
+            <button class="export-button" id="animationPlay" type="button" aria-pressed="false">▶ Play</button>
+            <button class="text-button" id="animationNext" type="button" aria-label="Next frame">Next →</button>
+          </div>
+          <p id="animationStatus" class="tile-description" role="status" aria-live="polite">Choose a valid frame grid to preview.</p>
+        </div>
+      </div>
+    </fieldset>
     <div class="sprite-actions">
       <progress id="spriteProgress" aria-label="Sprite export progress" max="1" value="0" hidden></progress>
       <button class="text-button" id="spriteCancel" type="button" hidden>Cancel export</button>

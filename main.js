@@ -24,6 +24,7 @@ import {createSessionStore} from './src/editor/session.mjs';
 import {importPaletteText,exportPaletteText,detectPaletteFormat,PALETTE_TEXT_FORMATS,MAX_PALETTE_TEXT_BYTES} from './src/engine/palettes/interchange.mjs';
 import {encodeProject,decodeProject} from './src/editor/project-file.mjs';
 import {drawTiles,compareEdges} from './src/editor/tile-inspector.mjs';
+import {validateAnimationRange,advanceAnimationFrame,animationPreviewSize} from './src/editor/sprite-animation.mjs';
 import {planSpriteSheet,createSpriteArchive} from './src/editor/sprite-sheet.mjs';
 import {auditPreviewPalette} from './src/editor/palette-audit.mjs';
 import {previewPixelAt,describePreviewPixel} from './src/editor/pixel-inspector.mjs';
@@ -1826,7 +1827,115 @@ const spriteDialog=$('spriteDialog');
 const spriteInputIds=['spriteWidth','spriteHeight','spriteOffsetX','spriteOffsetY','spriteSpacingX','spriteSpacingY'];
 let spriteSheet=null,spritePlan=null,spriteName='image',spriteRun=null;
 
+let animationRange=null,animationFrame=1,animationRaf=null,animationTime=null;
+const animationInputIds=['animationStart','animationEnd','animationFps','animationLoop'];
+
+function updateAnimationButtons() {
+  const playing=animationRaf!==null,ready=!!animationRange&&!!spritePlan&&!!spriteSheet&&!spriteRun;
+  $('animationPlay').textContent=playing?'Ⅱ Pause':'▶ Play';
+  $('animationPlay').setAttribute('aria-pressed',String(playing));
+  $('animationPlay').disabled=!ready||animationRange.start===animationRange.end;
+  $('animationPrevious').disabled=!ready||animationFrame<=animationRange.start;
+  $('animationNext').disabled=!ready||animationFrame>=animationRange.end;
+  $('animationSeek').disabled=!ready||animationRange.start===animationRange.end;
+}
+function stopSpriteAnimation(message) {
+  if(animationRaf!==null)cancelAnimationFrame(animationRaf);
+  animationRaf=null;animationTime=null;
+  updateAnimationButtons();
+  if(message)$('animationStatus').textContent=message;
+}
+function resetSpriteAnimation() {
+  stopSpriteAnimation();
+  animationRange=null;animationFrame=1;
+  $('spriteAnimationControls').disabled=true;
+  $('animationCanvas').width=$('animationCanvas').height=1;
+  $('animationPosition').textContent='Frame —';
+  $('animationDimensions').textContent='';
+  $('animationStatus').textContent='Choose a valid frame grid to preview.';
+  updateAnimationButtons();
+}
+function drawAnimationFrame() {
+  if(!spritePlan||!spriteSheet||!animationRange)return;
+  const frame=spritePlan.frames[animationFrame-1];
+  if(!frame)return;
+  const canvas=$('animationCanvas'),size=animationPreviewSize(frame.width,frame.height);
+  if(canvas.width!==size.width||canvas.height!==size.height){canvas.width=size.width;canvas.height=size.height;}
+  const context=canvas.getContext('2d');
+  if(!context)return;
+  context.imageSmoothingEnabled=false;
+  context.clearRect(0,0,canvas.width,canvas.height);
+  context.drawImage(spriteSheet,frame.x,frame.y,frame.width,frame.height,0,0,canvas.width,canvas.height);
+  $('animationPosition').textContent=`Frame ${animationFrame} / ${spritePlan.count} · row ${frame.row+1}, column ${frame.column+1}`;
+  $('animationDimensions').textContent=`${frame.width} × ${frame.height} px${size.reduced?' · reduced for preview':''}`;
+  $('animationSeek').value=animationFrame;
+  $('animationCanvas').setAttribute('aria-label',`Sprite frame ${animationFrame} of ${spritePlan.count}`);
+  updateAnimationButtons();
+}
+function readSpriteAnimationRange({reset=false}={}) {
+  stopSpriteAnimation();
+  if(!spritePlan||!spriteSheet){resetSpriteAnimation();return;}
+  const count=spritePlan.count;
+  if(reset){
+    $('animationStart').value=1;$('animationEnd').value=count;
+    for(const id of ['animationStart','animationEnd','animationSeek'])$(id).max=count;
+    animationFrame=1;
+  }
+  $('spriteAnimationControls').disabled=!!spriteRun;
+  $('animationFpsLabel').textContent=$('animationFps').value+' fps';
+  try {
+    animationRange=validateAnimationRange(count,{
+      start:Number($('animationStart').value),end:Number($('animationEnd').value),
+      fps:Number($('animationFps').value),loop:$('animationLoop').checked
+    });
+    animationFrame=Math.max(animationRange.start,Math.min(animationRange.end,animationFrame));
+    $('animationSeek').min=animationRange.start;$('animationSeek').max=animationRange.end;
+    $('animationStatus').textContent=animationRange.start===animationRange.end?'Single frame selected.':'Ready. Play a silent preview or step through frames.';
+    drawAnimationFrame();
+  }catch(error){
+    animationRange=null;
+    $('animationCanvas').width=$('animationCanvas').height=1;
+    $('animationPosition').textContent='Frame —';$('animationDimensions').textContent='';
+    $('animationStatus').textContent=error.message;updateAnimationButtons();
+  }
+}
+function stepSpriteAnimation(timestamp) {
+  if(animationRaf===null||!animationRange||!spriteDialog.open||!spritePlan||!spriteSheet||spriteRun||document.hidden){
+    stopSpriteAnimation('Preview paused.');return;
+  }
+  if(animationTime===null)animationTime=timestamp;
+  const interval=1000/animationRange.fps;
+  const steps=Math.floor((timestamp-animationTime)/interval);
+  if(steps>0){
+    animationTime+=steps*interval;
+    const next=advanceAnimationFrame(animationFrame,animationRange,steps);
+    animationFrame=next.frame;drawAnimationFrame();
+    if(next.finished){stopSpriteAnimation('Playback finished.');return;}
+  }
+  animationRaf=requestAnimationFrame(stepSpriteAnimation);
+}
+$('animationPlay').addEventListener('click',()=>{
+  if(animationRaf!==null){stopSpriteAnimation('Preview paused.');return;}
+  if(!animationRange||!spritePlan||!spriteSheet||spriteRun||animationRange.start===animationRange.end)return;
+  if(!animationRange.loop&&animationFrame===animationRange.end)animationFrame=animationRange.start;
+  animationTime=null;animationRaf=requestAnimationFrame(stepSpriteAnimation);
+  $('animationStatus').textContent='Playing silent preview.';drawAnimationFrame();
+});
+function seekSpriteAnimation(frame) {
+  if(!animationRange||spriteRun)return;
+  stopSpriteAnimation('Preview paused.');
+  animationFrame=Math.max(animationRange.start,Math.min(animationRange.end,frame));drawAnimationFrame();
+}
+$('animationPrevious').addEventListener('click',()=>seekSpriteAnimation(animationFrame-1));
+$('animationNext').addEventListener('click',()=>seekSpriteAnimation(animationFrame+1));
+$('animationSeek').addEventListener('input',()=>seekSpriteAnimation(Number($('animationSeek').value)));
+for(const id of animationInputIds)$(id).addEventListener('input',()=>readSpriteAnimationRange());
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&animationRaf!==null)stopSpriteAnimation('Preview paused.');});
+window.addEventListener('pagehide',()=>stopSpriteAnimation());
+
+
 function resetSpritePreview() {
+  resetSpriteAnimation();
   if(spriteSheet){spriteSheet.width=spriteSheet.height=1;spriteSheet=null;}
   $('spriteCanvas').width=$('spriteCanvas').height=1;
   spritePlan=null;$('spriteExport').disabled=true;$('spriteControls').disabled=true;
@@ -1840,12 +1949,12 @@ function closeSpriteDialog() {
 function refreshSpriteGrid() {
   if(!spriteSheet)return;
   const canvas=$('spriteCanvas'),context=canvas.getContext('2d');
-  const scale=Math.min(1,800/spriteSheet.width,410/spriteSheet.height);
+  const scale=Math.min(8,800/spriteSheet.width,410/spriteSheet.height);
   canvas.width=Math.max(1,Math.round(spriteSheet.width*scale));
   canvas.height=Math.max(1,Math.round(spriteSheet.height*scale));
   context.imageSmoothingEnabled=false;
   context.drawImage(spriteSheet,0,0,canvas.width,canvas.height);
-  spritePlan=null;$('spriteExport').disabled=true;
+  spritePlan=null;$('spriteExport').disabled=true;resetSpriteAnimation();
   try {
     if(spriteInputIds.some(id=>!$(id).value.trim()))throw new Error('Enter all six grid values.');
     const [frameWidth,frameHeight,offsetX,offsetY,spacingX,spacingY]=spriteInputIds.map(id=>Number($(id).value));
@@ -1865,6 +1974,7 @@ function refreshSpriteGrid() {
     $('spriteSummary').textContent=`${p.width} × ${p.height} sheet · ${p.columns} × ${p.rows} grid · ${p.count} frames of ${p.frameWidth} × ${p.frameHeight} px`;
     $('spriteStatus').textContent=`Trailing incomplete margins: ${p.remainderRight} px right, ${p.remainderBottom} px bottom. Only complete frames are exported.`;
     $('spriteExport').disabled=!!spriteRun;
+    readSpriteAnimationRange({reset:true});
   } catch(error) {
     $('spriteSummary').textContent=`${spriteSheet.width} × ${spriteSheet.height} sheet · invalid grid`;
     $('spriteStatus').textContent=error.message;
@@ -1875,6 +1985,7 @@ $('spriteOpen').addEventListener('click',async()=>{
   if(!source||spriteDialog.open||spriteRun)return;
   if(activeExportController){$('status').textContent='Finish the current image export before opening the sprite sheet.';return;}
   resetSpritePreview();
+  $('animationFps').value=8;$('animationFpsLabel').textContent='8 fps';$('animationLoop').checked=true;
   spriteName=sourceName;
   $('spriteSummary').textContent='Preparing full-resolution output…';
   $('spriteStatus').textContent='Rendering your original with the current edit settings.';
@@ -1906,7 +2017,9 @@ $('spriteCancel').addEventListener('click',()=>spriteRun?.abort('Cancelled by us
 $('spriteExport').addEventListener('click',async()=>{
   if(!spritePlan||!spriteSheet||spriteRun)return;
   const controller=new AbortController(),sheet=spriteSheet,plan=spritePlan;
+  stopSpriteAnimation('Preview paused for export.');
   spriteRun=controller;
+  $('spriteAnimationControls').disabled=true;updateAnimationButtons();
   $('spriteExport').disabled=true;$('spriteControls').disabled=true;
   $('spriteCancel').hidden=false;$('spriteProgress').hidden=false;$('spriteProgress').value=0;
   try {
@@ -1924,6 +2037,7 @@ $('spriteExport').addEventListener('click',async()=>{
   }finally {
     if(spriteRun===controller){
       spriteRun=null;$('spriteControls').disabled=false;$('spriteCancel').hidden=true;
+      $('spriteAnimationControls').disabled=!spritePlan;updateAnimationButtons();
       $('spriteProgress').hidden=true;$('spriteExport').disabled=!spritePlan;
     }
   }
