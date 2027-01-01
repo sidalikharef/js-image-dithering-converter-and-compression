@@ -683,3 +683,15 @@ button:disabled { cursor:not-allowed; }
 .sprite-trim-actions button { min-height:36px; border:1px solid var(--color-border); background:var(--color-surface-raised); border-radius:6px; padding:7px 10px; font-size:11px; }
 .sprite-trim-actions output { flex:1 1 180px; color:var(--color-text); min-width:0; overflow-wrap:anywhere; }
 @media(max-width:480px){ .sprite-trim-actions button{width:100%;justify-content:center;min-height:40px;} }
+
+/* Animated PNG export is independent of ZIP and opt-in trim. */
+.sprite-apng-options { min-width:0; border-top:1px solid var(--color-border); margin-top:14px; padding-top:12px; }
+.sprite-apng-options h3 { font-size:14px; margin:0 0 5px; color:var(--color-text); }
+.sprite-apng-options p { margin:8px 0; }
+.apng-controls { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:10px; }
+.apng-controls .control { min-width:0; margin:0; }
+.apng-controls button { min-height:36px; justify-content:center; }
+#apngSummary { color:var(--color-accent-foreground); overflow-wrap:anywhere; }
+#apngStatus:empty { display:none; }
+#apngStatus { overflow-wrap:anywhere; }
+@media(max-width:480px){ .apng-controls { grid-template-columns:1fr; } .apng-controls button { min-height:42px; } }

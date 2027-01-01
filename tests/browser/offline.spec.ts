@@ -13,6 +13,7 @@ for (const [name, url] of [['playground','/dist/playground/?sample=1'],['pages',
     expect(cached.some(url=>url.endsWith('/src/editor/pixel-inspector.mjs'))).toBeTruthy();
     expect(cached.some(url=>url.endsWith('/src/editor/palette-audit.mjs'))).toBeTruthy();
     expect(cached.some(url=>url.endsWith('/src/editor/sprite-animation.mjs'))).toBeTruthy();
+    expect(cached.some(url=>url.endsWith('/src/export/animated-png.mjs'))).toBeTruthy();
     expect(cached.some(url=>url.includes('/screenshots/'))).toBeFalsy();
     await context.setOffline(true);
     await page.reload();
@@ -38,6 +39,11 @@ for (const [name, url] of [['playground','/dist/playground/?sample=1'],['pages',
     await page.locator('#animationNext').click();
     await expect(page.locator('#animationPosition')).toContainText('Frame 2 /');
     if(name==='playground'){
+      await page.locator('#animationStart').fill('1');await page.locator('#animationEnd').fill('2');
+      const apngEvent=page.waitForEvent('download');await page.locator('#apngExport').click();const apng=await apngEvent;
+      expect(apng.suggestedFilename()).toBe('private-local-test-animation.png');
+      const animation=readFileSync(await apng.path());expect(animation.subarray(12,16).toString()).toBe('IHDR');
+      expect(animation.subarray(37,41).toString()).toBe('acTL');expect(animation.readUInt32BE(41)).toBe(2);expect(animation.readUInt32BE(45)).toBe(1);
       await page.locator('#spriteWidth').fill('1200');await page.locator('#spriteHeight').fill('800');
       await page.locator('#spriteTrimInspect').click();
       await expect(page.locator('#spriteTrimInfo')).toContainText('Frame 1:');

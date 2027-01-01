@@ -69,3 +69,29 @@ Trim does not alter tile borders, animation view, source, crop settings, or save
 projects. It is not a sprite atlas packer; it produces individual PNG frame
 files and the explicit DitherRune coordinate manifest. Use the default v1
 option for consumers that expect full-size frame PNGs.
+
+## Optional: animated PNG (APNG)
+
+Choose a valid contiguous range in **Animation preview** and select 1–24 fps.
+Choose the separate **Number of plays** (1 plays once, 2 plays twice, 0 loops
+forever, maximum 99 finite plays). Press **Animated PNG (APNG)** to export a
+separate `-animation.png` file. This does not autoplay the editor or modify the
+source, ZIP export, trim checkbox, animation selection, or saved project.
+
+The exporter writes lossless 8-bit RGBA PNG frames directly from the original
+processed full-resolution grid cells, with nonzero partial alpha retained and
+no quantization, frame resizing, or margin trimming. Each frame replaces the
+previous one, including fully transparent pixels; no ghosting from earlier
+frames is intended. Timing is the exact 1/FPS fraction in each frame-control
+chunk. The first selected frame is also the static image shown in viewers
+without animation support. Animation-enabled viewers can follow the encoded
+timing and loop count; actual timing can be affected by a viewer's scheduler.
+
+Limits: 2–256 selected frames, 4,096 pixels per side, at most 1,048,576 pixels
+per frame, 20 million total frame pixels, and a 64 MiB encoded file. The encoder
+requires browser CompressionStream deflate support. If unavailable, the regular
+PNG frames + JSON ZIP remains usable. The browser processes all frames locally,
+with a cancellable export and only one raw frame at a time.
+
+See the [W3C PNG specification](https://www.w3.org/TR/png-3/) for animated PNG
+chunk, frame-control and timing details. No external encoder or audio is used.
