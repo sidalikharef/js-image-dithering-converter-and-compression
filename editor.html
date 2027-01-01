@@ -238,6 +238,7 @@
           <button class="text-button" type="button" id="upscaleOpen" aria-haspopup="dialog" disabled>Pixel-perfect upscale PNG ↗</button>
           <button class="text-button" type="button" id="outlineOpen" aria-haspopup="dialog" disabled>Outline sprite PNG ↗</button>
           <button class="text-button" type="button" id="texturePaddingOpen" aria-haspopup="dialog" disabled>Pad texture edges PNG ↗</button>
+          <button class="text-button" type="button" id="alphaTrimOpen" aria-haspopup="dialog" disabled>Trim transparent edges ↗</button>
           <button class="text-button" type="button" id="nineSliceOpen" aria-haspopup="dialog" disabled>Nine-slice UI texture ↗</button>
           <button class="text-button" type="button" id="maskPackOpen" aria-haspopup="dialog">Pack RGB mask channels ↗</button>
           <button class="text-button" type="button" id="maskExtractOpen" aria-haspopup="dialog">Extract PNG mask channels ↗</button>
@@ -768,6 +769,30 @@
     </div>
     <p id="texturePaddingStatus" class="tile-description" role="status" aria-live="polite">Choose padding and build the preview.</p>
     <div class="sprite-actions"><progress id="texturePaddingProgress" max="1" hidden aria-label="Texture padding progress"></progress><button class="text-button" id="texturePaddingCancel" type="button" hidden>Cancel</button><button class="text-button" id="texturePaddingBuild" type="button" disabled>Build padded preview</button><button class="export-button" id="texturePaddingExport" type="button" disabled>↓ Download padded PNG</button></div>
+  </dialog>
+  <dialog class="algorithm-compare-dialog atlas-dialog alpha-trim-dialog" id="alphaTrimDialog" aria-labelledby="alphaTrimTitle">
+    <header class="compare-dialog-header"><div><span class="eyebrow">ASSET STUDIO · TRANSPARENT BOUNDS</span><h2 id="alphaTrimTitle">Trim transparent edges</h2></div><button class="icon-button" id="alphaTrimClose" type="button" aria-label="Close transparent edge trim">×</button></header>
+    <p class="tile-description">Find the smallest exact rectangle containing every nonzero-alpha pixel in the full processed image. Export a separate lossless RGBA PNG and reconstruction geometry; all visible and partially transparent pixels inside the rectangle retain their browser-read RGBA bytes.</p>
+    <div class="atlas-workspace">
+      <div class="atlas-input-panel">
+        <div class="tile-metrics upscale-metrics"><div><span>Full processed base</span><strong id="alphaTrimBase">—</strong></div><div><span>Trimmed PNG</span><strong id="alphaTrimDimensions">—</strong></div></div>
+        <div class="alpha-trim-metrics"><div><span>Content origin</span><strong id="alphaTrimOrigin">—</strong></div><div><span>Removed area</span><strong id="alphaTrimRemoved">—</strong></div></div>
+        <p class="tile-description" id="alphaTrimPlan" role="status"></p>
+        <p class="tile-description">No alpha threshold: alpha 1 counts as content. If every alpha is zero, the result is a canonical 1 × 1 transparent PNG with explicit empty metadata. Reconstruct on a transparent source-size canvas at the reported offset; hidden RGB outside the omitted rectangle is not retained. No source, project or sprite archive is changed.</p>
+        <p class="tile-description">Maximum 4 MP and 8,192 px per side. Exact PNG requires local deflate support.</p>
+      </div>
+      <div class="atlas-output-panel">
+        <label class="atlas-guide-choice"><input type="checkbox" id="alphaTrimGuideToggle" checked> Show detected content bounds (display only)</label>
+        <div id="alphaTrimPlaceholder" class="atlas-preview nine-slice-placeholder"><p class="tile-description">Build a trim preview to measure actual alpha bounds.</p></div>
+        <div class="nine-slice-previews alpha-trim-previews" id="alphaTrimPreviews" hidden>
+          <figure><figcaption>Processed base · <span id="alphaTrimSourceLabel"></span></figcaption><div class="nine-slice-preview-frame"><canvas id="alphaTrimSourcePreview" width="1" height="1" aria-label="Full processed source before alpha trim"></canvas><div class="alpha-trim-bounds" id="alphaTrimGuide" aria-hidden="true" hidden></div></div></figure>
+          <figure><figcaption>Trimmed result · <span id="alphaTrimOutputLabel"></span></figcaption><div class="nine-slice-preview-frame"><canvas id="alphaTrimOutputPreview" width="1" height="1" aria-label="Separate exact alpha bounds PNG result"></canvas></div></figure>
+        </div>
+        <p id="alphaTrimResultInfo" class="tile-description">No separate result generated.</p>
+      </div>
+    </div>
+    <p id="alphaTrimStatus" class="tile-description" role="status" aria-live="polite">Build a preview to measure the exact alpha bounds.</p>
+    <div class="sprite-actions"><progress id="alphaTrimProgress" max="1" hidden aria-label="Alpha trim progress"></progress><button class="text-button" id="alphaTrimCancel" type="button" hidden>Cancel</button><button class="text-button" id="alphaTrimBuild" type="button" disabled>Build trim preview</button><button class="text-button" id="alphaTrimJSON" type="button" disabled>↓ Bounds JSON</button><button class="export-button" id="alphaTrimExport" type="button" disabled>↓ Download trimmed PNG</button></div>
   </dialog>
   <dialog class="algorithm-compare-dialog atlas-dialog nine-slice-dialog" id="nineSliceDialog" aria-labelledby="nineSliceTitle">
     <header class="compare-dialog-header"><div><span class="eyebrow">ASSET STUDIO · UI TEXTURES</span><h2 id="nineSliceTitle">Nine-slice UI texture</h2></div><button class="icon-button" id="nineSliceClose" type="button" aria-label="Close nine-slice UI texture">×</button></header>

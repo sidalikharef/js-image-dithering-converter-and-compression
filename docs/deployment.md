@@ -97,7 +97,7 @@ does not update Cloudflare or unrelated services.
 ## Production acceptance & rollback
 
 1. Verify HTTPS for both domains; landing buttons target the Playground root, sample opens with `?sample=1`, and logo returns to the landing. Test the same-domain fallback at the old editor path.
-2. Open sample, change palette/algorithm, compare, export at least PNG/WebP and batch ZIP. Open the Tools launcher, check all 27 actual routes (21 dialogs, 2 file choosers, 2 preview toggles and 2 downloads), and verify the [320px offline editor regression](../assets/screenshots/release-audit-mobile-offline.webp). Confirm image processing uses only local browser resources; test browser worker/module requests, mobile width, reduced motion.
+2. Open sample, change palette/algorithm, compare, export at least PNG/WebP and batch ZIP. Open the Tools launcher, check all 28 actual routes (22 dialogs, 2 file choosers, 2 preview toggles and 2 downloads), and verify the [320px offline editor regression](../assets/screenshots/release-audit-mobile-offline.webp). Confirm image processing uses only local browser resources; test browser worker/module requests, mobile width, reduced motion.
 3. Verify existing saved presets/palettes on the legacy origin. Verify new origin starts independently with no data sharing. Verify the DitherRune Discord link points to the approved invite, and the editor help dialog opens that link in a separate tab. Invite expires January 27, 2027; replace it with a new owner-approved DitherRune invite when needed.
 4. Record exact SHA, actual server root/port, container health and both URLs. Keep previous deployment artifacts and configuration for rollback; restore the original route/build if any smoke check fails.
 

@@ -19,6 +19,7 @@ import {generatePaletteRamp,RAMP_METHODS} from './src/engine/color/palette-ramp.
 import {paletteTextContrast} from './src/engine/color/palette-contrast.mjs';
 import {generatePaletteHarmony,HARMONY_SCHEMES} from './src/engine/color/palette-harmony.mjs';
 import {JobScheduler} from './src/workers/job-scheduler.mjs';
+import {trimAlphaBounds,alphaTrimManifest,validateAlphaTrimDimensions} from './src/export/alpha-trim.mjs';
 import {planNineSlice,buildNineSlicePixels,nineSliceManifest,NINE_SLICE_MAX_PIXELS} from './src/export/nine-slice.mjs';
 import {encodeStaticRGBA,encodeAnimatedPNG,validateAnimatedPNG,supportsAnimatedPNG} from './src/export/animated-png.mjs';
 import {planPixelUpscale,exportPixelUpscale} from './src/export/pixel-upscale.mjs';
@@ -2887,6 +2888,95 @@ $('texturePaddingExport').addEventListener('click',()=>{
   downloadBlob(blob,safeOutputFilename(name,'png',new Set(),{suffix:`-pad-${plan.padding}px-${plan.mode}`}));
   $('texturePaddingStatus').textContent=`Downloaded ${plan.outputWidth} × ${plan.outputHeight} padded PNG.`;
 });
+const alphaTrimDialog=$('alphaTrimDialog');
+let alphaTrimRun=null,alphaTrimResult=null;
+function clearAlphaTrim(){
+  alphaTrimResult=null;$('alphaTrimExport').disabled=$('alphaTrimJSON').disabled=true;
+  for(const id of ['alphaTrimSourcePreview','alphaTrimOutputPreview'])$(id).width=$(id).height=1;
+  $('alphaTrimGuide').hidden=true;$('alphaTrimPreviews').hidden=true;$('alphaTrimPlaceholder').hidden=false;
+  for(const id of ['alphaTrimDimensions','alphaTrimOrigin','alphaTrimRemoved'])$(id).textContent='—';
+  $('alphaTrimResultInfo').textContent='No separate result generated.';
+}
+function currentAlphaTrimPlan(settings=getSettings()){
+  if(!source||!previewReady)throw new Error('Wait for a valid image preview.');
+  const t=transformedDimensions(source.width,source.height,settings.geometry),{width,height}=outputDimensions(t.width,t.height,settings.width,settings.outputHeight);
+  $('alphaTrimBase').textContent=width+' × '+height+' px';return validateAlphaTrimDimensions(width,height);
+}
+function updateAlphaTrimPlan(){
+  try{
+    const p=currentAlphaTrimPlan();
+    $('alphaTrimPlan').textContent=p.pixels.toLocaleString('en-US')+' full processed pixels to scan. All nonzero alpha is retained.';
+    $('alphaTrimBuild').disabled=!!activeExportController||!supportsAnimatedPNG();
+    if(!supportsAnimatedPNG())$('alphaTrimPlan').textContent+=' Local deflate support is unavailable; exact export is disabled.';
+  }catch(error){$('alphaTrimPlan').textContent=error.message;$('alphaTrimBuild').disabled=true;}
+}
+function cancelAlphaTrim(message){alphaTrimRun?.abort(message);alphaTrimRun?.cancelProcessing?.(message);}
+function closeAlphaTrim(){cancelAlphaTrim('Alpha trim closed.');clearAlphaTrim();if(alphaTrimDialog.open)alphaTrimDialog.close();}
+$('alphaTrimOpen').addEventListener('click',()=>{
+  if(!source||!previewReady)return;
+  if(activeExportController){$('status').textContent='Finish the current export before opening alpha trim.';return;}
+  clearAlphaTrim();$('alphaTrimStatus').textContent='Build a preview to measure the exact alpha bounds.';updateAlphaTrimPlan();alphaTrimDialog.showModal();
+});
+$('alphaTrimClose').addEventListener('click',closeAlphaTrim);
+alphaTrimDialog.addEventListener('cancel',event=>{event.preventDefault();closeAlphaTrim();});
+alphaTrimDialog.addEventListener('close',()=>{if(!alphaTrimDialog.open){cancelAlphaTrim('Alpha trim closed.');clearAlphaTrim();}});
+$('alphaTrimGuideToggle').addEventListener('change',()=>{$('alphaTrimGuide').hidden=!$('alphaTrimGuideToggle').checked||!alphaTrimResult?.contentRect;});
+$('alphaTrimCancel').addEventListener('click',()=>cancelAlphaTrim('Cancelled by user.'));
+function drawAlphaTrimPreview(canvas,image){
+  const ratio=Math.min(1,384/Math.max(image.width,image.height)),w=Math.max(1,Math.round(image.width*ratio)),h=Math.max(1,Math.round(image.height*ratio)),pixels=new Uint8ClampedArray(w*h*4);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const sy=Math.min(image.height-1,Math.floor((y+.5)*image.height/h)),sx=Math.min(image.width-1,Math.floor((x+.5)*image.width/w)),i=(sy*image.width+sx)*4;
+    pixels.set(image.data.subarray(i,i+4),(y*w+x)*4);
+  }
+  canvas.width=w;canvas.height=h;canvas.getContext('2d').putImageData(new ImageData(pixels,w,h),0,0);
+  const frame=canvas.parentElement;
+  frame.style.setProperty('--nine-ratio',String(image.width/image.height));
+  frame.style.setProperty('--nine-frame-width',Math.max(1,420*Math.min(1,image.width/image.height))+'px');
+}
+$('alphaTrimBuild').addEventListener('click',async()=>{
+  if(activeExportController||!alphaTrimDialog.open)return;
+  const settings=getSettings(),image=source,name=sourceName;let plan;
+  try{plan=currentAlphaTrimPlan(settings);}catch(error){$('alphaTrimStatus').textContent=error.message;return;}
+  clearAlphaTrim();const controller=new AbortController();activeExportController=alphaTrimRun=controller;++exportStatusRevision;
+  $('download').disabled=true;updateAlphaTrimPlan();$('alphaTrimCancel').hidden=false;$('alphaTrimProgress').hidden=false;$('alphaTrimProgress').removeAttribute('value');
+  $('alphaTrimStatus').textContent='Rendering full-resolution processed base…';let base;
+  try{
+    const rendered=await renderExportCanvas(image,settings,{signal:controller.signal,onJob:job=>{controller.cancelProcessing=job.cancel;}});
+    base=rendered.output;if(base.width!==plan.width||base.height!==plan.height)throw new Error('Processed dimensions changed. Reopen alpha trim.');
+    const original=base.getContext('2d').getImageData(0,0,base.width,base.height);base.width=base.height=1;base=null;
+    const result=await trimAlphaBounds(original,{signal:controller.signal,onProgress:({stage,completed,total})=>{
+      if(alphaTrimRun!==controller||controller.signal.aborted)return;
+      $('alphaTrimProgress').value=stage==='scan'?.5*completed/total:.5+.35*completed/total;
+      $('alphaTrimStatus').textContent=(stage==='scan'?'Scanning alpha rows':'Copying exact crop rows')+' · '+completed+'/'+total;
+    }});
+    $('alphaTrimStatus').textContent='Encoding exact lossless RGBA PNG…';
+    const blob=await encodeStaticRGBA(result.image,{signal:controller.signal});
+    if(controller.signal.aborted||!alphaTrimDialog.open)return;
+    const {contentRect,empty}=result,{width,height}=result.image,guide=$('alphaTrimGuide');
+    drawAlphaTrimPreview($('alphaTrimSourcePreview'),original);drawAlphaTrimPreview($('alphaTrimOutputPreview'),result.image);
+    if(contentRect){guide.style.left=contentRect.x/plan.width*100+'%';guide.style.top=contentRect.y/plan.height*100+'%';guide.style.width=contentRect.width/plan.width*100+'%';guide.style.height=contentRect.height/plan.height*100+'%';}
+    guide.hidden=empty||!$('alphaTrimGuideToggle').checked;
+    $('alphaTrimSourceLabel').textContent=plan.width+' × '+plan.height+' px';$('alphaTrimOutputLabel').textContent=width+' × '+height+' px';
+    $('alphaTrimDimensions').textContent=width+' × '+height+' px';$('alphaTrimOrigin').textContent=empty?'No content':contentRect.x+', '+contentRect.y+' px';
+    $('alphaTrimRemoved').textContent=(empty?plan.pixels:plan.pixels-width*height).toLocaleString('en-US')+' px';
+    $('alphaTrimPlaceholder').hidden=true;$('alphaTrimPreviews').hidden=false;
+    alphaTrimResult={blob,name,manifest:alphaTrimManifest(result),contentRect};$('alphaTrimExport').disabled=$('alphaTrimJSON').disabled=false;
+    $('alphaTrimResultInfo').textContent=(empty?'All source alpha is zero. Canonical transparent 1 × 1 PNG.':width+' × '+height+' px exact RGBA crop.')+' '+formatBytes(blob.size)+' · Guides and display scale are not exported.';
+    $('alphaTrimStatus').textContent='Alpha trim ready. Download PNG or bounds JSON separately.';
+  }catch(error){if(alphaTrimRun===controller){clearAlphaTrim();$('alphaTrimStatus').textContent=controller.signal.aborted?'Alpha trim cancelled.':error.message||'Alpha trim failed.';}}
+  finally{
+    if(base)base.width=base.height=1;if(activeExportController===controller)activeExportController=null;if(alphaTrimRun===controller)alphaTrimRun=null;
+    $('alphaTrimCancel').hidden=true;$('alphaTrimProgress').hidden=true;$('download').disabled=!source||!previewReady||!!activeExportController;updateAlphaTrimPlan();
+  }
+});
+$('alphaTrimExport').addEventListener('click',()=>{
+  if(!alphaTrimResult||alphaTrimRun||!alphaTrimDialog.open)return;
+  downloadBlob(alphaTrimResult.blob,safeOutputFilename(alphaTrimResult.name,'png',new Set(),{suffix:'-alpha-trim'}));$('alphaTrimStatus').textContent='Downloaded separate trimmed PNG.';
+});
+$('alphaTrimJSON').addEventListener('click',()=>{
+  if(!alphaTrimResult||alphaTrimRun||!alphaTrimDialog.open)return;
+  downloadBlob(new Blob([JSON.stringify(alphaTrimResult.manifest,null,2)+'\n'],{type:'application/json'}),safeOutputFilename(alphaTrimResult.name,'png',new Set(),{suffix:'-alpha-trim'}).replace(/\.png$/,'.json'));$('alphaTrimStatus').textContent='Downloaded separate reconstruction bounds JSON.';
+});
 const nineSliceDialog=$('nineSliceDialog'),nineSliceInputs=['nineSliceLeft','nineSliceRight','nineSliceTop','nineSliceBottom','nineSliceWidth','nineSliceHeight'];
 let nineSliceRun=null,nineSliceResult=null;
 function clearNineSlice(){
@@ -4278,8 +4368,10 @@ function setPreviewReady(value) {
   $('outlineOpen').disabled=!value;
   $('texturePaddingOpen').disabled=!value;
   $('nineSliceOpen').disabled=!value;
+  $('alphaTrimOpen').disabled=!value;
   if(!value&&$('texturePaddingDialog').open)closeTexturePadding();
   if(!value&&$('nineSliceDialog').open)closeNineSlice();
+  if(!value&&$('alphaTrimDialog').open)closeAlphaTrim();
   if(!value&&$('outlineDialog').open)closeOutlineDialog();
   if(!value&&$('upscaleDialog').open)closeUpscaleDialog();
   if(!value&&$('paletteAudit').open)closePaletteAudit();

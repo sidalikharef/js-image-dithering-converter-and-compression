@@ -992,3 +992,12 @@ button:disabled { cursor:not-allowed; }
 @media (min-width:1000px){.nine-slice-previews{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 @media(max-width:520px){.nine-slice-preview-frame{max-width:220px}.nine-slice-previews{gap:12px}.nine-slice-dialog .sprite-actions{gap:6px}.nine-slice-dialog .sprite-actions .text-button{font-size:11px}}
+
+.alpha-trim-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}
+.alpha-trim-metrics>div{min-width:0;border:1px solid var(--color-border);background:var(--color-surface-raised);border-radius:8px;padding:10px}
+.alpha-trim-metrics span{display:block;font-size:10px;color:var(--color-text-muted);margin-bottom:5px}
+.alpha-trim-metrics strong{font-size:14px;overflow-wrap:anywhere}
+.alpha-trim-bounds{position:absolute;pointer-events:none;box-sizing:border-box;border:2px solid #c7f31b;box-shadow:0 0 0 1px #111315}
+.alpha-trim-bounds[hidden]{display:none}
+.alpha-trim-dialog .sprite-actions .text-button{min-height:36px;font-size:12px}
+@media(max-width:520px){.alpha-trim-dialog .sprite-actions .text-button{font-size:11px}}
