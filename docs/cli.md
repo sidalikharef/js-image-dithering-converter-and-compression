@@ -58,6 +58,17 @@ The ZIP includes complete lossless, raw RGBA frame PNGs in stable row-major orde
 
 Input is subject to existing 32 MiB / 4 MP / 8,192 px / 64-file strict PNG limits; at most 512 complete frames and a 128 MiB final ZIP per input. Default output is input.sprites.zip; use -o with a .zip path or --output-dir. Existing exclusive publication/no overwrite applies. Invalid geometry, malformed/unsupported PNG and archive limits fail without partial ZIP, while other valid inputs may complete. Slice options are mutually exclusive with conversion, format, upscale, recolor and audit options. Grid options require --slice. CLI slicing always uses v1 complete frames (do not pass --trim).
 
+## Lossless animation from a raw PNG sprite sheet
+
+Export a selected consecutive range of complete fixed cells as a standalone animated PNG. Choose the grid, inclusive one-based frame range, integer FPS and total plays explicitly:
+
+    node tools/ditherrune-cli.mjs --animate 16x16 --start 1 --end 8 --fps 12 --plays 0 sheet.png
+    node tools/ditherrune-cli.mjs --animate 32x32 --offset-x 2 --offset-y 2 --spacing-x 1 --spacing-y 1 --start 2 --end 5 --fps 8 --plays 3 -o animation.png sheet.png
+
+The last example selects frames 2–5 of the same row-major complete-cell grid as --slice. The range must contain 2–256 consecutive complete frames. FPS is 1–24; plays is 0 for forever or 1–99 total plays. Each frame must fit 4,096 px per side and 1,048,576 pixels, with at most 20 MP total frame pixels and 64 MiB encoded APNG. The CLI's stricter source PNG limits (4 MP, 8,192 px, 32 MiB and 64 files) still apply. Node.js requires deflate CompressionStream support, as for indexed PNG.
+
+Output is lossless color type 6 animated PNG with each full-sized frame replacing the previous one and exact 1/FPS timing. Every raw decoded RGBA pixel, including hidden RGB beneath alpha zero, is retained; no resizing, trimming, re-dither, source metadata or audio. The CLI only creates the requested file; it does not start playback. Default output is input.animation.png, or use the existing -o .png/--output-dir rules. Existing files are not overwritten. Animated PNG is an output option, but the strict input decoder still accepts static PNGs only. Range/timing flags require --animate, and other processing modes cannot be combined.
+
 ## Assemble a fixed-cell sprite atlas
 
 Combine local static PNG sprites into one transparent atlas ZIP, with no scaling, cropping, dithering or image mutation:

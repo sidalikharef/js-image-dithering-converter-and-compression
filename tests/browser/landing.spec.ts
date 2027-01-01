@@ -89,6 +89,7 @@ test('built landing showcases genuine current workflows and fits desktop/mobile 
   await expect(page.locator('#cli')).toContainText('Replace one exact visible RGB');
   await expect(page.locator('#cli')).toContainText('complete-frame PNG + v1 JSON ZIP');
   await expect(page.locator('#cli')).toContainText('deterministic fixed-cell atlas ZIP');
+  await expect(page.locator('#cli')).toContainText('selected complete sprite frames as lossless APNG');
   const rampCapture=page.locator('a[href="assets/screenshots/palette-ramp.webp"]');await expect(rampCapture).toHaveCount(1);
   const rampResponse=await request.get(new URL((await rampCapture.getAttribute('href'))!,page.url()).href);expect(rampResponse.ok()).toBe(true);expect(rampResponse.headers()['content-type']).toContain('image/webp');
   await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:testInfo.outputPath('landing-current-desktop.png')});

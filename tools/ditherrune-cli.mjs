@@ -9,7 +9,9 @@ import {detectPaletteFormat, importPaletteText, MAX_PALETTE_TEXT_BYTES} from '..
 import {encodeIndexedPNG} from '../src/export/indexed-png.mjs';
 import {auditDecodedLocalPNG} from '../src/editor/palette-audit.mjs';
 import {decodePNG, encodeRgbaPNG, MAX_PNG_BYTES, MAX_PNG_PIXELS, MAX_PNG_DIMENSION} from './cli/png.mjs';
-import {planSpriteSheet,createRawSpriteArchive} from '../src/editor/sprite-sheet.mjs';
+import {planSpriteSheet,createRawSpriteArchive,rawSpriteFrame,MAX_SPRITE_FRAMES} from '../src/editor/sprite-sheet.mjs';
+import {validateAnimationRange,MIN_SPRITE_FPS,MAX_SPRITE_FPS} from '../src/editor/sprite-animation.mjs';
+import {encodeAnimatedPNG,validateAnimatedPNG,supportsAnimatedPNG,MAX_APNG_PLAYS} from '../src/export/animated-png.mjs';
 import {inspectAtlasPng,fitRawAtlasGrid,buildRawSpriteAtlas,createSpriteAtlasZip,MAX_ATLAS_FILE_BYTES,MAX_ATLAS_INPUT_BYTES,MAX_ATLAS_CELL_DIMENSION} from '../src/editor/sprite-atlas.mjs';
 import {replicateRgbaPixels} from '../src/export/pixel-upscale.mjs';
 import {validateRecolorPair,recolorDecodedLocalPNG} from '../src/export/indexed-recolor.mjs';
@@ -23,6 +25,7 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  node tools/ditherrune-cli.mjs --upscale N [-o FILE | --output-dir DIRECTORY] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --recolor HEX --replace-with HEX input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --slice WIDTHxHEIGHT [grid options] input.png [more.png ...]\n'+
+  '  node tools/ditherrune-cli.mjs --animate WIDTHxHEIGHT --start N --end N --fps N --plays N input.png\n'+
   '  node tools/ditherrune-cli.mjs --atlas -o atlas.zip [atlas options] sprite.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --list-palettes | --list-algorithms | --help\n\n'+
   'Options:\n'+
@@ -47,10 +50,15 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  --recolor HEX              Exact existing visible RGB to replace (indexed output only)\n'+
   '  --replace-with HEX         Exact replacement RGB; requires --recolor\n'+
   '  --slice WIDTHxHEIGHT       Exact complete sprite cells as ZIP with v1 frames.json\n'+
-  '  --offset-x N               Slice left offset in pixels (default 0)\n'+
-  '  --offset-y N               Slice top offset in pixels (default 0)\n'+
-  '  --spacing-x N              Slice horizontal gap in pixels (default 0)\n'+
-  '  --spacing-y N              Slice vertical gap in pixels (default 0)\n'+
+  '  --offset-x N               Sprite left offset in pixels (default 0)\n'+
+  '  --offset-y N               Sprite top offset in pixels (default 0)\n'+
+  '  --spacing-x N              Sprite horizontal gap in pixels (default 0)\n'+
+  '  --spacing-y N              Sprite vertical gap in pixels (default 0)\n'+
+  '  --animate WIDTHxHEIGHT     Lossless APNG of selected raw sprite frames\n'+
+  '  --start N                  First complete frame (one-based, required with --animate)\n'+
+  '  --end N                    Last complete frame, inclusive (required with --animate)\n'+
+  '  --fps N                    Exact integer 1–24 FPS (required with --animate)\n'+
+  '  --plays N                  0 = forever, 1–99 total plays (required with --animate)\n'+
   '  --atlas                    Assemble input PNGs into one fixed-cell atlas ZIP\n'+
   '  --columns N                Atlas columns (default: fit bounded square-like grid)\n'+
   '  --cell-width N             Atlas cell width (default: largest sprite width)\n'+
@@ -60,7 +68,7 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  --alignment center|top-left Atlas cell alignment (default center)\n'+
   '  --                         End option parsing (for paths starting with -)\n\n'+
   'No existing files are overwritten. Up to 64 local PNG files per invocation.\n';
-const values=new Set(['--output','--output-dir','--palette','--palette-file','--algorithm','--format','--alpha','--background','--method','--strength','--ordered-strength','--matrix-size','--randomness','--seed','--upscale','--recolor','--replace-with','--slice','--offset-x','--offset-y','--spacing-x','--spacing-y','--columns','--cell-width','--cell-height','--gap','--padding','--alignment']);
+const values=new Set(['--output','--output-dir','--palette','--palette-file','--algorithm','--format','--alpha','--background','--method','--strength','--ordered-strength','--matrix-size','--randomness','--seed','--upscale','--recolor','--replace-with','--slice','--offset-x','--offset-y','--spacing-x','--spacing-y','--columns','--cell-width','--cell-height','--gap','--padding','--alignment','--animate','--start','--end','--fps','--plays']);
 function fail(message){throw new Error(message);}
 function localPath(value){
   if(/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(value)||value.includes('\0'))fail('Only local filesystem paths are supported.');
@@ -228,18 +236,22 @@ async function recolorFiles(options,files){
   if(failures)process.exitCode=1;
 }
 const sliceGridOptions=['--offset-x','--offset-y','--spacing-x','--spacing-y'];
-async function sliceFiles(options,files){
-  if([...options.keys()].some(key=>!['--slice','--output','--output-dir',...sliceGridOptions].includes(key)))
-    fail('--slice is separate raw sprite extraction; do not combine it with dithering, format, palette, recolor, upscale or audit options.');
-  if(!files.length)fail('Provide at least one local PNG for --slice.');
-  const match=/^([1-9][0-9]{0,4})x([1-9][0-9]{0,4})$/i.exec(options.get('--slice'));
+const animationOptions=['--start','--end','--fps','--plays'];
+function readSpriteGrid(options,flag){
+  const match=/^([1-9][0-9]{0,4})x([1-9][0-9]{0,4})$/i.exec(options.get(flag));
   if(!match||Number(match[1])>MAX_PNG_DIMENSION||Number(match[2])>MAX_PNG_DIMENSION)
-    fail('--slice requires WIDTHxHEIGHT positive whole-pixel dimensions up to 8,192, such as 16x16.');
-  const grid={frameWidth:Number(match[1]),frameHeight:Number(match[2]),
+    fail(flag+' requires WIDTHxHEIGHT positive whole-pixel dimensions up to 8,192, such as 16x16.');
+  return {frameWidth:Number(match[1]),frameHeight:Number(match[2]),
     offsetX:numberValue(options,'--offset-x',0,MAX_PNG_DIMENSION,0,true),
     offsetY:numberValue(options,'--offset-y',0,MAX_PNG_DIMENSION,0,true),
     spacingX:numberValue(options,'--spacing-x',0,MAX_PNG_DIMENSION,0,true),
     spacingY:numberValue(options,'--spacing-y',0,MAX_PNG_DIMENSION,0,true)};
+}
+async function sliceFiles(options,files){
+  if([...options.keys()].some(key=>!['--slice','--output','--output-dir',...sliceGridOptions].includes(key)))
+    fail('--slice is separate raw sprite extraction; do not combine it with dithering, format, palette, recolor, upscale or audit options.');
+  if(!files.length)fail('Provide at least one local PNG for --slice.');
+  const grid=readSpriteGrid(options,'--slice');
   const jobs=await prepareJobs(options,files,{suffix:'.sprites',extension:'.zip'});
   let failures=0;
   for(const {input,output} of jobs){
@@ -250,6 +262,33 @@ async function sliceFiles(options,files){
       const bytes=Buffer.from(await archive.arrayBuffer());
       await publishExclusive(output,bytes);
       console.log(input+' -> '+output+' ('+plan.count+' complete frames, '+plan.frameWidth+'x'+plan.frameHeight+', '+bytes.length+' bytes)');
+    }catch(error){failures++;console.error('DitherRune: '+input+': '+error.message);}
+  }
+  if(failures)process.exitCode=1;
+}
+async function animateFiles(options,files){
+  if([...options.keys()].some(key=>!['--animate','--output','--output-dir',...sliceGridOptions,...animationOptions].includes(key)))
+    fail('--animate is a separate lossless APNG operation; do not combine it with other processing, format or output modes.');
+  if(!files.length)fail('Provide at least one local PNG sprite sheet for --animate.');
+  if(animationOptions.some(key=>!options.has(key)))fail('--animate requires explicit --start, --end, --fps and --plays.');
+  if(!supportsAnimatedPNG())fail('Animated PNG encoding requires Node deflate CompressionStream support.');
+  const grid=readSpriteGrid(options,'--animate');
+  const start=numberValue(options,'--start',1,MAX_SPRITE_FRAMES,null,true),
+    end=numberValue(options,'--end',1,MAX_SPRITE_FRAMES,null,true),
+    fps=numberValue(options,'--fps',MIN_SPRITE_FPS,MAX_SPRITE_FPS,null,true),
+    plays=numberValue(options,'--plays',0,MAX_APNG_PLAYS,null,true);
+  validateAnimationRange(MAX_SPRITE_FRAMES,{start,end,fps});
+  const settings=validateAnimatedPNG({width:grid.frameWidth,height:grid.frameHeight,frameCount:end-start+1,fps,plays});
+  const jobs=await prepareJobs(options,files,{suffix:'.animation'});
+  let failures=0;
+  for(const {input,output} of jobs){
+    try{
+      const image=decodePNG(await readBounded(input,MAX_PNG_BYTES)),plan=planSpriteSheet(image.width,image.height,grid);
+      validateAnimationRange(plan.count,{start,end,fps});
+      const blob=await encodeAnimatedPNG(settings,{readFrame:index=>rawSpriteFrame(image,plan.frames[start-1+index])});
+      const bytes=Buffer.from(await blob.arrayBuffer());
+      await publishExclusive(output,bytes);
+      console.log(input+' -> '+output+' ('+settings.frameCount+' frames, '+settings.width+'x'+settings.height+', '+fps+' fps, '+(plays===0?'forever':plays+' total plays')+', '+bytes.length+' bytes)');
     }catch(error){failures++;console.error('DitherRune: '+input+': '+error.message);}
   }
   if(failures)process.exitCode=1;
@@ -308,7 +347,9 @@ async function main(){
   if(options.has('--recolor'))return recolorFiles(options,files);
   if(options.has('--replace-with'))fail('--replace-with requires --recolor.');
   if(options.has('--slice'))return sliceFiles(options,files);
-  if(sliceGridOptions.some(key=>options.has(key)))fail('Sprite grid offsets and spacing require --slice.');
+  if(options.has('--animate'))return animateFiles(options,files);
+  if(animationOptions.some(key=>options.has(key)))fail('Animation range, FPS and plays require --animate.');
+  if(sliceGridOptions.some(key=>options.has(key)))fail('Sprite grid offsets and spacing require --slice or --animate.');
   if(options.has('--atlas'))return atlasFiles(options,files);
   if(atlasGridOptions.some(key=>options.has(key)))fail('Atlas grid options require --atlas.');
   if(!files.length)fail('Provide at least one input PNG. See --help.');
