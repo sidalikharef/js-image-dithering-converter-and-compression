@@ -4,7 +4,7 @@ import {mkdtemp,writeFile,readFile,rm,readdir,symlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {deflateSync,crc32} from 'node:zlib';
+import {deflateSync,inflateSync,crc32} from 'node:zlib';
 import {fileURLToPath} from 'node:url';
 import {decodePNG,encodeRgbaPNG} from '../tools/cli/png.mjs';
 import {encodeIndexedPNG} from '../src/export/indexed-png.mjs';
@@ -476,4 +476,107 @@ test('CLI atlas caps total decoded pixels/output allocation and rejects wrong mo
   ]){const result=run(...args);assert.equal(result.status,1,args.join(' '));}
   assert.ok(!(await readdir(folder)).includes('blocked.zip'));assert.ok(!(await readdir(folder)).includes('wrong.png'));
   assert.ok((await readdir(folder)).every(n=>!n.includes('.tmp')));
+});
+
+function independentlyDecodeAPNG(bytes){
+  assert.deepEqual([...bytes.subarray(0,8)],[137,80,78,71,13,10,26,10]);
+  let offset=8,width,height,framesExpected,plays,sequence=0,sawEnd=false;
+  const frames=[],types=[];
+  while(offset<bytes.length){
+    const length=bytes.readUInt32BE(offset),type=bytes.subarray(offset+4,offset+8).toString(),data=bytes.subarray(offset+8,offset+8+length);
+    assert.equal(data.length,length);
+    assert.equal(crc32(bytes.subarray(offset+4,offset+8+length)),bytes.readUInt32BE(offset+8+length));
+    types.push(type);
+    if(type==='IHDR'){
+      assert.equal(types.length,1);assert.equal(data.length,13);width=data.readUInt32BE(0);height=data.readUInt32BE(4);
+      assert.deepEqual([...data.slice(8)],[8,6,0,0,0]);
+    }else if(type==='acTL'){
+      assert.equal(types.length,2);framesExpected=data.readUInt32BE(0);plays=data.readUInt32BE(4);
+    }else if(type==='fcTL'){
+      assert.equal(data.length,26);assert.equal(data.readUInt32BE(0),sequence++);
+      assert.deepEqual([data.readUInt32BE(4),data.readUInt32BE(8),data.readUInt32BE(12),data.readUInt32BE(16)],[width,height,0,0]);
+      assert.deepEqual([...data.slice(24)],[0,0]); // dispose NONE; blend SOURCE
+      frames.push({numerator:data.readUInt16BE(20),denominator:data.readUInt16BE(22),parts:[]});
+    }else if(type==='IDAT'){
+      assert.equal(frames.length,1);frames[0].parts.push(data);
+    }else if(type==='fdAT'){
+      assert.ok(frames.length>1);assert.equal(data.readUInt32BE(0),sequence++);frames.at(-1).parts.push(data.slice(4));
+    }else if(type==='IEND'){
+      assert.equal(length,0);sawEnd=true;assert.equal(offset+12,bytes.length);
+    }else assert.fail('Unexpected APNG chunk '+type);
+    offset+=12+length;
+  }
+  assert.ok(sawEnd);assert.equal(frames.length,framesExpected);
+  return {width,height,plays,types,frames:frames.map(frame=>{
+    const inflated=inflateSync(Buffer.concat(frame.parts)),stride=width*4+1,data=new Uint8ClampedArray(width*height*4);
+    assert.equal(inflated.length,stride*height);
+    for(let y=0;y<height;y++){assert.equal(inflated[y*stride],0);data.set(inflated.slice(y*stride+1,(y+1)*stride),y*width*4);}
+    return {numerator:frame.numerator,denominator:frame.denominator,data};
+  })};
+}
+test('CLI APNG selected contiguous raw frames exact CRC/zlib RGBA, hidden alpha, FPS and finite/infinite play counts',async t=>{
+  const {folder}=await fixture(t),source=join(folder,'sprite.v3.png'),forever=join(folder,'forever.png');
+  const width=11,height=5,data=new Uint8ClampedArray(width*height*4);
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++)data.set([x*19,y*41,(x+y)*11,[0,1,128,255][(x+y)%4]],(y*width+x)*4);
+  const original=encodeRgbaPNG({width,height,data});await writeFile(source,original);
+  const args=['--animate','2x2','--offset-x','1','--offset-y','1','--spacing-x','1','--spacing-y','1','--start','2','--end','3','--fps','12'];
+  const run1=run(...args,'--plays','2',source);assert.equal(run1.status,0,run1.stderr);
+  assert.match(run1.stdout,/2 frames, 2x2, 12 fps, 2 total plays/);
+  const output=join(folder,'sprite.v3.animation.png'),bytes=await readFile(output),apng=independentlyDecodeAPNG(bytes);
+  assert.deepEqual([apng.width,apng.height,apng.plays],[2,2,2]);
+  assert.deepEqual(apng.types,['IHDR','acTL','fcTL','IDAT','fcTL','fdAT','IEND']);
+  let hidden=0,partial=0;
+  for(let f=0;f<2;f++){
+    const frame=apng.frames[f],x0=[4,7][f],y0=1;
+    assert.deepEqual([frame.numerator,frame.denominator],[1,12]);
+    for(let y=0;y<2;y++)for(let x=0;x<2;x++){
+      const from=((y0+y)*width+x0+x)*4,to=(y*2+x)*4;
+      assert.deepEqual(frame.data.slice(to,to+4),data.slice(from,from+4));
+      if(data[from+3]===0&&data.slice(from,from+3).some(v=>v))hidden++;
+      if(data[from+3]>0&&data[from+3]<255)partial++;
+    }
+  }
+  assert.ok(hidden>0);assert.ok(partial>0);
+  const second=run(...args,'--plays','0','-o',forever,source);assert.equal(second.status,0,second.stderr);
+  const infinite=independentlyDecodeAPNG(await readFile(forever));assert.equal(infinite.plays,0);assert.deepEqual(infinite.frames,apng.frames);
+  const third=run(...args,'--plays','2',source);assert.equal(third.status,1);assert.match(third.stderr,/already exists/);assert.deepEqual(await readFile(output),bytes);
+  assert.deepEqual(await readFile(source),original);
+  const indexed=join(folder,'indexed.png'),indexedBytes=Buffer.from(await (await encodeIndexedPNG({width,height,data})).arrayBuffer());
+  await writeFile(indexed,indexedBytes);
+  const directory=join(folder,'animations');await import('node:fs/promises').then(fs=>fs.mkdir(directory));
+  const batch=run(...args,'--plays','2','--output-dir',directory,source,indexed);assert.equal(batch.status,0,batch.stderr);
+  for(const name of ['sprite.v3.animation.png','indexed.animation.png'])assert.deepEqual(await readFile(join(directory,name)),bytes);
+  assert.deepEqual(await readFile(indexed),indexedBytes);
+});
+test('CLI APNG explicit bounded range/controls, no incompatible mode, no unsupported deflate output or partial failures',async t=>{
+  const {folder,input}=await fixture(t),output=join(folder,'output.png'),bad=join(folder,'bad.png'),wrong=join(folder,'wrong.apng'),preload=join(folder,'no-deflate.mjs');
+  await writeFile(bad,'not PNG');await writeFile(preload,'globalThis.CompressionStream = undefined;\n');
+  const valid=['--animate','1x1','--start','1','--end','2','--fps','24','--plays','99'];
+  const invalid=[
+    ['--animate','1x1',input],['--animate','1x1','--start','1','--end','2','--fps','8',input],
+    ['--animate','1x1','--start','2','--end','1','--fps','8','--plays','1',input],
+    ['--animate','1x1','--start','1','--end','1','--fps','8','--plays','1',input],
+    ['--animate','1x1','--start','1','--end','257','--fps','8','--plays','1',input],
+    ['--animate','1x1','--start','1','--end','2','--fps','25','--plays','1',input],
+    ['--animate','1x1','--start','1','--end','2','--fps','1.5','--plays','1',input],
+    ['--animate','1x1','--start','1','--end','2','--fps','8','--plays','100',input],
+    ['--animate','1100x1000','--start','1','--end','2','--fps','8','--plays','1',input],
+    ['--animate','1x1','--start','5','--end','7','--fps','8','--plays','1',input],
+    [...valid,'--audit',input],[...valid,'--slice','1x1',input],[...valid,'--atlas','-o',output,input],
+    [...valid,'--upscale','2',input],[...valid,'--recolor','#46280A','--replace-with','#123456',input],
+    [...valid,'--palette','pico-8',input],[...valid,'--format','rgba',input],['--fps','8',input],
+    [...valid,'-o',wrong,input],[...valid,'-o',input,input],[...valid,input,input]
+  ];
+  for(const args of invalid){const r=run(...args);assert.equal(r.status,1,args.join(' '));}
+  const unavailable=spawnSync(process.execPath,['--import',preload,entry,...valid,'-o',output,input],{encoding:'utf8',timeout:15000});
+  assert.equal(unavailable.status,1);assert.match(unavailable.stderr,/deflate CompressionStream/);
+  assert.ok(!(await readdir(folder)).includes('output.png'));assert.ok(!(await readdir(folder)).includes('wrong.apng'));
+  const before=await readFile(input),mixed=run(...valid,bad,input);assert.equal(mixed.status,1);assert.match(mixed.stderr,/Invalid PNG signature/);
+  assert.ok(!(await readdir(folder)).includes('bad.animation.png'));
+  const bytes=await readFile(join(folder,'input.animation.png')),decoded=independentlyDecodeAPNG(bytes);
+  assert.equal(decoded.plays,99);assert.deepEqual(decoded.frames.map(f=>[f.numerator,f.denominator]),[[1,24],[1,24]]);
+  assert.deepEqual(decoded.frames[0].data,image.data.slice(0,4));assert.deepEqual(decoded.frames[1].data,image.data.slice(4,8));
+  const animatedInput=run(...valid,join(folder,'input.animation.png'));assert.equal(animatedInput.status,1);assert.match(animatedInput.stderr,/Animated PNG/);
+  assert.deepEqual(await readFile(input),before);
+  assert.ok((await readdir(folder)).every(name=>!name.includes('.tmp')));
 });
