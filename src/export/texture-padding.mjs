@@ -56,3 +56,20 @@ export async function buildTexturePadding(source,options,{signal,onProgress=()=>
     return {blob,plan};
   }finally{if(output)output.width=output.height=1;}
 }
+
+// Strict decoded raw RGBA counterpart for the local CLI. Use the same
+// disjoint source-rectangle mapping as Canvas; raw copying retains hidden
+// RGB bytes under alpha zero as well as all visible alpha and colors.
+export function padDecodedLocalPNG(image,options){
+  const plan=planTexturePadding(image?.width,image?.height,options),data=image?.data;
+  if(!(data instanceof Uint8Array||data instanceof Uint8ClampedArray)||data.length!==plan.width*plan.height*4)
+    throw new RangeError('Invalid decoded RGBA PNG.');
+  const output=new Uint8ClampedArray(plan.pixels*4);
+  for(const c of texturePaddingCopies(plan)){
+    for(let y=0;y<c.height;y++){
+      const start=((c.sy+y)*plan.width+c.sx)*4,dest=((c.dy+y)*plan.outputWidth+c.dx)*4;
+      output.set(data.subarray(start,start+c.width*4),dest);
+    }
+  }
+  return {plan,image:{width:plan.outputWidth,height:plan.outputHeight,data:output}};
+}

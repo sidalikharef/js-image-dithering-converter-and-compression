@@ -847,3 +847,67 @@ test('CLI palette texture strict palette-only operation, no inferred output or a
   assert.deepEqual((await readdir(folder)).sort(),names);assert.deepEqual(await readFile(input),before);
   assert.ok((await readdir(folder)).every(n=>!n.includes('.tmp')));
 });
+
+function independentlyCheckRawPadding(original,padded,padding,mode){
+  assert.deepEqual([padded.width,padded.height],[original.width+2*padding,original.height+2*padding]);
+  function coord(n,extent){return mode==='clamp'?Math.max(0,Math.min(extent-1,n-padding)):((n-padding)%extent+extent)%extent;}
+  for(let y=0;y<padded.height;y++)for(let x=0;x<padded.width;x++){
+    const a=(coord(y,original.height)*original.width+coord(x,original.width))*4,b=(y*padded.width+x)*4;
+    assert.deepEqual(padded.data.subarray(b,b+4),original.data.subarray(a,a+4));
+  }
+}
+test('CLI texture padding exact independent raw PNG RGBA including hidden alpha, indexed input, clamp/wrap and tiny source',async t=>{
+  const {folder}=await fixture(t),rawInput=join(folder,'tile.v2.png'),indexed=join(folder,'indexed.png'),tiny=join(folder,'tiny.png');
+  const width=5,height=3,data=new Uint8ClampedArray(width*height*4);
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++)data.set([x*31+5,y*71+7,(x+y)*17+9,[0,1,2,128,255][(x+y)%5]],(y*width+x)*4);
+  const original={width,height,data},raw=encodeRgbaPNG(original),idx=Buffer.from(await (await encodeIndexedPNG(original)).arrayBuffer());
+  await writeFile(rawInput,raw);await writeFile(indexed,idx);
+  for(const [padding,mode] of [[1,'clamp'],[2,'wrap'],[8,'clamp'],[8,'wrap']]){
+    const args=['--pad-texture',String(padding),'--pad-mode',mode];
+    const r=run(...args,rawInput,indexed);assert.equal(r.status,0,r.stderr);
+    const suffix='.pad-'+padding+'px-'+mode+'.png',bytes=await readFile(join(folder,'tile.v2'+suffix));
+    assert.deepEqual(bytes,await readFile(join(folder,'indexed'+suffix)));
+    const decoded=independentlyDecodeStaticRgba(bytes);independentlyCheckRawPadding(original,decoded,padding,mode);
+    assert.equal(decoded.width*decoded.height-width*height,(width+2*padding)*(height+2*padding)-width*height);
+    assert.match(r.stdout,new RegExp((decoded.width*decoded.height-width*height)+' copied border pixels'));
+    assert.equal(run(...args,rawInput).status,1);assert.deepEqual(await readFile(join(folder,'tile.v2'+suffix)),bytes);
+  }
+  const one={width:1,height:3,data:new Uint8ClampedArray([11,22,33,0,44,55,66,1,77,88,99,2])};
+  const tinyBytes=encodeRgbaPNG(one);await writeFile(tiny,tinyBytes);
+  const padded=run('--pad-texture','8','--pad-mode','wrap',tiny);assert.equal(padded.status,0,padded.stderr);
+  independentlyCheckRawPadding(one,independentlyDecodeStaticRgba(await readFile(join(folder,'tiny.pad-8px-wrap.png'))),8,'wrap');
+  assert.deepEqual(await readFile(rawInput),raw);assert.deepEqual(await readFile(indexed),idx);assert.deepEqual(await readFile(tiny),tinyBytes);
+});
+test('CLI texture padding default clamp, explicit output directory, entirely transparent hidden RGB retained',async t=>{
+  const {folder,input}=await fixture(t),empty=join(folder,'hidden.png'),explicit=join(folder,'explicit.png');
+  const original={width:2,height:2,data:new Uint8ClampedArray([1,2,3,0,4,5,6,0,7,8,9,0,10,11,12,0])};
+  await writeFile(empty,encodeRgbaPNG(original));
+  const r=run('--pad-texture','3','-o',explicit,empty);assert.equal(r.status,0,r.stderr);
+  independentlyCheckRawPadding(original,independentlyDecodeStaticRgba(await readFile(explicit)),3,'clamp');
+  const dir=join(folder,'results');await import('node:fs/promises').then(fs=>fs.mkdir(dir));
+  const result=run('--pad-texture','2','--pad-mode','wrap','--output-dir',dir,empty,input);assert.equal(result.status,0,result.stderr);
+  assert.deepEqual((await readdir(dir)).sort(),['hidden.pad-2px-wrap.png','input.pad-2px-wrap.png']);
+  independentlyCheckRawPadding(original,independentlyDecodeStaticRgba(await readFile(join(dir,'hidden.pad-2px-wrap.png'))),2,'wrap');
+});
+test('CLI texture padding rejects conflicting flags, malformed/animated/symlink/oversized padded assets and output collisions',async t=>{
+  const {folder,input}=await fixture(t),bad=join(folder,'bad.png'),linked=join(folder,'linked.png'),large=join(folder,'large.png'),wide=join(folder,'wide.png'),animated=join(folder,'animated.png'),out=join(folder,'out.png');
+  const before=await readFile(input);await writeFile(bad,'invalid');await symlink(input,linked);
+  await writeFile(large,encodeRgbaPNG({width:2000,height:2000,data:new Uint8ClampedArray(4_000_000*4)}));
+  await writeFile(wide,encodeRgbaPNG({width:8192,height:1,data:new Uint8ClampedArray(8192*4)}));
+  await writeFile(animated,png(1,1,8,6,[0,1,2,3,255],[chunk('acTL',Buffer.from([0,0,0,2,0,0,0,0]))]));
+  const flags=['--pad-texture','1'];
+  for(const args of [
+    ['--pad-mode','wrap',input],['--pad-texture','0',input],['--pad-texture','9',input],['--pad-texture','1.5',input],
+    [...flags],[...flags,'--pad-mode','mirror',input],[...flags,'--audit',input],[...flags,'--tile-audit',input],
+    [...flags,'--upscale','2',input],[...flags,'--outline','1','--outline-color','#C7F31B',input],
+    [...flags,'--palette','pico-8',input],[...flags,'--format','indexed',input],[...flags,'--slice','1x1',input],
+    [...flags,'--atlas',input],[...flags,'-o',input,input],[...flags,'-o',out,input,bad],
+    [...flags,input,input],[...flags,'--output-dir',folder,'-o',out,input],[...flags,'https://example.invalid/a.png']
+  ])assert.equal(run(...args).status,1,args.join(' '));
+  assert.ok(!(await readdir(folder)).includes('out.png'));
+  const result=run(...flags,bad,linked,large,wide,animated,input);assert.equal(result.status,1);
+  assert.match(result.stderr,/Invalid PNG signature/);assert.match(result.stderr,/Not a regular file/);assert.match(result.stderr,/4 MP/);assert.match(result.stderr,/8,192 px/);assert.match(result.stderr,/Animated PNG/);
+  for(const stem of ['bad','linked','large','wide','animated'])assert.ok(!(await readdir(folder)).includes(stem+'.pad-1px-clamp.png'));
+  assert.ok((await readdir(folder)).includes('input.pad-1px-clamp.png'));assert.deepEqual(await readFile(input),before);
+  assert.ok((await readdir(folder)).every(n=>!n.includes('.tmp')));
+});

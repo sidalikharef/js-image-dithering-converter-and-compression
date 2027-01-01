@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {planTexturePadding,textureSourceCoordinate,texturePaddingCopies,buildTexturePadding} from '../src/export/texture-padding.mjs';
+import {planTexturePadding,textureSourceCoordinate,texturePaddingCopies,buildTexturePadding,padDecodedLocalPNG} from '../src/export/texture-padding.mjs';
 
 test('texture padding exact geometry and preflight bounds',()=>{
   assert.deepEqual(planTexturePadding(3,2,{padding:2,mode:'wrap'}),{width:3,height:2,padding:2,mode:'wrap',outputWidth:7,outputHeight:6,pixels:42,paddingPixels:36});
@@ -28,4 +28,17 @@ test('invalid plan or abort fails before allocation, cancelled draw releases can
   const controller=new AbortController();const output={width:0,height:0,getContext:()=>({drawImage(){}})};
   await assert.rejects(()=>buildTexturePadding({width:10,height:8},{padding:2},{signal:controller.signal,createCanvas:()=>{allocated++;return output;},yieldControl:async()=>controller.abort()}),{name:'AbortError'});
   assert.equal(allocated,1);assert.equal(output.width,1);assert.equal(output.height,1);
+});
+
+test('raw sibling copies hidden and partial alpha byte-for-byte including periodic smaller source',()=>{
+  const data=new Uint8ClampedArray([12,34,56,0,255,0,77,1,41,173,255,2]),source={width:1,height:3,data},before=data.slice();
+  for(const mode of ['clamp','wrap']){
+    const {image,plan}=padDecodedLocalPNG(source,{padding:8,mode});
+    assert.equal(plan.paddingPixels,image.width*image.height-3);
+    for(let y=0;y<image.height;y++)for(let x=0;x<image.width;x++){
+      const sy=mode==='clamp'?Math.max(0,Math.min(2,y-8)):((y-8)%3+3)%3;
+      assert.deepEqual(image.data.subarray((y*image.width+x)*4,(y*image.width+x)*4+4),data.subarray(sy*4,sy*4+4));
+    }
+  }
+  assert.deepEqual(data,before);assert.throws(()=>padDecodedLocalPNG({...source,data:new Uint8Array(4)},{padding:1}),RangeError);
 });
