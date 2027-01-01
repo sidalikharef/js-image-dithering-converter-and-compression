@@ -111,3 +111,48 @@ test('missing deflate preserves exact match report without falsely claiming an R
   await page.locator('#paletteSwapOpen').click();await setRows(page,[{from:'#29ADFF',to:'#FF004D'}]);await page.locator('#paletteSwapBuild').click();await expect(page.locator('#paletteSwapJSON')).toBeEnabled();
   await expect(page.locator('#paletteSwapExport')).toBeDisabled();await expect(page.locator('#paletteSwapStatus')).toContainText('PNG requires local deflate support');const report=JSON.parse((await download(page,'#paletteSwapJSON','swap.sprite-palette-swap.json')).toString());expect(report.matched).toBeGreaterThan(0);
 });
+
+async function importRulesFile(page:Page,name:string,buffer:Buffer){
+  const event=page.waitForEvent('filechooser');await page.locator('#paletteSwapPresetImport').click();await (await event).setFiles({name,mimeType:'application/json',buffer});
+}
+test('portable rules-only preset export and explicit import review/cancel/replace without automatic preview or source mutation',async({page},testInfo)=>{
+  await page.setViewportSize({width:1440,height:900});await prepare(page,16,12,true);
+  const original=await download(page,'#download','swap.sprite-dithered.png'),base=decodePNG(original),beforeRules=[{from:'#29ADFF',to:'#FF004D'}],afterRules=[{from:'#29ADFF',to:'#00E436'},{from:'#FF004D',to:'#29ADFF'}];
+  await page.locator('#paletteSwapOpen').click();await setRows(page,beforeRules);await page.locator('#paletteSwapBuild').click();await expect(page.locator('#paletteSwapExport')).toBeEnabled();
+  const saved=await download(page,'#paletteSwapPresetExport','palette-swap-rules.json');expect(JSON.parse(saved.toString())).toEqual({schemaVersion:1,rules:beforeRules});
+  const preset=Buffer.from(JSON.stringify({schemaVersion:1,rules:afterRules}));
+  let downloads=0;page.on('download',()=>downloads++);
+  await importRulesFile(page,'variant.json',preset);await expect(page.locator('#paletteSwapPresetReview')).toBeVisible();await expect(page.locator('#paletteSwapPresetList li')).toHaveCount(2);
+  await expect(page.locator('#paletteSwapPresetList').locator('code')).toHaveText(afterRules.flatMap(r=>[r.from,r.to]));
+  await expect(page.locator('.palette-swap-rule')).toHaveCount(1);await expect(page.locator('[data-swap-to]')).toHaveValue(beforeRules[0].to);await expect(page.locator('#paletteSwapExport')).toBeEnabled();expect(downloads).toBe(0);
+  await page.locator('#paletteSwapPresetReview').scrollIntoViewIfNeeded();await page.screenshot({path:testInfo.outputPath('swap-preset-review-desktop.png')});
+  await page.locator('#paletteSwapPresetCancel').click();await expect(page.locator('#paletteSwapPresetReview')).toBeHidden();await expect(page.locator('#paletteSwapExport')).toBeEnabled();
+  for(const [name,bytes] of [
+    ['report.json',Buffer.from(JSON.stringify({schemaVersion:1,rules:afterRules,matched:1}))],
+    ['invalid.json',Buffer.from(JSON.stringify({schemaVersion:1,rules:[beforeRules[0],beforeRules[0]]}))],
+    ['large.json',Buffer.alloc(64*1024+1,32)],['utf.json',Buffer.from([255,254])]
+  ] as const){
+    await importRulesFile(page,name,bytes);await expect(page.locator('#paletteSwapStatus')).toContainText(/preset|Duplicate|UTF-8/);
+    await expect(page.locator('#paletteSwapPresetReview')).toBeHidden();await expect(page.locator('[data-swap-to]')).toHaveValue(beforeRules[0].to);await expect(page.locator('#paletteSwapExport')).toBeEnabled();
+  }
+  await importRulesFile(page,'variant.json',preset);await expect(page.locator('#paletteSwapPresetReview')).toBeVisible();await page.locator('#paletteSwapPresetLoad').click();
+  await expect(page.locator('#paletteSwapStatus')).toHaveText('Loaded 2 exact rules. Build a preview when ready.');await expect(page.locator('.palette-swap-rule')).toHaveCount(2);
+  for(let i=0;i<2;i++){await expect(page.locator('[data-swap-from]').nth(i)).toHaveValue(afterRules[i].from);await expect(page.locator('[data-swap-to]').nth(i)).toHaveValue(afterRules[i].to);}
+  await expect(page.locator('#paletteSwapExport')).toBeDisabled();await expect(page.locator('#paletteSwapJSON')).toBeDisabled();expect(downloads).toBe(0);
+  await page.locator('#paletteSwapBuild').click();await expect(page.locator('#paletteSwapExport')).toBeEnabled();
+  const out=decodePNG(await download(page,'#paletteSwapExport','swap.sprite-palette-swap.png')),report=JSON.parse((await download(page,'#paletteSwapJSON','swap.sprite-palette-swap.json')).toString());verify(base,out,report,afterRules);
+  await page.locator('#paletteSwapClose').click();expect(await download(page,'#download','swap.sprite-dithered.png')).toEqual(original);
+});
+test.describe('offline rules import review',()=>{
+  test.use({viewport:{width:320,height:740},hasTouch:true,deviceScaleFactor:2});
+  test('actual offline mobile file import review and reusable rules JSON, no automatic preview',async({page,context},testInfo)=>{
+    await prepare(page,16,12,true,'/dist/playground/');await expect(page.locator('#offlineStatus')).toContainText('Offline ready',{timeout:20000});await context.setOffline(true);
+    await page.locator('#paletteSwapOpen').tap();const rules=[{from:'#29ADFF',to:'#FF004D'},{from:'#FF004D',to:'#00E436'}],preset=Buffer.from(JSON.stringify({schemaVersion:1,rules}));
+    await importRulesFile(page,'offline-variant.json',preset);await expect(page.locator('#paletteSwapPresetReview')).toBeVisible();await expect(page.locator('[data-swap-from]')).toHaveValue('');
+    expect(await page.locator('#paletteSwapDialog').evaluate(e=>e.scrollWidth<=e.clientWidth+1)).toBe(true);
+    await page.locator('#paletteSwapPresetReview').scrollIntoViewIfNeeded();await page.screenshot({path:testInfo.outputPath('swap-preset-review-mobile.png')});
+    await page.locator('#paletteSwapPresetLoad').tap();await expect(page.locator('#paletteSwapExport')).toBeDisabled();await expect(page.locator('#paletteSwapJSON')).toBeDisabled();
+    const exported=JSON.parse((await download(page,'#paletteSwapPresetExport','palette-swap-rules.json')).toString());expect(exported).toEqual({schemaVersion:1,rules});
+    await page.locator('#paletteSwapBuild').tap();await expect(page.locator('#paletteSwapExport')).toBeEnabled();
+  });
+});

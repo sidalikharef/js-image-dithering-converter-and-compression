@@ -111,7 +111,7 @@ One local regular static PNG, 1–16 exact RGB source/replacement rules in a reg
     node tools/ditherrune-cli.mjs --palette-swap rules.json -o variant.png sprite.png
     node tools/ditherrune-cli.mjs --palette-swap-map rules.json sprite.png
 
-All rules match the original raw decoded visible RGB simultaneously (no cascade), preserving every alpha, untouched pixel and hidden RGB at alpha zero. No indexed color limit; regular raw RGBA output up to 4 MP / 8,192 px per side, strict static input ≤32 MiB. PNG mode requires a new output path and never overwrites. If no visible matches occur, PNG mode exits nonzero with no file; map mode still emits the exact deterministic `palette-swap-raw-decoded-rgba` report to stdout, with per-rule and partial-alpha counts. No file writes in map mode, other processing modes or hidden source changes. See [palette swap](./palette-swap.md).
+All rules match the original raw decoded visible RGB simultaneously (no cascade), preserving every alpha, untouched pixel and hidden RGB at alpha zero. No indexed color limit; regular raw RGBA output up to 4 MP / 8,192 px per side, strict static input ≤32 MiB. PNG mode requires a new output path and never overwrites. If no visible matches occur, PNG mode exits nonzero with no file; map mode still emits the exact deterministic `palette-swap-raw-decoded-rgba` report to stdout, with per-rule and partial-alpha counts. No file writes in map mode, other processing modes or hidden source changes. The editor can export the same rules-only preset and import it for explicit review; match reports are deliberately not accepted as presets. See [palette swap](./palette-swap.md).
 
 ## Exact raw alpha-bounds trim and read-only map
 

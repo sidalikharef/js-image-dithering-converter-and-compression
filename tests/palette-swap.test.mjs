@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {applyPaletteSwap,paletteSwapManifest,validatePaletteSwapRules,validatePaletteSwapDimensions} from '../src/export/palette-swap.mjs';
+import {applyPaletteSwap,paletteSwapManifest,validatePaletteSwapRules,validatePaletteSwapDimensions,parsePaletteSwapPreset,serializePaletteSwapPreset} from '../src/export/palette-swap.mjs';
 test('exact simultaneous unique RGB swaps, chain does not cascade, target collision, transparent and low alpha bytes preserved',async()=>{
   const input={width:6,height:1,data:new Uint8ClampedArray([1,2,3,255,4,5,6,1,1,2,3,0,7,8,9,128,99,88,77,255,4,5,6,255])};
   const original=input.data.slice(),rules=[{from:'#010203',to:'#040506'},{from:'#040506',to:'#070809'},{from:'#070809',to:'#040506'},{from:'#111111',to:'#222222'}];
@@ -24,4 +24,11 @@ test('strict rule and dimension validation, duplicate/identity/invalid colors, b
   const controller=new AbortController(),image={width:4,height:130,data:new Uint8ClampedArray(4*130*4).fill(255)};
   const progress=[];await assert.rejects(applyPaletteSwap(image,[{from:'#FFFFFF',to:'#000000'}],{signal:controller.signal,onProgress:p=>progress.push(p),yieldControl:async()=>controller.abort()}),{name:'AbortError'});
   assert.deepEqual(progress,[{completed:64,total:130}]);
+});
+
+test('portable rules-only swap preset canonical round-trip, strict schema and same unique exact rule validation',()=>{
+  const rules=[{from:'#29adff',to:'#ff004d'},{from:'#FF004D',to:'#00E436'}],canonical=[{from:'#29ADFF',to:'#FF004D'},{from:'#FF004D',to:'#00E436'}];
+  const serialized=serializePaletteSwapPreset(rules);assert.deepEqual(JSON.parse(serialized),{schemaVersion:1,rules:canonical});assert.deepEqual(parsePaletteSwapPreset(serialized),canonical);assert.equal(serializePaletteSwapPreset(parsePaletteSwapPreset(serialized)),serialized);
+  const r={from:'#123456',to:'#FFFFFF'};for(const input of [null,'bad JSON','null','[]',JSON.stringify({schemaVersion:2,rules:[r]}),JSON.stringify({schemaVersion:1,rules:[r],matched:2}),JSON.stringify({schemaVersion:1,rules:[{...r,count:1}]}),JSON.stringify({schemaVersion:1,rules:[r,{...r,to:'#000000'}]}),' '.repeat(64*1024+1)])assert.throws(()=>parsePaletteSwapPreset(input));
+  assert.throws(()=>serializePaletteSwapPreset([]),RangeError);
 });

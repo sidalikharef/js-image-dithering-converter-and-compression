@@ -781,6 +781,12 @@
           <p class="tile-description">Enter six-digit RGB or use a color picker. Current palette colors are suggestions only; exact matches are measured in the full processed output.</p>
           <div id="paletteSwapRules" class="palette-swap-rules"></div>
           <div class="palette-swap-actions"><button class="text-button" id="paletteSwapAdd" type="button">+ Add RGB rule</button><button class="text-button" id="paletteSwapReset" type="button">Clear rules</button></div>
+          <div class="palette-swap-preset-actions"><button class="text-button" id="paletteSwapPresetImport" type="button">↑ Import rules JSON</button><input id="paletteSwapPresetFile" type="file" accept=".json,application/json" hidden /><button class="text-button" id="paletteSwapPresetExport" type="button" disabled>↓ Export rules JSON</button></div>
+          <section id="paletteSwapPresetReview" class="palette-swap-preset-review" aria-labelledby="paletteSwapPresetTitle" hidden>
+            <h3 id="paletteSwapPresetTitle">Review imported rules</h3><p id="paletteSwapPresetInfo" class="tile-description"></p><ul id="paletteSwapPresetList"></ul>
+            <div class="palette-swap-actions"><button class="text-button" id="paletteSwapPresetCancel" type="button">Keep current rules</button><button class="export-button" id="paletteSwapPresetLoad" type="button">Replace rule table</button></div>
+          </section>
+
         </fieldset>
         <div class="tile-metrics upscale-metrics"><div><span>Full processed base</span><strong id="paletteSwapBase">—</strong></div><div><span>Matched pixels</span><strong id="paletteSwapMatched">—</strong></div></div>
         <div class="alpha-trim-metrics"><div><span>Matched partial alpha</span><strong id="paletteSwapPartial">—</strong></div><div><span>Rules with no matches</span><strong id="paletteSwapUnmatched">—</strong></div></div>

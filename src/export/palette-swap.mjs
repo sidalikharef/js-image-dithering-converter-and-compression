@@ -61,3 +61,18 @@ export function paletteSwapManifest(result){
   return {schemaVersion:1,scope:'palette-swap-processed-rgba',dimensions:{width:p.width,height:p.height},mapping:'simultaneous exact original visible RGB; no cascading; alpha-zero pixels untouched',
     rules,matched:count,partial,unchanged:p.pixels-count,unmatchedRules:rules.filter(r=>r.count===0).length};
 }
+
+export const MAX_SWAP_PRESET_BYTES=64*1024;
+/** A portable rules-only preset, identical in web and CLI. Match reports are
+ * intentionally not accepted as presets: explicit review precedes loading. */
+export function parsePaletteSwapPreset(text){
+  if(typeof text!=='string'||new TextEncoder().encode(text).length>MAX_SWAP_PRESET_BYTES)
+    throw new RangeError('Palette swap preset must be JSON text no larger than 64 KiB.');
+  let value;try{value=JSON.parse(text);}catch{throw new Error('Palette swap preset must be valid JSON.');}
+  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).sort().join(',')!=='rules,schemaVersion'||value.schemaVersion!==1)
+    throw new RangeError('Choose a rules-only palette swap preset with exactly schemaVersion 1 and rules, not a match report.');
+  return validatePaletteSwapRules(value.rules);
+}
+export function serializePaletteSwapPreset(rules){
+  return JSON.stringify({schemaVersion:1,rules:validatePaletteSwapRules(rules)},null,2)+'\n';
+}
