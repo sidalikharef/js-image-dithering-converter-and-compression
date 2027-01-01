@@ -1290,3 +1290,25 @@ test('CLI swap strict local JSON rules/schema, unique source, conflicts, symlink
   ]){const r=run(...args);assert.equal(r.status,1,args.join(' '));assert.equal(r.stdout,'');}
   assert.deepEqual((await readdir(folder)).sort(),names);assert.deepEqual(await readFile(input),original);
 });
+
+test('CLI exact duplicate raw complete frames with hidden RGB identity, independent SHA and geometry, read-only deterministic JSON',async t=>{
+  const {folder,input}=await fixture(t);const width=11,height=7,data=new Uint8ClampedArray(width*height*4);data.fill(77);const cell=2,patterns=[0,1,0,2,1,2],frames=[];
+  for(let i=0;i<6;i++){const bytes=new Uint8ClampedArray([30,40,50,255,13+patterns[i],5,6,0,70,20,8,1,10,11,12,128]);frames.push(Buffer.from(bytes));const left=1+(i%3)*3,top=1+Math.floor(i/3)*3;for(let y=0;y<cell;y++)data.set(bytes.subarray(y*8,y*8+8),((top+y)*width+left)*4);}
+  const original=encodeRgbaPNG({width,height,data});await writeFile(input,original);const args=['--sprite-duplicates','2x2','--offset-x','1','--offset-y','1','--spacing-x','1','--spacing-y','1',input];
+  const result=run(...args);assert.equal(result.status,0,result.stderr);assert.equal(run(...args).stdout,result.stdout);const report=JSON.parse(result.stdout);
+  assert.equal(report.schemaVersion,1);assert.equal(report.scope,'sprite-complete-frame-duplicates-raw-decoded-rgba');assert.equal(report.sourceScope,'raw-decoded-rgba');assert.match(report.equality,/raw decoded/);
+  assert.deepEqual(report.groups.map(g=>g.members),[[0,2],[1,4],[3,5]]);const {createHash}=await import('node:crypto');assert.deepEqual(report.groups.map(g=>g.sha256),[0,1,3].map(i=>createHash('sha256').update(frames[i]).digest('hex')));
+  assert.equal(report.uniqueCount,3);assert.equal(report.duplicateCount,3);assert.equal(report.rawFrameBytes,96);assert.equal(report.uniqueRawBytes,48);assert.equal(report.estimatedAvoidableRawBytes,48);assert.match(report.estimateScope,/not a PNG or ZIP/);
+  assert.deepEqual(report.frames.map(f=>[f.frameIndex,f.rect.x,f.rect.y,f.representativeIndex]),[[0,1,1,0],[1,4,1,1],[2,7,1,0],[3,1,4,3],[4,4,4,1],[5,7,4,3]]);
+  assert.deepEqual(await readFile(input),original);assert.deepEqual(await readdir(folder),['input.png']);
+});
+test('CLI exact duplicate report true indexed decode, 512 bound and no duplicate distinct hidden raw values',async t=>{
+  const {folder,input}=await fixture(t);const indexed=join(folder,'indexed.png'),data=new Uint8ClampedArray(512*4);for(let i=0;i<512;i++)data.set([10+(i%2),20,30,0],i*4);await writeFile(indexed,Buffer.from(await (await encodeIndexedPNG({width:512,height:1,data})).arrayBuffer()));
+  const result=run('--sprite-duplicates','1x1',indexed);assert.equal(result.status,0,result.stderr);const report=JSON.parse(result.stdout);assert.equal(report.frameCount,512);assert.equal(report.uniqueCount,2);assert.equal(report.duplicateCount,510);assert.equal(report.frames[511].representativeIndex,1);assert.equal(report.groups[0].members.length,256);
+  await writeFile(input,encodeRgbaPNG({width:513,height:1,data:new Uint8ClampedArray(513*4)}));const over=run('--sprite-duplicates','1x1',input);assert.equal(over.status,1);assert.equal(over.stdout,'');
+});
+test('CLI duplicate report rejects unsafe paths, nonstatic PNG, unsupported flags and invalid geometry with zero writes',async t=>{
+  const {folder,input}=await fixture(t),bad=join(folder,'bad.png'),linked=join(folder,'linked.png'),animated=join(folder,'animated.png'),out=join(folder,'map.json');await writeFile(bad,'invalid');await symlink(input,linked);await writeFile(animated,png(1,1,8,6,[0,1,2,3,255],[chunk('acTL',Buffer.from([0,0,0,2,0,0,0,1]))]));
+  const before=(await readdir(folder)).sort();for(const args of [['--sprite-duplicates','1x1'],['--sprite-duplicates','1x1',input,bad],['--sprite-duplicates','0x1',input],['--sprite-duplicates','4x2',input],['--sprite-duplicates','1x1','-o',out,input],['--sprite-duplicates','1x1','--output-dir',folder,input],['--sprite-duplicates','1x1','--slice','1x1',input],['--sprite-duplicates','1x1','--sprite-hitboxes','1x1',input],['--sprite-duplicates','1x1','--audit',input],['--sprite-duplicates','1x1','--palette','pico-8',input],...[bad,linked,animated].map(p=>['--sprite-duplicates','1x1',p])]){const result=run(...args);assert.equal(result.status,1,JSON.stringify(args));assert.equal(result.stdout,'');}
+  assert.deepEqual((await readdir(folder)).sort(),before);
+});

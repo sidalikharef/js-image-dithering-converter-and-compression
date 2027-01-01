@@ -109,6 +109,7 @@ test('built landing showcases genuine current workflows and fits desktop/mobile 
   await expect(page.locator('#cli')).toContainText('Trim exact nonzero-alpha raw bounds or emit read-only reconstruction JSON.');
   await expect(page.locator('#cli')).toContainText('Replace one exact visible RGB');
   await expect(page.locator('#cli')).toContainText('Generate read-only exact complete-frame sprite pivot and collision rectangle metadata with optional overrides.');
+  await expect(page.locator('#cli')).toContainText('Analyze raw complete-frame duplicate groups, with exact uncompressed RGBA byte counts and no archive changes.');
   await expect(page.locator('#cli')).toContainText('complete-frame PNG + v1 JSON ZIP');
   await expect(page.locator('#cli')).toContainText('deterministic fixed-cell atlas ZIP');
   await expect(page.locator('#cli')).toContainText('selected complete sprite frames as lossless APNG with explicit forward, reverse or ping-pong order');

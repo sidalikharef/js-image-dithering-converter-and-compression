@@ -262,3 +262,10 @@ Run the tests with Node's built-in test runner:
 
     node --test tests/cli.test.mjs
 
+
+## Exact read-only raw sprite duplicate report
+
+    node tools/ditherrune-cli.mjs --sprite-duplicates 16x16 sheet.png
+    node tools/ditherrune-cli.mjs --sprite-duplicates 16x16 --offset-x 1 --offset-y 2 --spacing-x 1 --spacing-y 1 sheet.png
+
+Exactly one strict local static PNG, 32 MiB encoded / 4 MP / 8,192 px side bounds and ≤512 complete frames. Grid options share `--slice` geometry. All original raw decoded RGBA bytes participate, including hidden RGB at alpha zero and low alpha. The report groups SHA-256 candidates only after exact byte equality, first row-major member as representative. Output is deterministic JSON to stdout only (`scope: sprite-complete-frame-duplicates-raw-decoded-rgba`, `sourceScope: raw-decoded-rgba`); no image, palette, project or archive writes. Distinct from the editor's processed browser-read scope. Counts and estimated avoidable bytes refer only to uncompressed RGBA frame bytes, not actual PNG/ZIP savings. No automatic deduplication; output flags and other processing modes are rejected. See [sprite frame metadata](./sprite-frames.md#read-only-exact-duplicate-complete-frame-report).
