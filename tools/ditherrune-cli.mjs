@@ -14,6 +14,7 @@ import {validateAnimationRange,MIN_SPRITE_FPS,MAX_SPRITE_FPS} from '../src/edito
 import {encodeAnimatedPNG,validateAnimatedPNG,supportsAnimatedPNG,MAX_APNG_PLAYS} from '../src/export/animated-png.mjs';
 import {inspectAtlasPng,fitRawAtlasGrid,buildRawSpriteAtlas,createSpriteAtlasZip,MAX_ATLAS_FILE_BYTES,MAX_ATLAS_INPUT_BYTES,MAX_ATLAS_CELL_DIMENSION} from '../src/editor/sprite-atlas.mjs';
 import {replicateRgbaPixels} from '../src/export/pixel-upscale.mjs';
+import {planSpriteOutline,outlineDecodedLocalPNG} from '../src/export/sprite-outline.mjs';
 import {validateRecolorPair,recolorDecodedLocalPNG} from '../src/export/indexed-recolor.mjs';
 
 const MAX_FILES=64;
@@ -23,6 +24,7 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  node tools/ditherrune-cli.mjs [options] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --audit [--require-indexed] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --upscale N [-o FILE | --output-dir DIRECTORY] input.png [more.png ...]\n'+
+  '  node tools/ditherrune-cli.mjs --outline N --outline-color HEX [outline options] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --recolor HEX --replace-with HEX input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --slice WIDTHxHEIGHT [grid options] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --animate WIDTHxHEIGHT --start N --end N --fps N --plays N input.png\n'+
@@ -47,6 +49,10 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  --audit                    Read-only exact decoded PNG palette/alpha JSON to stdout\n'+
   '  --require-indexed          Audit only: exit nonzero if any PNG exceeds 256 RGBA entries\n'+
   '  --upscale N                Separate exact 2–8× raw RGBA PNG enlargement (no dither)\n'+
+  '  --outline N                Separate 1–4 px raw RGBA silhouette outline\n'+
+  '  --outline-color HEX        Required exact opaque six-digit RGB outline color\n'+
+  '  --outline-shape diamond|square Neighbor geometry (default diamond)\n'+
+  '  --outline-canvas pad|same   Pad each edge by thickness or retain extent (default pad)\n'+
   '  --recolor HEX              Exact existing visible RGB to replace (indexed output only)\n'+
   '  --replace-with HEX         Exact replacement RGB; requires --recolor\n'+
   '  --slice WIDTHxHEIGHT       Exact complete sprite cells as ZIP with v1 frames.json\n'+
@@ -68,7 +74,7 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  --alignment center|top-left Atlas cell alignment (default center)\n'+
   '  --                         End option parsing (for paths starting with -)\n\n'+
   'No existing files are overwritten. Up to 64 local PNG files per invocation.\n';
-const values=new Set(['--output','--output-dir','--palette','--palette-file','--algorithm','--format','--alpha','--background','--method','--strength','--ordered-strength','--matrix-size','--randomness','--seed','--upscale','--recolor','--replace-with','--slice','--offset-x','--offset-y','--spacing-x','--spacing-y','--columns','--cell-width','--cell-height','--gap','--padding','--alignment','--animate','--start','--end','--fps','--plays']);
+const values=new Set(['--output','--output-dir','--palette','--palette-file','--algorithm','--format','--alpha','--background','--method','--strength','--ordered-strength','--matrix-size','--randomness','--seed','--upscale','--outline','--outline-color','--outline-shape','--outline-canvas','--recolor','--replace-with','--slice','--offset-x','--offset-y','--spacing-x','--spacing-y','--columns','--cell-width','--cell-height','--gap','--padding','--alignment','--animate','--start','--end','--fps','--plays']);
 function fail(message){throw new Error(message);}
 function localPath(value){
   if(/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(value)||value.includes('\0'))fail('Only local filesystem paths are supported.');
@@ -215,6 +221,30 @@ async function upscaleFiles(options,files){
   }
   if(failures)process.exitCode=1;
 }
+const outlineOptions=['--outline-color','--outline-shape','--outline-canvas'];
+async function outlineFiles(options,files){
+  if([...options.keys()].some(key=>!['--outline','--output','--output-dir',...outlineOptions].includes(key)))
+    fail('--outline is a separate raw RGBA PNG operation; do not combine it with other processing, palette, format or audit options.');
+  if(!options.has('--outline-color'))fail('--outline requires --outline-color HEX.');
+  if(!files.length)fail('Provide at least one local PNG for --outline.');
+  const thickness=numberValue(options,'--outline',1,4,null,true),
+    shape=enumValue(options,'--outline-shape',['diamond','square'],'diamond'),
+    extent=enumValue(options,'--outline-canvas',['pad','same'],'pad');
+  const settings=planSpriteOutline(1,1,{thickness,shape,padded:extent==='pad',color:options.get('--outline-color')});
+  const suffix='.outline-'+thickness+'px-'+shape+'-'+extent+'-'+settings.color.slice(1);
+  const jobs=await prepareJobs(options,files,{suffix});
+  let failures=0;
+  for(const {input,output} of jobs){
+    try{
+      const image=decodePNG(await readBounded(input,MAX_PNG_BYTES));
+      const result=await outlineDecodedLocalPNG(image,settings);
+      const bytes=encodeRgbaPNG(result.image);
+      await publishExclusive(output,bytes);
+      console.log(input+' -> '+output+' ('+result.image.width+'x'+result.image.height+', '+result.outlinePixels+' outline pixels, '+bytes.length+' bytes)');
+    }catch(error){failures++;console.error('DitherRune: '+input+': '+error.message);}
+  }
+  if(failures)process.exitCode=1;
+}
 async function recolorFiles(options,files){
   if([...options.keys()].some(key=>!['--recolor','--replace-with','--output','--output-dir'].includes(key)))
     fail('--recolor is separate exact indexed color replacement; do not combine it with dithering, format, palette, upscale or audit options.');
@@ -344,6 +374,8 @@ async function main(){
   if(options.has('--audit'))return auditFiles(options,files);
   if(options.has('--require-indexed'))fail('--require-indexed requires --audit.');
   if(options.has('--upscale'))return upscaleFiles(options,files);
+  if(options.has('--outline'))return outlineFiles(options,files);
+  if(outlineOptions.some(key=>options.has(key)))fail('Outline color, shape and canvas options require --outline.');
   if(options.has('--recolor'))return recolorFiles(options,files);
   if(options.has('--replace-with'))fail('--replace-with requires --recolor.');
   if(options.has('--slice'))return sliceFiles(options,files);

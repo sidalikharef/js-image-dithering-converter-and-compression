@@ -580,3 +580,108 @@ test('CLI APNG explicit bounded range/controls, no incompatible mode, no unsuppo
   assert.deepEqual(await readFile(input),before);
   assert.ok((await readdir(folder)).every(name=>!name.includes('.tmp')));
 });
+
+function independentlyDecodeStaticRgba(bytes){
+  assert.deepEqual([...bytes.slice(0,8)],[137,80,78,71,13,10,26,10]);
+  let p=8,width,height;const parts=[],types=[];
+  while(p<bytes.length){
+    const length=bytes.readUInt32BE(p),type=bytes.subarray(p+4,p+8).toString(),data=bytes.subarray(p+8,p+8+length);
+    assert.equal(data.length,length);assert.equal(crc32(bytes.subarray(p+4,p+8+length)),bytes.readUInt32BE(p+8+length));types.push(type);
+    if(type==='IHDR'){width=data.readUInt32BE(0);height=data.readUInt32BE(4);assert.deepEqual([...data.slice(8)],[8,6,0,0,0]);}
+    else if(type==='IDAT')parts.push(data);
+    else if(type==='IEND'){assert.equal(length,0);assert.equal(p+12,bytes.length);}
+    else assert.fail('Unexpected chunk '+type);
+    p+=12+length;
+  }
+  assert.equal(types[0],'IHDR');assert.equal(types.at(-1),'IEND');
+  const inflated=inflateSync(Buffer.concat(parts)),stride=width*4+1,output=new Uint8ClampedArray(width*height*4);
+  assert.equal(inflated.length,stride*height);
+  for(let y=0;y<height;y++){
+    const filter=inflated[y*stride];assert.ok(filter===0||filter===1);
+    for(let x=0;x<width*4;x++){
+      const i=y*width*4+x,left=filter===1&&x>=4?output[i-4]:0;
+      output[i]=(inflated[y*stride+1+x]+left)&255;
+    }
+  }
+  return {width,height,data:output};
+}
+function bruteRawOutline(image,thickness,shape,padded,rgb){
+  const pad=padded?thickness:0,width=image.width+pad*2,height=image.height+pad*2,data=new Uint8ClampedArray(width*height*4);
+  const sample=(x,y)=>x>=0&&x<image.width&&y>=0&&y<image.height?image.data.subarray((y*image.width+x)*4,(y*image.width+x)*4+4):[0,0,0,0];
+  let count=0;
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+    let pixel=sample(x-pad,y-pad);
+    if(pixel[3]===0){
+      let occupied=false;
+      for(let dy=-thickness;dy<=thickness;dy++)for(let dx=-thickness;dx<=thickness;dx++){
+        if(shape==='diamond'&&Math.abs(dx)+Math.abs(dy)>thickness)continue;
+        if(sample(x-pad+dx,y-pad+dy)[3]>0)occupied=true;
+      }
+      if(occupied){pixel=[...rgb,255];count++;}
+    }
+    data.set(pixel,(y*width+x)*4);
+  }
+  return {image:{width,height,data},count};
+}
+test('CLI outline exact independent RGBA PNG CRC/zlib and silhouette geometry, raw hidden/low alpha from RGBA and indexed inputs',async t=>{
+  const {folder}=await fixture(t),source=join(folder,'sprite.v2.png'),indexed=join(folder,'indexed.png');
+  const width=11,height=9,data=new Uint8ClampedArray(width*height*4);
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++)data.set([x*13+1,y*17+2,(x+y)*9+3,0],(y*width+x)*4);
+  for(const [x,y,alpha] of [[0,0,1],[5,4,2],[6,4,128],[10,8,255]])data[(y*width+x)*4+3]=alpha;
+  const original={width,height,data},raw=encodeRgbaPNG(original),idx=Buffer.from(await (await encodeIndexedPNG(original)).arrayBuffer());
+  await writeFile(source,raw);await writeFile(indexed,idx);
+  for(const [n,shape,extent] of [[1,'diamond','pad'],[2,'square','same'],[3,'diamond','same'],[4,'square','pad']]){
+    const flags=['--outline',String(n),'--outline-color','#a1b2C3','--outline-shape',shape,'--outline-canvas',extent];
+    const result=run(...flags,source,indexed);assert.equal(result.status,0,result.stderr);
+    const expected=bruteRawOutline(original,n,shape,extent==='pad',[161,178,195]);
+    const suffix='.outline-'+n+'px-'+shape+'-'+extent+'-A1B2C3.png';
+    const bytes=await readFile(join(folder,'sprite.v2'+suffix)),indexedOutput=await readFile(join(folder,'indexed'+suffix));
+    assert.deepEqual(bytes,indexedOutput);assert.deepEqual(independentlyDecodeStaticRgba(bytes),expected.image);
+    assert.deepEqual(decodePNG(bytes),expected.image);
+    assert.match(result.stdout,new RegExp(expected.count+' outline pixels'));
+    assert.equal(run(...flags,source).status,1);assert.deepEqual(await readFile(join(folder,'sprite.v2'+suffix)),bytes);
+  }
+  assert.deepEqual(await readFile(source),raw);assert.deepEqual(await readFile(indexed),idx);
+});
+test('CLI outline empty, opaque and unmatched hidden bytes, explicit output and batch directory',async t=>{
+  const {folder}=await fixture(t),empty=join(folder,'empty.png'),opaque=join(folder,'opaque.png'),explicit=join(folder,'explicit.png');
+  const allTransparent={width:3,height:2,data:new Uint8ClampedArray([11,22,33,0,44,55,66,0,77,88,99,0,101,102,103,0,104,105,106,0,107,108,109,0])};
+  const allOpaque={width:3,height:2,data:allTransparent.data.slice()};for(let i=3;i<allOpaque.data.length;i+=4)allOpaque.data[i]=255;
+  await writeFile(empty,encodeRgbaPNG(allTransparent));await writeFile(opaque,encodeRgbaPNG(allOpaque));
+  const target=join(folder,'results');await import('node:fs/promises').then(fs=>fs.mkdir(target));
+  const flags=['--outline','2','--outline-color','#C7F31B'];
+  let result=run(...flags,'--output-dir',target,empty,opaque);assert.equal(result.status,0,result.stderr);
+  for(const [name,image] of [['empty',allTransparent],['opaque',allOpaque]]){
+    const expected=bruteRawOutline(image,2,'diamond',true,[199,243,27]);
+    const decoded=independentlyDecodeStaticRgba(await readFile(join(target,name+'.outline-2px-diamond-pad-C7F31B.png')));
+    assert.deepEqual(decoded,expected.image);assert.equal(expected.count>0,name==='opaque');
+  }
+  result=run(...flags,'--outline-canvas','same','-o',explicit,opaque);assert.equal(result.status,0,result.stderr);
+  assert.deepEqual(independentlyDecodeStaticRgba(await readFile(explicit)),allOpaque);assert.match(result.stdout,/0 outline pixels/);
+});
+test('CLI outline rejects bounds, conflicts, malformed/animated/symlink inputs and output overwrite; valid siblings still complete',async t=>{
+  const {folder,input}=await fixture(t),bad=join(folder,'bad.png'),linked=join(folder,'linked.png'),large=join(folder,'large.png'),wide=join(folder,'wide.png'),animated=join(folder,'animated.png'),out=join(folder,'out.png');
+  const before=await readFile(input);await writeFile(bad,'invalid');await symlink(input,linked);
+  await writeFile(large,encodeRgbaPNG({width:2000,height:2000,data:new Uint8ClampedArray(4_000_000*4)}));
+  await writeFile(wide,encodeRgbaPNG({width:8192,height:1,data:new Uint8ClampedArray(8192*4)}));
+  await writeFile(animated,png(1,1,8,6,[0,1,2,3,255],[chunk('acTL',Buffer.from([0,0,0,2,0,0,0,0]))]));
+  const flags=['--outline','1','--outline-color','#C7F31B'];
+  for(const args of [
+    ['--outline','1',input],['--outline-color','#C7F31B',input],['--outline-shape','square',input],
+    ['--outline','0','--outline-color','#C7F31B',input],['--outline','5','--outline-color','#C7F31B',input],
+    ['--outline','1.5','--outline-color','#C7F31B',input],['--outline','1','--outline-color','#ABC',input],
+    ['--outline','1','--outline-color','#ABCDEF00',input],
+    [...flags,'--outline-shape','circle',input],[...flags,'--outline-canvas','crop',input],
+    [...flags,'--audit',input],[...flags,'--upscale','2',input],[...flags,'--palette','pico-8',input],
+    [...flags,'--format','indexed',input],[...flags,'--slice','1x1',input],[...flags,'--atlas',input],
+    [...flags,'-o',input,input],[...flags,'-o',out,input,bad],[...flags,input,input],
+    [...flags,'--output-dir',folder,'-o',out,input],[...flags,'https://example.invalid/a.png']
+  ])assert.equal(run(...args).status,1,args.join(' '));
+  assert.ok(!(await readdir(folder)).includes('out.png'));
+  const mixed=run(...flags,bad,linked,large,wide,animated,input);assert.equal(mixed.status,1);
+  assert.match(mixed.stderr,/Invalid PNG signature/);assert.match(mixed.stderr,/Not a regular file/);
+  assert.match(mixed.stderr,/4 MP/);assert.match(mixed.stderr,/8,192 px/);assert.match(mixed.stderr,/Animated PNG/);
+  for(const stem of ['bad','linked','large','wide','animated'])assert.ok(!(await readdir(folder)).includes(stem+'.outline-1px-diamond-pad-C7F31B.png'));
+  assert.ok((await readdir(folder)).includes('input.outline-1px-diamond-pad-C7F31B.png'));
+  assert.deepEqual(await readFile(input),before);assert.ok((await readdir(folder)).every(n=>!n.includes('.tmp')));
+});

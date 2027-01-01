@@ -32,6 +32,19 @@ Every decoded local RGBA pixel becomes an exact N×N block, including low and ze
 
 Choose an integer factor 2 through 8. The enlarged output must fit the CLI's stricter 4 MP and 8,192 px-per-side limits **before** allocating the destination; the editor's separate browser upscale has a different limit. The default filename is input.upscaled-Nx.png; use the existing -o or --output-dir rules and exclusive publication to preserve existing files. Source regular-file/32 MiB/4 MP/8,192 px/64-file decoder limits still apply. Incompatible dithering, format, palette and audit options are rejected instead of silently changing the result. Independent failures return nonzero without preventing valid siblings.
 
+## Exact raw silhouette outline
+
+Add a 1–4 px opaque outline to transparency around a decoded local PNG, preserving every existing nonzero-alpha pixel and unpainted transparent RGB byte exactly:
+
+    node tools/ditherrune-cli.mjs --outline 2 --outline-color '#C7F31B' sprite.png
+    node tools/ditherrune-cli.mjs --outline 4 --outline-color '#123456' --outline-shape square --outline-canvas same -o outlined.png sprite.png
+    mkdir -p outlined
+    node tools/ditherrune-cli.mjs --outline 1 --outline-color '#FF00AA' --output-dir outlined sprite-*.png
+
+The required color is an exact six-digit HEX RGB; quote it in the shell. The --outline-shape diamond option (default) uses Manhattan distance to the closest nonzero-alpha source pixel; square uses Chebyshev distance. Only original alpha-zero or new padding pixels within the chosen thickness are filled, at alpha 255; existing nonzero-alpha pixels including alpha 1/2 are never overwritten. Unpainted alpha-zero pixels retain their hidden RGB; new untouched padding is transparent black. The --outline-canvas pad option (default) adds the thickness to each edge; same retains original dimensions and may clip the outline. An entirely transparent image has no outline; a fully opaque image only gains an outline if padded.
+
+The output is separate lossless 8-bit RGBA PNG (type 6) regardless of input indexed/RGBA type. No dither, interpolation, alpha flattening or source-file modification. Source and output must fit strict 4 MP and 8,192 px per side; the padded output is checked before allocation. Existing source 32 MiB/64-file regular static PNG limits, no overwrite, exclusive publication and independent failure handling apply. Default filename is input.outline-Npx-SHAPE-EXTENT-RRGGBB.png, e.g. input.outline-2px-diamond-pad-C7F31B.png. Color, shape and canvas flags require --outline, and other processing/audit/format options cannot be combined.
+
 ## Exact selective indexed color replacement
 
 For an existing indexed-compatible asset, replace one exact, visible RGB value without re-dithering or changing any alpha/nonmatching bytes:

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {planSpriteOutline,outlineDistances} from '../src/export/sprite-outline.mjs';
+import {planSpriteOutline,outlineDistances,outlineDecodedLocalPNG} from '../src/export/sprite-outline.mjs';
 
 test('outline plans validate all geometry and cap allocations before reading',()=>{
   assert.deepEqual(planSpriteOutline(4,3,{thickness:2}),{width:4,height:3,thickness:2,shape:'diamond',padded:true,pad:2,color:'#C7F31B',outputWidth:8,outputHeight:7,pixels:56});
@@ -39,4 +39,14 @@ test('large striped mask progress is bounded and abort stops further reads',asyn
   let invalidReads=0;
   await assert.rejects(()=>outlineDistances({...plan,width:9000},()=>{invalidReads++;}),RangeError);
   assert.equal(invalidReads,0);
+});
+
+test('raw sibling preserves untouched data and rejects bad lengths and cancellation before publication',async()=>{
+  const image={width:3,height:1,data:new Uint8ClampedArray([12,34,56,1,1,2,3,0,77,88,99,0])};
+  const before=image.data.slice(),r=await outlineDecodedLocalPNG(image,{thickness:1,padded:false,color:'#ABCDEF'});
+  assert.deepEqual([...r.image.data],[12,34,56,1,171,205,239,255,77,88,99,0]);
+  assert.equal(r.outlinePixels,1);assert.deepEqual(image.data,before);
+  await assert.rejects(()=>outlineDecodedLocalPNG({...image,data:new Uint8Array(4)},{}),RangeError);
+  const controller=new AbortController();
+  await assert.rejects(()=>outlineDecodedLocalPNG(image,{thickness:1,padded:false},{signal:controller.signal,yieldControl:async()=>controller.abort()}),{name:'AbortError'});
 });
