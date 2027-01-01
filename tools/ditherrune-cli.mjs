@@ -16,6 +16,7 @@ import {encodeAnimatedPNG,validateAnimatedPNG,supportsAnimatedPNG,MAX_APNG_PLAYS
 import {inspectAtlasPng,fitRawAtlasGrid,buildRawSpriteAtlas,createSpriteAtlasZip,MAX_ATLAS_FILE_BYTES,MAX_ATLAS_INPUT_BYTES,MAX_ATLAS_CELL_DIMENSION} from '../src/editor/sprite-atlas.mjs';
 import {replicateRgbaPixels} from '../src/export/pixel-upscale.mjs';
 import {planSpriteOutline,outlineDecodedLocalPNG} from '../src/export/sprite-outline.mjs';
+import {buildPaletteTexture,paletteTextureManifest} from '../src/export/palette-texture.mjs';
 import {validateRecolorPair,recolorDecodedLocalPNG} from '../src/export/indexed-recolor.mjs';
 
 const MAX_FILES=64;
@@ -25,6 +26,8 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  node tools/ditherrune-cli.mjs [options] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --audit [--require-indexed] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --tile-audit [--require-matching-edges] input.png [more.png ...]\n'+
+  '  node tools/ditherrune-cli.mjs --palette-texture --palette ID -o texture.png [texture options]\n'+
+  '  node tools/ditherrune-cli.mjs --palette-texture-map --palette-file palette.gpl [texture options]\n'+
   '  node tools/ditherrune-cli.mjs --upscale N [-o FILE | --output-dir DIRECTORY] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --outline N --outline-color HEX [outline options] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --recolor HEX --replace-with HEX input.png [more.png ...]\n'+
@@ -52,6 +55,11 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  --require-indexed          Audit only: exit nonzero if any PNG exceeds 256 RGBA entries\n'+
   '  --tile-audit               Read-only exact opposite-edge PNG report (bounded coordinates)\n'+
   '  --require-matching-edges   Tile audit only: exit nonzero on any opposite-edge mismatch\n'+
+  '  --palette-texture          Exact palette-only RGBA PNG; explicit palette and -o required\n'+
+  '  --palette-texture-map      Read-only palette texture coordinates JSON to stdout\n'+
+  '  --texture-layout horizontal|vertical|grid Texture geometry (default grid)\n'+
+  '  --texture-cell N           Square swatch size in pixels (1–32, default 16)\n'+
+  '  --texture-columns N        Requested grid columns (2–16, grid only, default 4)\n'+
   '  --upscale N                Separate exact 2–8× raw RGBA PNG enlargement (no dither)\n'+
   '  --outline N                Separate 1–4 px raw RGBA silhouette outline\n'+
   '  --outline-color HEX        Required exact opaque six-digit RGB outline color\n'+
@@ -78,7 +86,7 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  --alignment center|top-left Atlas cell alignment (default center)\n'+
   '  --                         End option parsing (for paths starting with -)\n\n'+
   'No existing files are overwritten. Up to 64 local PNG files per invocation.\n';
-const values=new Set(['--output','--output-dir','--palette','--palette-file','--algorithm','--format','--alpha','--background','--method','--strength','--ordered-strength','--matrix-size','--randomness','--seed','--upscale','--outline','--outline-color','--outline-shape','--outline-canvas','--recolor','--replace-with','--slice','--offset-x','--offset-y','--spacing-x','--spacing-y','--columns','--cell-width','--cell-height','--gap','--padding','--alignment','--animate','--start','--end','--fps','--plays']);
+const values=new Set(['--output','--output-dir','--palette','--palette-file','--algorithm','--format','--alpha','--background','--method','--strength','--ordered-strength','--matrix-size','--randomness','--seed','--upscale','--outline','--outline-color','--outline-shape','--outline-canvas','--texture-layout','--texture-cell','--texture-columns','--recolor','--replace-with','--slice','--offset-x','--offset-y','--spacing-x','--spacing-y','--columns','--cell-width','--cell-height','--gap','--padding','--alignment','--animate','--start','--end','--fps','--plays']);
 function fail(message){throw new Error(message);}
 function localPath(value){
   if(/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(value)||value.includes('\0'))fail('Only local filesystem paths are supported.');
@@ -97,7 +105,7 @@ function parseArgs(args){
       const value=args[++i];
       if(value===undefined||value.startsWith('-'))fail('Missing value for '+key+'.');
       options.set(key,value);
-    }else if(['--help','--list-algorithms','--list-palettes','--serpentine','--audit','--require-indexed','--tile-audit','--require-matching-edges','--atlas'].includes(key))options.set(key,true);
+    }else if(['--help','--list-algorithms','--list-palettes','--serpentine','--audit','--require-indexed','--tile-audit','--require-matching-edges','--palette-texture','--palette-texture-map','--atlas'].includes(key))options.set(key,true);
     else fail('Unknown option: '+arg);
   }
   if(files.length>MAX_FILES)fail('At most 64 input files are allowed.');
@@ -137,17 +145,19 @@ async function readBounded(path,limit){
     return buffer.subarray(0,offset);
   }finally{await handle.close();}
 }
-async function loadPalette(options){
+async function loadPaletteDefinition(options,{useFileName=false}={}){
   if(options.has('--palette')&&options.has('--palette-file'))fail('Choose either --palette or --palette-file, not both.');
-  if(!options.has('--palette-file'))return getPalette(options.get('--palette')??'black-white').colors;
+  if(!options.has('--palette-file'))return getPalette(options.get('--palette')??'black-white');
   const path=localPath(options.get('--palette-file'));
   const format=detectPaletteFormat(path),json=extname(path).toLowerCase()==='.json';
   if(!format&&!json)fail('Unsupported palette file extension.');
   const bytes=await readBounded(path,json?64*1024:MAX_PALETTE_TEXT_BYTES);
   let text;
   try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{fail('Palette file must be valid UTF-8.');}
-  return (json?parsePaletteJSON(text):importPaletteText(text,format)).colors;
+  const name=useFileName?(basename(path,extname(path)).trim().slice(0,64)||'Imported palette'):'Imported palette';
+  return json?parsePaletteJSON(text):importPaletteText(text,format,{name});
 }
+async function loadPalette(options){return (await loadPaletteDefinition(options)).colors;}
 async function ensureAbsent(path){
   try{await lstat(path);}catch(error){if(error.code==='ENOENT')return;throw error;}
   fail('Output already exists (not overwritten): '+path);
@@ -206,6 +216,34 @@ async function auditFiles(options,files){
   // Nothing is written by the CLI: callers can redirect stdout themselves.
   process.stdout.write(JSON.stringify({schemaVersion:1,mode:'palette-audit',requireIndexed,files:reports},null,2)+'\n');
   if(failures)process.exitCode=1;
+}
+const paletteTextureOptions=['--texture-layout','--texture-cell','--texture-columns'];
+async function paletteTextureFile(options,files){
+  const mapOnly=options.has('--palette-texture-map'),mode=mapOnly?'--palette-texture-map':'--palette-texture';
+  if([...options.keys()].some(key=>![mode,'--palette','--palette-file',...paletteTextureOptions,...(mapOnly?[]:['--output'])].includes(key)))
+    fail(mode+' is a separate palette-only operation; do not combine it with conversion, audit or other output modes.');
+  if(files.length)fail(mode+' accepts no image or positional input; choose an explicit palette.');
+  if(!options.has('--palette')&&!options.has('--palette-file'))fail(mode+' requires --palette ID or --palette-file FILE.');
+  if(options.has('--palette')&&options.has('--palette-file'))fail('Choose either --palette or --palette-file, not both.');
+  const layout=enumValue(options,'--texture-layout',['horizontal','vertical','grid'],'grid');
+  if(layout!=='grid'&&options.has('--texture-columns'))fail('--texture-columns is only valid with grid layout.');
+  const settings={layout,cellSize:numberValue(options,'--texture-cell',1,32,16,true),columns:numberValue(options,'--texture-columns',2,16,4,true)};
+  let output;
+  if(!mapOnly){
+    if(!options.has('--output'))fail('--palette-texture requires an explicit -o .png output path.');
+    output=localPath(options.get('--output'));
+    if(extname(output).toLowerCase()!=='.png')fail('Output path must end in .png.');
+    await ensureAbsent(output);
+    if(!(await stat(dirname(output))).isDirectory())fail('Output directory must exist: '+dirname(output));
+  }
+  const palette=await loadPaletteDefinition(options,{useFileName:true});
+  if(mapOnly){
+    process.stdout.write(JSON.stringify(paletteTextureManifest(palette.colors,settings,palette.name),null,2)+'\n');
+    return;
+  }
+  const result=buildPaletteTexture(palette.colors,settings),bytes=encodeRgbaPNG(result.image);
+  await publishExclusive(output,bytes);
+  console.log(output+' ('+result.plan.width+'x'+result.plan.height+', '+result.plan.entries.length+' palette colors, '+result.plan.unusedCells+' unused cells, '+bytes.length+' bytes)');
 }
 async function tileAuditFiles(options,files){
   if([...options.keys()].some(key=>!['--tile-audit','--require-matching-edges'].includes(key)))
@@ -399,6 +437,8 @@ async function main(){
     else for(const item of listPalettes())console.log(item.id+'\t'+item.colorCount+' colors\t'+item.name);
     return;
   }
+  if(options.has('--palette-texture')||options.has('--palette-texture-map'))return paletteTextureFile(options,files);
+  if(paletteTextureOptions.some(key=>options.has(key)))fail('Texture geometry options require --palette-texture or --palette-texture-map.');
   if(options.has('--audit'))return auditFiles(options,files);
   if(options.has('--tile-audit'))return tileAuditFiles(options,files);
   if(options.has('--require-matching-edges'))fail('--require-matching-edges requires --tile-audit.');
