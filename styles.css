@@ -860,3 +860,14 @@ button:disabled { cursor:not-allowed; }
 .contrast-dialog .sprite-actions button { min-height:40px; }
 .contrast-dialog a { color:var(--color-accent-foreground); }
 @media(max-width:640px){.contrast-workspace{grid-template-columns:minmax(0,1fr);gap:10px;} .contrast-candidates{grid-template-columns:repeat(2,minmax(0,1fr));} .contrast-dialog .sprite-actions{justify-content:stretch;} .contrast-dialog .sprite-actions button{flex:1 1 auto;} }
+
+.batch-sheet-dialog { width:min(1020px,calc(100vw - 28px)); }
+.batch-sheet-list { margin:10px 0;max-height:260px;overflow:auto; }
+#batchSheetItems { display:grid;gap:4px; }
+.batch-sheet-choice { min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:7px;align-items:center;padding:6px;border:1px solid var(--color-border);border-radius:5px;color:var(--color-text);font-size:11px;cursor:pointer; }
+.batch-sheet-choice input { accent-color:var(--color-accent); }
+.batch-sheet-choice span,.batch-sheet-choice small { overflow-wrap:anywhere; }
+.batch-sheet-choice small { color:var(--color-text-muted);font-size:10px; }
+.batch-sheet-preview { min-height:200px; }
+.batch-sheet-dialog .sprite-actions button { min-height:40px; }
+@media(max-width:640px){.batch-sheet-choice{grid-template-columns:auto minmax(0,1fr);} .batch-sheet-choice small{grid-column:2;} .batch-sheet-dialog .sprite-actions{justify-content:stretch;} .batch-sheet-dialog .sprite-actions button{flex:1 1 auto;} }

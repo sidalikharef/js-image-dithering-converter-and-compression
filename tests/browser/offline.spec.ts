@@ -182,6 +182,18 @@ for (const [name, url] of [['playground','/dist/playground/?sample=1'],['pages',
     await page.locator('#download').click();
     const file=await downloaded;
     expect(readFileSync(await file.path())[25]).toBe(3);
+    if(name==='playground'){
+      await page.locator('#openBatch').click();
+      await page.locator('#batchFormat').selectOption('png');
+      await page.locator('#batchFiles').setInputFiles({name:'private-sheet.png',mimeType:'image/png',buffer:readFileSync('assets/sample-art.png')});
+      await page.locator('#batchStart').click();await expect(page.locator('#batchStatus')).toContainText('1 completed');
+      await page.locator('#batchContactOpen').click();await expect(page.locator('#batchSheetEligibility')).toContainText('1 with both previews');
+      await page.locator('#batchSheetBuild').click();await expect(page.locator('#batchSheetDownload')).toBeEnabled();
+      const sheetEvent=page.waitForEvent('download');await page.locator('#batchSheetDownload').click();
+      const sheet=await sheetEvent;expect(sheet.suggestedFilename()).toBe('ditherrune-batch-contact-sheet.png');
+      const png=readFileSync(await sheet.path());expect(png.readUInt32BE(16)).toBe(252);expect(png.readUInt32BE(20)).toBe(214);
+      await page.locator('#batchSheetClose').click();await page.locator('#batchClose').click();
+    }
     const cacheAfter=await page.evaluate(async()=> (await Promise.all((await caches.keys()).map(async name=>(await (await caches.open(name)).keys()).map(r=>r.url)))).flat());
     expect(cacheAfter).toEqual(cached);
     expect(await page.evaluate(()=>fetch('not-a-cached-resource').then(()=>false,()=>true))).toBeTruthy();

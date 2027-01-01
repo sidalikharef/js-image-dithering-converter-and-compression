@@ -21,6 +21,7 @@ import {encodeCanvas, detectExportCapabilities, EXPORT_FORMATS} from './src/expo
 import {findClosestTargetSize, parseTargetBytes} from './src/export/target-size.mjs';
 import {safeOutputFilename} from './src/export/filename.mjs';
 import {BatchQueue} from './src/batch/batch-queue.mjs';
+import {makeContactThumbnail,planBatchContactSheet,buildBatchContactSheet,contactSheetBasename} from './src/batch/contact-sheet.mjs';
 import {createStoredZip} from './src/batch/zip-writer.mjs';
 import {ResourceManager} from './src/utilities/resource-manager.mjs';
 import {DEFAULT_GEOMETRY, applyGeometryOperation, geometryLabel, isIdentityGeometry, transformedDimensions, validateGeometry, cropBounds, cropFromPixels, centeredCrop} from './src/editor/transforms.mjs';
@@ -88,6 +89,8 @@ const processor = createImageProcessor({onExecutionMode:mode=>{
 const jobScheduler = new JobScheduler({concurrency:2});
 let batchQueue = null;
 const batchObjectUrls = new Map();
+const batchContactThumbs = new Map();
+let batchSheetRun=null,batchSheetResult=null,batchSheetSnapshot=[],batchSheetSelected=new Set();
 let batchRetainedOutputBytes=0;
 let batchZipBusy=false;
 const batchOutputReservations=new Map();
@@ -1632,6 +1635,7 @@ function renderBatchQueue(items,summary) {
     $('batchStatus').textContent=`Batch finished · ${summary.completed} completed · ${summary.failed} failed · ${summary.cancelled} cancelled.`;
   }
   $('batchDownloadZip').disabled=batchZipBusy||summary.completed===0;
+  $('batchContactOpen').disabled=batchZipBusy||!!batchSheetRun||summary.completed===0;
   $('batchClearFinished').disabled=batchZipBusy||summary.completed+summary.failed+summary.cancelled===0;
   const list=$('batchList');
   const previousFocus=document.activeElement?.closest?.('[data-batch-action]');
@@ -1688,19 +1692,23 @@ function renderBatchQueue(items,summary) {
 
 async function makeBatchThumbnail(item,image,signal) {
   if(batchObjectUrls.has(item.id)||signal.aborted)return;
-  let canvas;
   try {
-    const scale=Math.min(1,96/image.width,72/image.height);
-    canvas=document.createElement('canvas');
-    canvas.width=Math.max(1,Math.round(image.width*scale));
-    canvas.height=Math.max(1,Math.round(image.height*scale));
-    const context=canvas.getContext('2d');if(!context)return;
-    context.drawImage(image,0,0,canvas.width,canvas.height);
-    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
-    if(blob&&!signal.aborted)batchObjectUrls.set(item.id,resources.createObjectURL(blob));
+    const sourceThumb=await makeContactThumbnail(image,{signal});
+    if(signal.aborted)return;
+    batchContactThumbs.set(item.id,{source:sourceThumb});
+    batchObjectUrls.set(item.id,resources.createObjectURL(sourceThumb.blob));
   }catch {
-    // A thumbnail is optional; decoding and actual output remain authoritative.
-  }finally{if(canvas)canvas.width=canvas.height=1;}
+    // Optional thumbnail failure never invalidates an actual completed export.
+  }
+}
+async function makeBatchProcessedThumbnail(item,canvas,signal){
+  if(signal.aborted)return;
+  const pair=batchContactThumbs.get(item.id);
+  if(!pair?.source)return;
+  try{
+    const processed=await makeContactThumbnail(canvas,{signal,smoothing:false});
+    if(!signal.aborted)batchContactThumbs.set(item.id,{source:pair.source,processed});
+  }catch{ /* Thumbnail proof is optional. Keep the completed output. */ }
 }
 
 batchQueue=new BatchQueue({
@@ -1739,12 +1747,20 @@ batchQueue=new BatchQueue({
       onProgress({stage:'encoding'});
       const encodingStarted=performance.now();
       const blob=await encodeCanvas(outputCanvas,settings.format,settings.quality,{background:settings.jpegBackground});
+      const encodingMs=performance.now()-encodingStarted;
+      if(signal.aborted)throw new DOMException('Batch item cancelled.','AbortError');
+      if(batchRetainedOutputBytes+blob.size>256*1024*1024)throw new Error('Batch output memory limit reached (256 MiB). Download and clear finished results before continuing.');
+      // Use the existing rendered canvas, not a new full-file decode. This is
+      // a processed preview before final file encoding/compositing, not a
+      // proof of lossy compression. Reserve actual output only after the
+      // optional small thumbnail has settled and cancellation is checked.
+      await makeBatchProcessedThumbnail(item,outputCanvas,signal);
       if(signal.aborted)throw new DOMException('Batch item cancelled.','AbortError');
       if(batchRetainedOutputBytes+blob.size>256*1024*1024)throw new Error('Batch output memory limit reached (256 MiB). Download and clear finished results before continuing.');
       batchRetainedOutputBytes+=blob.size;
       batchOutputReservations.set(item.id,blob.size);
       return {blob,width:rendered.dimensions.width,height:rendered.dimensions.height,
-        durationMs:performance.now()-started,encodingMs:performance.now()-encodingStarted};
+        durationMs:performance.now()-started,encodingMs};
     }finally{
       image?.close?.();
       if(outputCanvas)outputCanvas.width=outputCanvas.height=1;
@@ -1755,6 +1771,11 @@ batchQueue=new BatchQueue({
     const current=new Map(items.map(item=>[item.id,item]));
     for(const [id,url] of batchObjectUrls)if(!current.has(id)){
       resources.revokeObjectURL(url);batchObjectUrls.delete(id);
+    }
+    for(const [id,pair] of batchContactThumbs){
+      const item=current.get(id);
+      if(!item)batchContactThumbs.delete(id);
+      else if((item.status==='failed'||item.status==='cancelled')&&!item.output&&pair.processed)batchContactThumbs.set(id,{source:pair.source});
     }
     for(const [id,size] of batchOutputReservations){
       const item=current.get(id);
@@ -1818,6 +1839,104 @@ $('batchDownloadZip').addEventListener('click',async()=>{
     batchZipBusy=false;renderBatchQueue(batchQueue.items,batchQueue.summary());
     $('batchStatus').textContent=archiveStatus;
   }
+});
+const batchSheetDialog=$('batchSheetDialog');
+function clearBatchSheetResult(){
+  batchSheetResult=null;$('batchSheetDownload').disabled=true;
+  $('batchSheetPreview').width=$('batchSheetPreview').height=1;
+  $('batchSheetFrame').hidden=true;$('batchSheetPlaceholder').hidden=false;
+}
+function updateBatchSheetPlan(){
+  let selected=batchSheetSelected.size;
+  $('batchSheetSelectionCount').textContent=`${selected} of ${batchSheetSnapshot.length} eligible thumbnail pairs selected.`;
+  $('batchSheetColumns').disabled=!!batchSheetRun;
+  $('batchSheetList').disabled=!!batchSheetRun;
+  $('batchSheetSelectAll').disabled=!!batchSheetRun||!batchSheetSnapshot.length||selected===batchSheetSnapshot.length;
+  $('batchSheetSelectNone').disabled=!!batchSheetRun||!selected;
+  try{
+    const plan=planBatchContactSheet(selected,Number($('batchSheetColumns').value));
+    $('batchSheetDimensions').textContent=`${plan.width} × ${plan.height} px · ${plan.columns} column${plan.columns===1?'':'s'} · ${plan.rows} row${plan.rows===1?'':'s'}`;
+    $('batchSheetBuild').disabled=!!batchSheetRun;
+  }catch(error){$('batchSheetDimensions').textContent=selected?error.message:'Select at least one pair.';$('batchSheetBuild').disabled=true;}
+}
+function renderBatchSheetSelection(){
+  const list=$('batchSheetItems');list.replaceChildren();
+  for(const e of batchSheetSnapshot){
+    const row=document.createElement('label');row.className='batch-sheet-choice';
+    const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=batchSheetSelected.has(e.id);
+    checkbox.dataset.itemId=e.id;checkbox.setAttribute('aria-label','Include '+contactSheetBasename(e.name));
+    const name=document.createElement('span');name.textContent=contactSheetBasename(e.name);
+    const sizes=document.createElement('small');sizes.textContent=`${e.source.width}×${e.source.height} → ${e.processed.width}×${e.processed.height}`;
+    row.append(checkbox,name,sizes);list.append(row);
+    checkbox.addEventListener('change',()=>{
+      if(checkbox.checked)batchSheetSelected.add(e.id);else batchSheetSelected.delete(e.id);
+      clearBatchSheetResult();$('batchSheetStatus').textContent='Selection changed. Build a new sheet.';updateBatchSheetPlan();
+    });
+  }
+}
+function closeBatchSheet(){
+  batchSheetRun?.abort('Contact sheet closed.');clearBatchSheetResult();batchSheetSnapshot=[];batchSheetSelected.clear();
+  if(batchSheetDialog.open)batchSheetDialog.close();
+}
+$('batchContactOpen').addEventListener('click',()=>{
+  if(batchZipBusy||batchSheetRun)return;
+  const completed=batchQueue.items.filter(item=>item.status==='completed'&&item.output);
+  batchSheetSnapshot=completed.flatMap(item=>{
+    const pair=batchContactThumbs.get(item.id);
+    return pair?.source&&pair?.processed?[{id:item.id,name:item.name,source:pair.source,processed:pair.processed}]:[];
+  });
+  batchSheetSelected=new Set(batchSheetSnapshot.map(e=>e.id));
+  clearBatchSheetResult();renderBatchSheetSelection();
+  $('batchSheetEligibility').textContent=`${completed.length} completed result${completed.length===1?'':'s'} at opening · ${batchSheetSnapshot.length} with both previews · ${completed.length-batchSheetSnapshot.length} skipped (missing thumbnail). Newly completed work is not added to this snapshot.`;
+  $('batchSheetStatus').textContent=batchSheetSnapshot.length?'Select pairs and build a local preview sheet.':'No completed image has both thumbnails. Full output downloads are still available in Batch.';
+  updateBatchSheetPlan();batchSheetDialog.showModal();
+});
+$('batchSheetClose').addEventListener('click',closeBatchSheet);
+batchSheetDialog.addEventListener('cancel',event=>{event.preventDefault();closeBatchSheet();});
+batchSheetDialog.addEventListener('close',()=>{if(!batchSheetDialog.open){batchSheetRun?.abort('Contact sheet closed.');clearBatchSheetResult();batchSheetSnapshot=[];batchSheetSelected.clear();}});
+$('batchSheetSelectAll').addEventListener('click',()=>{
+  batchSheetSelected=new Set(batchSheetSnapshot.map(e=>e.id));renderBatchSheetSelection();clearBatchSheetResult();$('batchSheetStatus').textContent='Selection changed. Build a new sheet.';updateBatchSheetPlan();
+});
+$('batchSheetSelectNone').addEventListener('click',()=>{
+  batchSheetSelected.clear();renderBatchSheetSelection();clearBatchSheetResult();$('batchSheetStatus').textContent='Selection cleared.';updateBatchSheetPlan();
+});
+$('batchSheetColumns').addEventListener('change',()=>{clearBatchSheetResult();$('batchSheetStatus').textContent='Layout changed. Build a new sheet.';updateBatchSheetPlan();});
+$('batchSheetCancel').addEventListener('click',()=>batchSheetRun?.abort('Cancelled by user.'));
+$('batchSheetBuild').addEventListener('click',async()=>{
+  if(batchSheetRun||!batchSheetDialog.open)return;
+  const selected=batchSheetSnapshot.filter(e=>batchSheetSelected.has(e.id)),columns=Number($('batchSheetColumns').value);
+  clearBatchSheetResult();
+  const controller=new AbortController();batchSheetRun=controller;$('batchContactOpen').disabled=true;updateBatchSheetPlan();
+  $('batchSheetCancel').hidden=false;$('batchSheetProgress').hidden=false;$('batchSheetProgress').value=0;
+  try{
+    const result=await buildBatchContactSheet(selected,columns,{signal:controller.signal,decodeImage:loadImage,onProgress:({stage,completed,total})=>{
+      if(batchSheetRun!==controller||controller.signal.aborted)return;
+      $('batchSheetProgress').value=stage==='draw'?completed/total*.9:.9+completed/total*.1;
+      $('batchSheetStatus').textContent=stage==='draw'?`Drawing thumbnail pairs · ${completed}/${total}`:'Encoding contact sheet PNG…';
+    },onPreview:(canvas,plan)=>{
+      if(controller.signal.aborted||!batchSheetDialog.open)return;
+      const ratio=Math.min(1,768/Math.max(plan.width,plan.height)),preview=$('batchSheetPreview');
+      preview.width=Math.max(1,Math.round(plan.width*ratio));preview.height=Math.max(1,Math.round(plan.height*ratio));
+      preview.getContext('2d').drawImage(canvas,0,0,preview.width,preview.height);
+      $('batchSheetFrame').style.setProperty('--preview-width',`${preview.width}px`);
+      $('batchSheetFrame').style.setProperty('--preview-ratio',preview.width/preview.height);
+      $('batchSheetFrame').hidden=false;$('batchSheetPlaceholder').hidden=true;
+    }});
+    if(controller.signal.aborted||!batchSheetDialog.open)return;
+    batchSheetResult=result;$('batchSheetDownload').disabled=false;
+    $('batchSheetStatus').textContent=`Sheet ready · ${result.plan.count} pair${result.plan.count===1?'':'s'} · ${result.plan.width} × ${result.plan.height} PNG · ${formatBytes(result.blob.size)}. Download the separate proof sheet.`;
+  }catch(error){
+    clearBatchSheetResult();$('batchSheetStatus').textContent=controller.signal.aborted?'Contact sheet cancelled.':error.message||'Contact sheet failed.';
+  }finally{
+    if(batchSheetRun===controller)batchSheetRun=null;
+    $('batchSheetCancel').hidden=true;$('batchSheetProgress').hidden=true;
+    updateBatchSheetPlan();$('batchContactOpen').disabled=batchZipBusy||!!batchSheetRun||batchQueue.summary().completed===0;
+  }
+});
+$('batchSheetDownload').addEventListener('click',()=>{
+  if(!batchSheetResult||batchSheetRun||!batchSheetDialog.open)return;
+  downloadBlob(batchSheetResult.blob,'ditherrune-batch-contact-sheet.png');
+  $('batchSheetStatus').textContent=`Contact sheet downloaded · ${batchSheetResult.plan.count} pair${batchSheetResult.plan.count===1?'':'s'}. Other batch outputs stay unchanged.`;
 });
 $('batchDialog').addEventListener('dragover',event=>event.preventDefault());
 $('batchDialog').addEventListener('drop',event=>{
