@@ -7,8 +7,8 @@ function unzipStored(bytes:Buffer){
     entries[bytes.subarray(offset+30,offset+30+n).toString()]=bytes.subarray(start,start+size);offset=start+size;
   }return entries;
 }
-async function prepare(page:Page){
-  await page.goto('/editor.html');
+async function prepare(page:Page,path='/editor.html'){
+  await page.goto(path);
   const source=await page.evaluate(()=>{
     // Four original 8px sprite frames: colored, partial alpha, blank, colored.
     // Frame 1 is intentionally excluded from the tested playback range.
@@ -140,4 +140,72 @@ test('browser without deflate support disables APNG but preserves regular ZIP ex
   const full=unzipStored(await download(page,'#spriteExport','sprite.apng.qa-sprites.zip'));
   expect(JSON.parse(full['frames.json'].toString()).schemaVersion).toBe(1);
   expect(Object.keys(full)).toHaveLength(5);
+});
+
+async function independentlyCompareSequence(page:Page,bytes:Buffer,pngs:Buffer[],fps:number,plays:number){
+  expect(apngControls(bytes)).toEqual({actl:{count:pngs.length,plays},frames:Array.from({length:pngs.length},()=>({width:8,height:8,numerator:1,denominator:fps,dispose:0,blend:0}))});
+  const report=await page.evaluate(async({apng,pngs})=>{
+    const decoder=new ImageDecoder({data:new Uint8Array(apng),type:'image/png'});await decoder.tracks.ready;
+    const t=decoder.tracks.selectedTrack!,items=[];
+    try{for(let i=0;i<t.frameCount;i++){
+      const {image}=await decoder.decode({frameIndex:i}),expected=await createImageBitmap(new Blob([new Uint8Array(pngs[i])],{type:'image/png'}));
+      const a=document.createElement('canvas'),b=document.createElement('canvas');a.width=b.width=8;a.height=b.height=8;
+      const ac=a.getContext('2d')!,bc=b.getContext('2d')!;ac.drawImage(expected,0,0);bc.drawImage(image,0,0);
+      const data=ac.getImageData(0,0,8,8).data,actual=bc.getImageData(0,0,8,8).data;
+      items.push({same:data.every((v,j)=>v===actual[j]),duration:image.duration});image.close();expected.close();
+    }}finally{decoder.close();}
+    return items;
+  },{apng:Array.from(bytes),pngs:pngs.map(p=>Array.from(p))});
+  expect(report).toHaveLength(pngs.length);for(const f of report){expect(f.same).toBe(true);expect(Math.abs(f.duration-1_000_000/fps)).toBeLessThan(2000);}
+}
+test('explicit reverse and ping-pong playback/export exact independently decoded APNG order with duplicated interiors, forward bytes and ZIP unchanged',async({page},testInfo)=>{
+  await page.setViewportSize({width:1440,height:900});const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));await prepare(page);
+  const zip=await download(page,'#spriteExport','sprite.apng.qa-sprites.zip'),full=unzipStored(zip);
+  await expect(page.locator('#animationOrder')).toHaveValue('forward');
+  const forward=await download(page,'#apngExport','sprite.apng.qa-animation.png');
+  await page.locator('#spritePivotPanel summary').click();await page.locator('#spritePivotPreset').selectOption('bottom-center');
+  await page.locator('#spritePivotFrameSelect').selectOption('1');await page.locator('#spritePivotX').fill('2');
+  const pivots=await download(page,'#spritePivotExport','sprite.apng.qa-sprite-pivots.json');await page.locator('#spritePivotPanel summary').click();
+  await page.locator('#spriteHitboxPanel summary').click();await page.locator('#spriteHitboxPreset').selectOption('full-frame');
+  await page.locator('#spriteHitboxFrameSelect').selectOption('2');await page.locator('#spriteHitboxNone').click();
+  const hitboxes=await download(page,'#spriteHitboxExport','sprite.apng.qa-sprite-hitboxes.json');await page.locator('#spriteHitboxPanel summary').click();
+  await page.locator('#animationOrder').selectOption('reverse');await expect(page.locator('#animationPosition')).toContainText('Frame 4 / 4');await expect(page.locator('#animationPosition')).toContainText('sequence 1/4');
+  await expect(page.locator('#animationSeekLabel')).toHaveText('Sequence position');await expect(page.locator('#animationPrevious')).toBeDisabled();
+  await page.locator('#animationNext').click();await expect(page.locator('#animationPosition')).toContainText('Frame 3 / 4');
+  const reversed=await download(page,'#apngExport','sprite.apng.qa-animation-reverse.png');
+  const framePngs=(ns:number[])=>ns.map(n=>full['frame-'+String(n).padStart(4,'0')+'.png']);
+  await independentlyCompareSequence(page,reversed,framePngs([4,3,2,1]),8,1);
+  await page.locator('#animationOrder').selectOption('ping-pong');await expect(page.locator('#animationSeek')).toHaveAttribute('max','6');await expect(page.locator('#animationPosition')).toContainText('sequence 1/6');
+  await page.locator('#animationSeek').focus();await page.keyboard.press('ArrowRight');await expect(page.locator('#animationPosition')).toContainText('Frame 2 / 4');await expect(page.locator('#animationPosition')).toContainText('sequence 2/6');
+  await page.keyboard.press('End');await expect(page.locator('#animationPosition')).toContainText('Frame 2 / 4');await expect(page.locator('#animationPosition')).toContainText('sequence 6/6');await expect(page.locator('#animationNext')).toBeDisabled();
+  await page.locator('#animationFps').evaluate((e:HTMLInputElement)=>{e.value='24';e.dispatchEvent(new Event('input',{bubbles:true}));});
+  await expect(page.locator('#animationPosition')).toContainText('sequence 6/6');await page.locator('#animationLoop').uncheck();await page.locator('#animationPlay').click();
+  await expect(page.locator('#animationStatus')).toHaveText('Playback finished.');await expect(page.locator('#animationPosition')).toContainText('sequence 6/6');
+  await page.locator('#apngPlays').fill('3');await expect(page.locator('#apngSummary')).toContainText('ping-pong · 6 frames');
+  const ping=await download(page,'#apngExport','sprite.apng.qa-animation-ping-pong.png');await independentlyCompareSequence(page,ping,framePngs([1,2,3,4,3,2]),24,3);
+  await page.locator('#animationPrevious').click();await page.locator('#animationPrevious').click(); // sequence 4: distinct colored frame
+  await page.locator('#spriteDialog').evaluate(d=>{const field=d.querySelector('#spriteAnimationControls')!,header=d.querySelector('header')!;d.scrollTop+=field.getBoundingClientRect().top-d.getBoundingClientRect().top-header.getBoundingClientRect().height-12;});await page.screenshot({path:testInfo.outputPath('sprite-order-desktop.png')});
+  expect(await download(page,'#spriteExport','sprite.apng.qa-sprites.zip')).toEqual(zip);
+  await page.locator('#spritePivotPanel summary').click();expect(await download(page,'#spritePivotExport','sprite.apng.qa-sprite-pivots.json')).toEqual(pivots);await page.locator('#spritePivotPanel summary').click();
+  await page.locator('#spriteHitboxPanel summary').click();expect(await download(page,'#spriteHitboxExport','sprite.apng.qa-sprite-hitboxes.json')).toEqual(hitboxes);await page.locator('#spriteHitboxPanel summary').click();
+  await page.locator('#spriteWidth').fill('1');await page.locator('#spriteHeight').fill('1');await expect(page.locator('#animationSeek')).toHaveAttribute('max','510');await expect(page.locator('#apngExport')).toBeDisabled();await expect(page.locator('#apngSummary')).toContainText('2–256');
+  await page.locator('#spriteWidth').fill('8');await page.locator('#spriteHeight').fill('8');await page.locator('#animationOrder').selectOption('forward');
+  await page.locator('#animationFps').evaluate((e:HTMLInputElement)=>{e.value='8';e.dispatchEvent(new Event('input',{bubbles:true}));});await page.locator('#apngPlays').fill('1');
+  expect(await download(page,'#apngExport','sprite.apng.qa-animation.png')).toEqual(forward);expect(errors).toEqual([]);
+});
+test.describe('offline high DPI playback order',()=>{
+  test.use({viewport:{width:320,height:740},hasTouch:true,deviceScaleFactor:2});
+  test('mobile offline reverse/ping-pong sequence controls and actual independent decoded animation',async({page,context},testInfo)=>{
+    await prepare(page,'/dist/playground/');await expect(page.locator('#offlineStatus')).toContainText('Offline ready',{timeout:20000});await context.setOffline(true);
+    const zip=unzipStored(await download(page,'#spriteExport','sprite.apng.qa-sprites.zip'));await page.locator('#animationOrder').selectOption('ping-pong');
+    await page.locator('#animationNext').tap();await expect(page.locator('#animationPosition')).toContainText('sequence 2/6');
+    await page.locator('#animationNext').tap();await expect(page.locator('#animationPosition')).toContainText('sequence 3/6');
+    await page.locator('#animationNext').tap();await expect(page.locator('#animationPosition')).toContainText('sequence 4/6');
+    await page.locator('#animationNext').tap();await expect(page.locator('#animationPosition')).toContainText('sequence 5/6');
+    await page.locator('#apngPlays').fill('0');const png=await download(page,'#apngExport','sprite.apng.qa-animation-ping-pong.png');
+    await independentlyCompareSequence(page,png,[1,2,3,4,3,2].map(n=>zip['frame-'+String(n).padStart(4,'0')+'.png']),8,0);
+    expect(await page.locator('#spriteDialog').evaluate(e=>e.scrollWidth<=e.clientWidth+1)).toBe(true);
+    await page.locator('#animationPrevious').tap();await expect(page.locator('#animationPosition')).toContainText('sequence 4/6');
+    await page.locator('#spriteDialog').evaluate(d=>{const field=d.querySelector('#spriteAnimationControls')!,header=d.querySelector('header')!;d.scrollTop+=field.getBoundingClientRect().top-d.getBoundingClientRect().top-header.getBoundingClientRect().height-12;});await page.screenshot({path:testInfo.outputPath('sprite-order-mobile.png')});
+  });
 });
