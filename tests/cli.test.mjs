@@ -1254,3 +1254,39 @@ test('CLI alpha trim strict read-only map, one local PNG, output conflicts, inva
   ]){const r=run(...args);assert.equal(r.status,1,args.join(' '));assert.equal(r.stdout,'');}
   assert.deepEqual((await readdir(folder)).sort(),names);assert.deepEqual(await readFile(input),original);
 });
+
+test('CLI simultaneous palette swap exact independent raw PNG, non-cascading chain, hidden RGB/alpha and deterministic read-only counts',async t=>{
+  const {folder}=await fixture(t),input=join(folder,'source.png'),index=join(folder,'indexed.png'),rulesFile=join(folder,'rules.json'),out=join(folder,'variant.png'),out2=join(folder,'indexed-variant.png');
+  const raw=new Uint8ClampedArray([1,2,3,255,4,5,6,1,1,2,3,0,7,8,9,128,99,88,77,255,4,5,6,255]);
+  const original=encodeRgbaPNG({width:6,height:1,data:raw});await writeFile(input,original);await writeFile(index,new Uint8Array(await (await encodeIndexedPNG({width:6,height:1,data:raw})).arrayBuffer()));
+  const rules=[{from:'#010203',to:'#040506'},{from:'#040506',to:'#070809'},{from:'#070809',to:'#040506'},{from:'#111111',to:'#222222'}],text=JSON.stringify({schemaVersion:1,rules});await writeFile(rulesFile,text);
+  const names=(await readdir(folder)).sort();const map=run('--palette-swap-map',rulesFile,input);assert.equal(map.status,0,map.stderr);assert.equal(run('--palette-swap-map',rulesFile,input).stdout,map.stdout);assert.deepEqual((await readdir(folder)).sort(),names);
+  assert.deepEqual(JSON.parse(map.stdout),{schemaVersion:1,scope:'palette-swap-raw-decoded-rgba',dimensions:{width:6,height:1},mapping:'simultaneous exact original visible RGB; no cascading; alpha-zero pixels untouched',rules:[{...rules[0],count:1,partial:0},{...rules[1],count:2,partial:1},{...rules[2],count:1,partial:1},{...rules[3],count:0,partial:0}],matched:4,partial:2,unchanged:2,unmatchedRules:1});
+  for(const [src,path] of [[input,out],[index,out2]]){const r=run('--palette-swap',rulesFile,'-o',path,src);assert.equal(r.status,0,r.stderr);assert.deepEqual([...independentlyDecodeStaticRgba(await readFile(path)).data],[4,5,6,255,7,8,9,1,1,2,3,0,4,5,6,128,99,88,77,255,7,8,9,255]);}
+  assert.deepEqual(await readFile(input),original);assert.equal(await readFile(rulesFile,'utf8'),text);
+  const before=await readFile(out);assert.equal(run('--palette-swap',rulesFile,'-o',out,input).status,1);assert.deepEqual(await readFile(out),before);
+});
+test('CLI swap maps zero matches explicitly, never generates no-op PNG, supports raw >256 RGBA colors',async t=>{
+  const {folder}=await fixture(t),input=join(folder,'many.png'),rules=join(folder,'rules.json'),zero=join(folder,'zero.json'),output=join(folder,'variant.png'),absent=join(folder,'absent.png'),data=new Uint8ClampedArray(600*4);
+  for(let i=0;i<600;i++)data.set([i%256,Math.floor(i/256),100,i%255+1],i*4);
+  data.set([9,8,7,0],0);
+  await writeFile(input,encodeRgbaPNG({width:600,height:1,data}));await writeFile(rules,JSON.stringify({schemaVersion:1,rules:[{from:'#010064',to:'#FFFFFF'}]}));await writeFile(zero,JSON.stringify({schemaVersion:1,rules:[{from:'#090807',to:'#FFFFFF'}]}));
+  const r=run('--palette-swap',rules,'-o',output,input);assert.equal(r.status,0,r.stderr);const expected=data.slice();expected.set([255,255,255,2],4);assert.deepEqual([...independentlyDecodeStaticRgba(await readFile(output)).data],[...expected]);
+  const names=(await readdir(folder)).sort(),map=run('--palette-swap-map',zero,input);assert.equal(map.status,0,map.stderr);const m=JSON.parse(map.stdout);assert.equal(m.matched,0);assert.equal(m.unmatchedRules,1);assert.equal(m.unchanged,600);
+  const none=run('--palette-swap',zero,'-o',absent,input);assert.equal(none.status,1);assert.equal(none.stdout,'');assert.match(none.stderr,/No exact visible RGB matches/);assert.deepEqual((await readdir(folder)).sort(),names);
+});
+test('CLI swap strict local JSON rules/schema, unique source, conflicts, symlinks/UTF8/size and no partial writes',async t=>{
+  const {folder,input}=await fixture(t),valid=join(folder,'valid.json'),linked=join(folder,'linked.json'),large=join(folder,'large.json'),utf=join(folder,'utf.json'),bad=join(folder,'bad.png'),sourceLink=join(folder,'linked.png'),animated=join(folder,'animated.png'),out=join(folder,'fresh.png');
+  const rule={from:'#46280A',to:'#FFFFFF'};await writeFile(valid,JSON.stringify({schemaVersion:1,rules:[rule]}));await symlink(valid,linked);await writeFile(large,Buffer.alloc(64*1024+1));await writeFile(utf,Buffer.from([255,254]));await writeFile(bad,'bad');await symlink(input,sourceLink);await writeFile(animated,await readFile(fileURLToPath(new URL('./fixtures/animations/original-alpha.apng',import.meta.url))));
+  const invalid=[null,[],{schemaVersion:2,rules:[rule]},{schemaVersion:1,rules:[rule],extra:true},{schemaVersion:1,rules:[]},{schemaVersion:1,rules:[{...rule,extra:1}]},{schemaVersion:1,rules:[{...rule,to:rule.from}]},{schemaVersion:1,rules:[rule,{from:rule.from.toLowerCase(),to:'#000000'}]},{schemaVersion:1,rules:[{from:'#123',to:'#FFFFFF'}]},{schemaVersion:1,rules:Array.from({length:17},(_,i)=>({from:'#'+i.toString(16).padStart(6,'0'),to:'#FFFFFF'}))}];
+  for(const [i,value] of invalid.entries()){const path=join(folder,'invalid-'+i+'.json');await writeFile(path,JSON.stringify(value));const r=run('--palette-swap-map',path,input);assert.equal(r.status,1,JSON.stringify(value));assert.equal(r.stdout,'');}
+  const names=(await readdir(folder)).sort(),original=await readFile(input);
+  for(const args of [
+    ['--palette-swap',valid,input],['--palette-swap',valid,'-o',out],['--palette-swap',valid,'-o',out,input,bad],
+    ['--palette-swap-map',valid],['--palette-swap-map',valid,input,bad],...[linked,large,utf,bad].map(file=>['--palette-swap-map',file,input]),
+    ...[bad,sourceLink,animated].map(file=>['--palette-swap',valid,'-o',out,file]),['--palette-swap',valid,'-o',input,input],
+    ['--palette-swap',valid,'-o',join(folder,'bad.txt'),input],['--palette-swap-map',valid,'-o',out,input],['--palette-swap',valid,'--output-dir',folder,input],
+    ['--palette-swap',valid,'--palette-swap-map',valid,'-o',out,input],['--palette-swap',valid,'--audit','-o',out,input],['--palette-swap-map',valid,'--palette','pico-8',input]
+  ]){const r=run(...args);assert.equal(r.status,1,args.join(' '));assert.equal(r.stdout,'');}
+  assert.deepEqual((await readdir(folder)).sort(),names);assert.deepEqual(await readFile(input),original);
+});

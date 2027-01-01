@@ -105,6 +105,7 @@ test('built landing showcases genuine current workflows and fits desktop/mobile 
   await expect(page.locator('#cli')).toContainText('Resize raw RGBA UI textures with exact fixed nine-slice margins or generate read-only geometry JSON.');
   await expect(page.locator('#cli')).toContainText('Add a raw-RGBA silhouette outline');
   await expect(page.locator('#cli')).toContainText('Pad raw texture edges with exact clamp/wrap copies');
+  await expect(page.locator('#cli')).toContainText('Apply simultaneous exact raw RGB palette swap rules or generate a read-only match report.');
   await expect(page.locator('#cli')).toContainText('Trim exact nonzero-alpha raw bounds or emit read-only reconstruction JSON.');
   await expect(page.locator('#cli')).toContainText('Replace one exact visible RGB');
   await expect(page.locator('#cli')).toContainText('Generate read-only exact complete-frame sprite pivot and collision rectangle metadata with optional overrides.');

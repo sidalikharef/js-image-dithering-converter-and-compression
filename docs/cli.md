@@ -100,6 +100,19 @@ Use the same bounded complete-frame geometry as pivot metadata (up to 512 comple
 
 Each frame index is a unique zero-based integer in the actual grid. Rectangles require integer x/y and positive width/height, inside the original untrimmed complete frame; right/bottom edges are exclusive. Explicit null means no collision rectangle even when the shared preset is full-frame. JSON to stdout only includes exact relative and absolute sheet rectangles, shared default and explicit override flags; redirect yourself if desired. Invalid geometry/override/input or other mode/output flags fail before emitting JSON. See [sprite frame metadata](./sprite-frames.md) for coordinate conventions.
 
+## Simultaneous raw RGB palette swap and read-only map
+
+One local regular static PNG, 1–16 exact RGB source/replacement rules in a regular local UTF-8 JSON file (≤64 KiB). Strict schema with exactly these keys; source RGB unique and different from its replacement, replacement values may repeat. Six-digit #RRGGBB is case-insensitive.
+
+```json
+{"schemaVersion":1,"rules":[{"from":"#29ADFF","to":"#FF004D"},{"from":"#FF004D","to":"#00E436"}]}
+```
+
+    node tools/ditherrune-cli.mjs --palette-swap rules.json -o variant.png sprite.png
+    node tools/ditherrune-cli.mjs --palette-swap-map rules.json sprite.png
+
+All rules match the original raw decoded visible RGB simultaneously (no cascade), preserving every alpha, untouched pixel and hidden RGB at alpha zero. No indexed color limit; regular raw RGBA output up to 4 MP / 8,192 px per side, strict static input ≤32 MiB. PNG mode requires a new output path and never overwrites. If no visible matches occur, PNG mode exits nonzero with no file; map mode still emits the exact deterministic `palette-swap-raw-decoded-rgba` report to stdout, with per-rule and partial-alpha counts. No file writes in map mode, other processing modes or hidden source changes. See [palette swap](./palette-swap.md).
+
 ## Exact raw alpha-bounds trim and read-only map
 
 Use one supported regular static local PNG. The exact minimum rectangle containing every nonzero-alpha raw decoded pixel is copied without dithering, alpha threshold, smoothing, or source mutation. Hidden RGB inside the stored rectangle is preserved exactly; omitted area reconstructs as transparent and omitted hidden RGB is not retained. Fully transparent sources produce a canonical transparent black 1 × 1 placeholder and explicit empty geometry.
