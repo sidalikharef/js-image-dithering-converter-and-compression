@@ -5,7 +5,9 @@ import {basename, dirname, extname, join, resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {TextDecoder} from 'node:util';
 import {ALGORITHMS, processColorImage, listPalettes, getPalette, parsePaletteJSON} from '../src/engine/index.mjs';
-import {detectPaletteFormat, importPaletteText, MAX_PALETTE_TEXT_BYTES} from '../src/engine/palettes/interchange.mjs';
+import {detectPaletteFormat, importPaletteText, exportPaletteText, MAX_PALETTE_TEXT_BYTES} from '../src/engine/palettes/interchange.mjs';
+import {orderPalette,paletteOrderManifest,PALETTE_ORDER_METHODS} from '../src/engine/color/palette-order.mjs';
+import {serializePaletteJSON} from '../src/engine/color/palette-validation.mjs';
 import {encodeIndexedPNG} from '../src/export/indexed-png.mjs';
 import {auditDecodedLocalPNG} from '../src/editor/palette-audit.mjs';
 import {inspectDecodedTileSeams} from '../src/editor/tile-inspector.mjs';
@@ -29,6 +31,8 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  node tools/ditherrune-cli.mjs --tile-audit [--require-matching-edges] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --palette-texture --palette ID -o texture.png [texture options]\n'+
   '  node tools/ditherrune-cli.mjs --palette-texture-map --palette-file palette.gpl [texture options]\n'+
+  '  node tools/ditherrune-cli.mjs --palette-order METHOD --palette ID -o ordered.hex\n'+
+  '  node tools/ditherrune-cli.mjs --palette-order-map METHOD --palette-file palette.gpl\n'+
   '  node tools/ditherrune-cli.mjs --upscale N [-o FILE | --output-dir DIRECTORY] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --pad-texture N [--pad-mode clamp|wrap] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --outline N --outline-color HEX [outline options] input.png [more.png ...]\n'+
@@ -38,7 +42,7 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  node tools/ditherrune-cli.mjs --atlas -o atlas.zip [atlas options] sprite.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --list-palettes | --list-algorithms | --help\n\n'+
   'Options:\n'+
-  '  -o, --output FILE          Single input output path (PNG or slice ZIP)\n'+
+  '  -o, --output FILE          Explicit output path for the selected operation\n'+
   '  --output-dir DIRECTORY     Existing directory for operation output files\n'+
   '  --palette ID               Built-in palette (default: black-white)\n'+
   '  --palette-file FILE        Local JSON/GPL/HEX/TXT/CSS palette (instead of --palette)\n'+
@@ -59,6 +63,9 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  --require-matching-edges   Tile audit only: exit nonzero on any opposite-edge mismatch\n'+
   '  --palette-texture          Exact palette-only RGBA PNG; explicit palette and -o required\n'+
   '  --palette-texture-map      Read-only palette texture coordinates JSON to stdout\n'+
+  '  --palette-order METHOD     Reorder exact RGB; explicit palette and -o .json/.gpl/.hex/.txt/.css\n'+
+  '  --palette-order-map METHOD Read-only original-to-new zero-based palette index map JSON\n'+
+  '  METHOD: luminance-asc | luminance-desc | hue | rgb | reverse\n'+
   '  --texture-layout horizontal|vertical|grid Texture geometry (default grid)\n'+
   '  --texture-cell N           Square swatch size in pixels (1–32, default 16)\n'+
   '  --texture-columns N        Requested grid columns (2–16, grid only, default 4)\n'+
@@ -90,7 +97,7 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  --alignment center|top-left Atlas cell alignment (default center)\n'+
   '  --                         End option parsing (for paths starting with -)\n\n'+
   'No existing files are overwritten. Up to 64 local PNG files per invocation.\n';
-const values=new Set(['--output','--output-dir','--palette','--palette-file','--algorithm','--format','--alpha','--background','--method','--strength','--ordered-strength','--matrix-size','--randomness','--seed','--upscale','--pad-texture','--pad-mode','--outline','--outline-color','--outline-shape','--outline-canvas','--texture-layout','--texture-cell','--texture-columns','--recolor','--replace-with','--slice','--offset-x','--offset-y','--spacing-x','--spacing-y','--columns','--cell-width','--cell-height','--gap','--padding','--alignment','--animate','--start','--end','--fps','--plays']);
+const values=new Set(['--output','--output-dir','--palette','--palette-file','--algorithm','--format','--alpha','--background','--method','--strength','--ordered-strength','--matrix-size','--randomness','--seed','--upscale','--pad-texture','--pad-mode','--outline','--outline-color','--outline-shape','--outline-canvas','--texture-layout','--texture-cell','--texture-columns','--palette-order','--palette-order-map','--recolor','--replace-with','--slice','--offset-x','--offset-y','--spacing-x','--spacing-y','--columns','--cell-width','--cell-height','--gap','--padding','--alignment','--animate','--start','--end','--fps','--plays']);
 function fail(message){throw new Error(message);}
 function localPath(value){
   if(/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(value)||value.includes('\0'))fail('Only local filesystem paths are supported.');
@@ -248,6 +255,32 @@ async function paletteTextureFile(options,files){
   const result=buildPaletteTexture(palette.colors,settings),bytes=encodeRgbaPNG(result.image);
   await publishExclusive(output,bytes);
   console.log(output+' ('+result.plan.width+'x'+result.plan.height+', '+result.plan.entries.length+' palette colors, '+result.plan.unusedCells+' unused cells, '+bytes.length+' bytes)');
+}
+async function paletteOrderFile(options,files){
+  const mapOnly=options.has('--palette-order-map'),mode=mapOnly?'--palette-order-map':'--palette-order';
+  if([...options.keys()].some(key=>![mode,'--palette','--palette-file',...(mapOnly?[]:['--output'])].includes(key)))
+    fail(mode+' is a separate palette-only operation; do not combine it with conversion, audit or other output modes.');
+  if(files.length)fail(mode+' accepts no image or positional input; choose an explicit palette.');
+  if(options.has('--palette')===options.has('--palette-file'))fail(mode+' requires exactly one of --palette ID or --palette-file FILE.');
+  const method=enumValue(options,mode,Object.keys(PALETTE_ORDER_METHODS));
+  let output,format;
+  if(!mapOnly){
+    if(!options.has('--output'))fail('--palette-order requires an explicit -o .json, .gpl, .hex, .txt or .css output path.');
+    output=localPath(options.get('--output'));
+    format=extname(output).toLowerCase()==='.json'?'json':detectPaletteFormat(output);
+    if(!format)fail('Output path must end in .json, .gpl, .hex, .txt or .css.');
+    await ensureAbsent(output);
+    if(!(await stat(dirname(output))).isDirectory())fail('Output directory must exist: '+dirname(output));
+  }
+  const source=await loadPaletteDefinition(options,{useFileName:true}),name=source.name.slice(0,54)+' Ordered';
+  if(mapOnly){
+    process.stdout.write(JSON.stringify(paletteOrderManifest(source.name,name,source.colors,method),null,2)+'\n');
+    return;
+  }
+  const result=orderPalette(source.colors,method),palette={name,colors:result.colors};
+  const content=format==='json'?serializePaletteJSON(palette):exportPaletteText(palette,format);
+  await publishExclusive(output,Buffer.from(content,'utf8'));
+  console.log(output+' ('+result.colors.length+' exact colors, '+result.moved+' indices moved, '+method+')');
 }
 async function tileAuditFiles(options,files){
   if([...options.keys()].some(key=>!['--tile-audit','--require-matching-edges'].includes(key)))
@@ -459,6 +492,7 @@ async function main(){
     else for(const item of listPalettes())console.log(item.id+'\t'+item.colorCount+' colors\t'+item.name);
     return;
   }
+  if(options.has('--palette-order')||options.has('--palette-order-map'))return paletteOrderFile(options,files);
   if(options.has('--palette-texture')||options.has('--palette-texture-map'))return paletteTextureFile(options,files);
   if(paletteTextureOptions.some(key=>options.has(key)))fail('Texture geometry options require --palette-texture or --palette-texture-map.');
   if(options.has('--audit'))return auditFiles(options,files);

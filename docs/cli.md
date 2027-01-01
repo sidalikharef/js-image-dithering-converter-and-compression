@@ -31,6 +31,20 @@ Choose horizontal, vertical or grid (default grid); square cell size 1–32 pixe
 
 The PNG operation requires an explicit local -o .png path with existing parent directory; no default output, no image/positional inputs, no --output-dir, no conversion/audit options and no overwrites. A complete PNG is published exclusively via the same atomic file rule as other CLI outputs. The separate --palette-texture-map operation never writes a file; it emits the same versioned zero-based row-major manifest as the browser, with palette name, geometry, unused cells and per-color exact pixel rectangle. Choose the same palette/geometry with either operation to obtain matching output. Redirect the map's JSON stdout yourself if a file is desired; output flags are rejected in map mode. Built-in/JSON/GPL names are retained, and plain HEX/CSS names are derived from the local filename. Source palette limits and local regular-file validation apply.
 
+## Exact palette order and index map
+
+Reorder a chosen built-in palette or a validated local palette file without changing any RGB values, processing images or writing the input.
+
+    node tools/ditherrune-cli.mjs --palette-order hue --palette pico-8 -o pico8-ordered.hex
+    node tools/ditherrune-cli.mjs --palette-order luminance-asc --palette-file original.gpl -o ordered.json
+    node tools/ditherrune-cli.mjs --palette-order-map hue --palette pico-8
+
+Methods: `luminance-asc`, `luminance-desc`, `hue`, `rgb`, `reverse`. Relative luminance uses sRGB; ties retain original index order. HSL hue orders neutrals dark-to-light first, then chromatic colors by hue, saturation and relative luminance, with remaining ties stable. `rgb` sorts exact #RRGGBB lexicographically. `reverse` reverses the original order. Every original opaque RGB remains present exactly once (2–256 unique colors); no interpolation, deduplication, quantization or re-dither occurs.
+
+Provide exactly one explicit `--palette ID` or `--palette-file FILE`; no default palette, PNG/positional input, conversion options or `--output-dir`. The palette export requires an explicit new local `-o` path with extension `.json`, `.gpl`, `.hex`, `.txt` or `.css` and an existing parent directory. It publishes atomically and cannot overwrite an existing file or the original palette. The output palette name is the original name (at most its first 54 characters) followed by ` Ordered`, matching the browser's default name; plain HEX/CSS input names derive from their filename. The separate `--palette-order-map` mode emits deterministic versioned JSON to stdout only (same browser schema, zero-based original/new indices, both color orders, moved count, original and output names). Output flags are rejected in map mode. Redirect stdout yourself if a report file is desired.
+
+Order can change palette-texture lookup coordinates and quantization ties. Existing indexed artwork is not rewritten; the map provides exact index correspondence for your own asset pipeline.
+
 ## Exact opposite-edge tile audit
 
 Check existing raw decoded PNG assets before using them as repeating textures. The CLI only reads input files and writes a deterministic JSON report to stdout; use redirection yourself if a report file is desired.
