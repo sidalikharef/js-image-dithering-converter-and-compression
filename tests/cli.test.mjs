@@ -182,3 +182,61 @@ test('CLI audit isolates malformed, animated, oversized, symlink and extension f
   ]){const result=run(...args);assert.equal(result.status,1,args.join(' '));assert.equal(result.stdout,'');}
   assert.deepEqual(await readFile(input),bytes);assert.deepEqual(await readdir(folder),before);
 });
+
+test('CLI integer upscale emits new exact raw RGBA PNG at factors 2/3/8 with hidden RGB and alpha untouched',async t=>{
+  const {input,folder}=await fixture(t),before=await readFile(input);
+  for(const factor of [2,3,8]){
+    const result=run('--upscale',String(factor),input);assert.equal(result.status,0,result.stderr);
+    const output=join(folder,'input.upscaled-'+factor+'x.png'),bytes=await readFile(output);
+    assert.equal(bytes[25],6);assert.match(result.stdout,new RegExp((image.width*factor)+'x'+(image.height*factor)));
+    const scaled=decodePNG(bytes);assert.deepEqual([scaled.width,scaled.height],[image.width*factor,image.height*factor]);
+    for(let y=0;y<scaled.height;y++)for(let x=0;x<scaled.width;x++){
+      const from=(Math.floor(y/factor)*image.width+Math.floor(x/factor))*4,to=(y*scaled.width+x)*4;
+      assert.deepEqual(scaled.data.subarray(to,to+4),image.data.subarray(from,from+4));
+    }
+    const report=run('--audit',output);assert.equal(report.status,0,report.stderr);
+    const audit=JSON.parse(report.stdout).files[0].audit;
+    assert.equal(audit.rgbaCount,6);assert.equal(audit.transparent,factor*factor);assert.equal(audit.partial,factor*factor);
+    const repeated=run('--upscale',String(factor),input);assert.equal(repeated.status,1);assert.match(repeated.stderr,/already exists/);
+    assert.deepEqual(await readFile(output),bytes);
+  }
+  assert.deepEqual(await readFile(input),before);
+  assert.ok(!(await readdir(folder)).includes('input.dither.png'));
+});
+test('CLI upscale strict factor/options/output collision and bounds fail without writing inputs, valid siblings continue',async t=>{
+  const {input,folder}=await fixture(t);
+  const before=await readFile(input),invalid=join(folder,'invalid.png'),oversized=join(folder,'oversized.png'),wide=join(folder,'wide.png'),linked=join(folder,'linked.png');
+  await writeFile(invalid,'bad png');
+  await writeFile(oversized,encodeRgbaPNG({width:1001,height:1001,data:new Uint8ClampedArray(1001*1001*4)}));
+  await writeFile(wide,encodeRgbaPNG({width:4097,height:1,data:new Uint8ClampedArray(4097*4)}));
+  await symlink(input,linked);
+  const noWrite=join(folder,'no-write.png');
+  for(const args of [
+    ['--upscale','1',input],['--upscale','9',input],['--upscale','2.5',input],['--upscale','NaN',input],['--upscale','2'],
+    ['--upscale','2','--palette','pico-8',input],['--upscale','2','--format','indexed',input],['--upscale','2','--audit',input],
+    ['--upscale','2','--require-indexed',input],['--upscale','2','-o',input,input],
+    ['--upscale','2','-o',noWrite,input,invalid],['--upscale','2','--output-dir',folder,'-o',noWrite,input],
+    ['--upscale','2',input,input],['--upscale','2','https://example.invalid/asset.png']
+  ]){const result=run(...args);assert.equal(result.status,1,args.join(' '));}
+  assert.ok(!(await readdir(folder)).includes('no-write.png'));
+  const mixed=run('--upscale','2',invalid,oversized,wide,linked,input);
+  assert.equal(mixed.status,1);assert.match(mixed.stderr,/Invalid PNG signature/);assert.match(mixed.stderr,/4,000,000-pixel limit/);
+  assert.match(mixed.stderr,/8,192 px/);assert.match(mixed.stderr,/Not a regular file/);
+  for(const stem of ['invalid','oversized','wide','linked'])assert.ok(!(await readdir(folder)).includes(stem+'.upscaled-2x.png'));
+  assert.ok((await readdir(folder)).includes('input.upscaled-2x.png'));assert.deepEqual(await readFile(input),before);
+  assert.ok((await readdir(folder)).every(name=>!name.includes('.tmp')));
+});
+test('CLI upscale respects explicit path and output directory and supports real indexed input without re-dithering',async t=>{
+  const {folder,input}=await fixture(t),indexed=join(folder,'sprite.v3.png'),copy=join(folder,'copy.png');
+  const raw=Buffer.from(await (await encodeIndexedPNG(image)).arrayBuffer());await writeFile(indexed,raw);
+  const exact=run('--upscale','4','-o',copy,indexed);assert.equal(exact.status,0,exact.stderr);
+  const scaled=decodePNG(await readFile(copy));assert.deepEqual([scaled.width,scaled.height],[12,8]);
+  for(let y=0;y<scaled.height;y++)for(let x=0;x<scaled.width;x++){
+    const i=(y*scaled.width+x)*4,j=(Math.floor(y/4)*3+Math.floor(x/4))*4;
+    assert.deepEqual(scaled.data.slice(i,i+4),image.data.slice(j,j+4));
+  }
+  const distinct=join(folder,'rendered');await import('node:fs/promises').then(fs=>fs.mkdir(distinct));
+  const batch=run('--upscale','3','--output-dir',distinct,indexed,input);assert.equal(batch.status,0,batch.stderr);
+  assert.deepEqual((await readdir(distinct)).sort(),['input.upscaled-3x.png','sprite.v3.upscaled-3x.png']);
+  assert.deepEqual(await readFile(indexed),raw);
+});

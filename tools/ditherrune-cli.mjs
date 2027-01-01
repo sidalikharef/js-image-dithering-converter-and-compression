@@ -8,7 +8,8 @@ import {ALGORITHMS, processColorImage, listPalettes, getPalette, parsePaletteJSO
 import {detectPaletteFormat, importPaletteText, MAX_PALETTE_TEXT_BYTES} from '../src/engine/palettes/interchange.mjs';
 import {encodeIndexedPNG} from '../src/export/indexed-png.mjs';
 import {auditDecodedLocalPNG} from '../src/editor/palette-audit.mjs';
-import {decodePNG, encodeRgbaPNG, MAX_PNG_BYTES} from './cli/png.mjs';
+import {decodePNG, encodeRgbaPNG, MAX_PNG_BYTES, MAX_PNG_PIXELS} from './cli/png.mjs';
+import {replicateRgbaPixels} from '../src/export/pixel-upscale.mjs';
 
 const MAX_FILES=64;
 const MAX_PALETTE_WORK=128_000_000;
@@ -16,6 +17,7 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   'Usage:\n'+
   '  node tools/ditherrune-cli.mjs [options] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --audit [--require-indexed] input.png [more.png ...]\n'+
+  '  node tools/ditherrune-cli.mjs --upscale N [-o FILE | --output-dir DIRECTORY] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --list-palettes | --list-algorithms | --help\n\n'+
   'Options:\n'+
   '  -o, --output FILE          Single input output PNG path\n'+
@@ -35,9 +37,10 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  --serpentine               Alternate diffusion scan directions\n'+
   '  --audit                    Read-only exact decoded PNG palette/alpha JSON to stdout\n'+
   '  --require-indexed          Audit only: exit nonzero if any PNG exceeds 256 RGBA entries\n'+
+  '  --upscale N                Separate exact 2–8× raw RGBA PNG enlargement (no dither)\n'+
   '  --                         End option parsing (for paths starting with -)\n\n'+
   'No existing files are overwritten. Up to 64 local PNG files per invocation.\n';
-const values=new Set(['--output','--output-dir','--palette','--palette-file','--algorithm','--format','--alpha','--background','--method','--strength','--ordered-strength','--matrix-size','--randomness','--seed']);
+const values=new Set(['--output','--output-dir','--palette','--palette-file','--algorithm','--format','--alpha','--background','--method','--strength','--ordered-strength','--matrix-size','--randomness','--seed','--upscale']);
 function fail(message){throw new Error(message);}
 function localPath(value){
   if(/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(value)||value.includes('\0'))fail('Only local filesystem paths are supported.');
@@ -123,7 +126,7 @@ async function publishExclusive(path,data){
     try{await link(temporary,path);}catch(error){if(error.code==='EEXIST')fail('Output already exists (not overwritten): '+path);throw error;}
   }finally{if(created)await unlink(temporary);}
 }
-async function prepareJobs(options,files){
+async function prepareJobs(options,files,{suffix='.dither'}={}){
   const single=options.get('--output'),folder=options.get('--output-dir');
   if(single&&folder)fail('Choose --output or --output-dir, not both.');
   if(single&&files.length!==1)fail('--output requires exactly one input.');
@@ -131,7 +134,7 @@ async function prepareJobs(options,files){
   const inputs=new Set(files),outputs=new Set(),jobs=[];
   for(const input of files){
     if(extname(input).toLowerCase()!=='.png')fail('Expected a local .png file: '+input);
-    const output=single?localPath(single):join(folder?localPath(folder):dirname(input),basename(input,extname(input))+'.dither.png');
+    const output=single?localPath(single):join(folder?localPath(folder):dirname(input),basename(input,extname(input))+suffix+'.png');
     if(extname(output).toLowerCase()!=='.png')fail('Output path must end in .png.');
     if(inputs.has(output)||outputs.has(output))fail('Input/output collision or duplicate output: '+output);
     outputs.add(output);
@@ -166,6 +169,24 @@ async function auditFiles(options,files){
   process.stdout.write(JSON.stringify({schemaVersion:1,mode:'palette-audit',requireIndexed,files:reports},null,2)+'\n');
   if(failures)process.exitCode=1;
 }
+async function upscaleFiles(options,files){
+  if([...options.keys()].some(key=>!['--upscale','--output','--output-dir'].includes(key)))
+    fail('--upscale is a separate exact enlargement; do not combine it with dithering, format, palette or audit options.');
+  if(!files.length)fail('Provide at least one local PNG for --upscale.');
+  const factor=numberValue(options,'--upscale',2,8,null,true);
+  const jobs=await prepareJobs(options,files,{suffix:'.upscaled-'+factor+'x'});
+  let failures=0;
+  for(const {input,output} of jobs){
+    try{
+      const image=decodePNG(await readBounded(input,MAX_PNG_BYTES));
+      const scaled=replicateRgbaPixels(image,factor,{maxPixels:MAX_PNG_PIXELS});
+      const bytes=encodeRgbaPNG(scaled);
+      await publishExclusive(output,bytes);
+      console.log(input+' -> '+output+' ('+scaled.width+'x'+scaled.height+', '+bytes.length+' bytes)');
+    }catch(error){failures++;console.error('DitherRune: '+input+': '+error.message);}
+  }
+  if(failures)process.exitCode=1;
+}
 async function main(){
   const {options,files}=parseArgs(process.argv.slice(2));
   const informational=['--help','--list-algorithms','--list-palettes'].filter(k=>options.has(k));
@@ -179,6 +200,7 @@ async function main(){
   }
   if(options.has('--audit'))return auditFiles(options,files);
   if(options.has('--require-indexed'))fail('--require-indexed requires --audit.');
+  if(options.has('--upscale'))return upscaleFiles(options,files);
   if(!files.length)fail('Provide at least one input PNG. See --help.');
   const palette=await loadPalette(options);
   const algorithm=enumValue(options,'--algorithm',ALGORITHMS.map(x=>x.id),'floyd-steinberg');
