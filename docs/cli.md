@@ -100,6 +100,15 @@ Use the same bounded complete-frame geometry as pivot metadata (up to 512 comple
 
 Each frame index is a unique zero-based integer in the actual grid. Rectangles require integer x/y and positive width/height, inside the original untrimmed complete frame; right/bottom edges are exclusive. Explicit null means no collision rectangle even when the shared preset is full-frame. JSON to stdout only includes exact relative and absolute sheet rectangles, shared default and explicit override flags; redirect yourself if desired. Invalid geometry/override/input or other mode/output flags fail before emitting JSON. See [sprite frame metadata](./sprite-frames.md) for coordinate conventions.
 
+## Nine-slice UI texture resize and geometry map
+
+Use the exact raw decoded local RGBA bytes (including hidden RGB and all alpha values) of one supported regular static PNG. Choose all four explicit integer margins and positive target dimensions. No dither, smoothing, alpha compositing, or source mutation.
+
+    node tools/ditherrune-cli.mjs --nine-slice 64x32 --slice-left 4 --slice-right 4 --slice-top 4 --slice-bottom 4 -o panel-wide.png panel.png
+    node tools/ditherrune-cli.mjs --nine-slice-map 64x32 --slice-left 4 --slice-right 4 --slice-top 4 --slice-bottom 4 panel.png
+
+Both source and target must fit 4 MP / 8,192 px per side. Zero margins are permitted; margins must leave at least one center pixel on each axis in source and target. The four corners remain fixed, the center axes are sampled with exact nearest destination pixel centers, as described in [nine-slice UI texture](./nine-slice.md). The resize mode requires an explicit new .png output path and never overwrites; the map mode reads and validates PNG input, then emits deterministic schemaVersion 1 geometry JSON to stdout only, with scope `nine-slice-raw-decoded-rgba`. Neither mode combines with other processing options.
+
 ## Exact opposite-edge tile audit
 
 Check existing raw decoded PNG assets before using them as repeating textures. The CLI only reads input files and writes a deterministic JSON report to stdout; use redirection yourself if a report file is desired.

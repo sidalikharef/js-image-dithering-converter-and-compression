@@ -102,6 +102,7 @@ test('built landing showcases genuine current workflows and fits desktop/mobile 
   await expect(page.locator('#cli')).toContainText('Extract selected raw PNG channels as exact opaque grayscale PNGs or a ZIP with a versioned manifest.');
   await expect(page.locator('#cli')).toContainText('read-only tile mismatch gate');
   await expect(page.locator('#cli')).toContainText('Enlarge raw PNG pixels exactly 2–8×');
+  await expect(page.locator('#cli')).toContainText('Resize raw RGBA UI textures with exact fixed nine-slice margins or generate read-only geometry JSON.');
   await expect(page.locator('#cli')).toContainText('Add a raw-RGBA silhouette outline');
   await expect(page.locator('#cli')).toContainText('Pad raw texture edges with exact clamp/wrap copies');
   await expect(page.locator('#cli')).toContainText('Replace one exact visible RGB');

@@ -1141,3 +1141,44 @@ test('CLI hitboxes rejects malformed overrides, rectangle schema/bounds, duplica
   ]){const result=run(...args);assert.equal(result.status,1,args.join(' '));assert.equal(result.stdout,'');}
   assert.deepEqual((await readdir(folder)).sort(),names);assert.deepEqual(await readFile(input),original);
 });
+
+test('CLI nine-slice exact raw RGBA nearest center mapping with independent known coordinates, hidden/low alpha, and read-only geometry',async t=>{
+  const {folder}=await fixture(t),input=join(folder,'panel.png'),out=join(folder,'resized.png');
+  const raw=new Uint8ClampedArray(7*6*4);for(let i=0;i<42;i++)raw.set([i*7%256,i*13%256,i*19%256,[0,1,15,128,254,255][i%6]],i*4);
+  const original=encodeRgbaPNG({width:7,height:6,data:raw});await writeFile(input,original);
+  const geometry=['--slice-left','2','--slice-right','1','--slice-top','1','--slice-bottom','2'],args=['--nine-slice-map','10x5',...geometry,input],names=(await readdir(folder)).sort();
+  const report=run(...args);assert.equal(report.status,0,report.stderr);assert.equal(run(...args).stdout,report.stdout);assert.deepEqual((await readdir(folder)).sort(),names);
+  const map=JSON.parse(report.stdout);assert.equal(map.scope,'nine-slice-raw-decoded-rgba');assert.deepEqual(map.source,{width:7,height:6});assert.deepEqual(map.target,{width:10,height:5});assert.deepEqual(map.margins,{left:2,right:1,top:1,bottom:2});
+  assert.deepEqual(map.sourceRectangles[4],{region:'middle-center',x:2,y:1,width:4,height:3});assert.deepEqual(map.targetRectangles[4],{region:'middle-center',x:2,y:1,width:7,height:2});
+  assert.deepEqual(map.sourceRectangles[8],{region:'bottom-right',x:6,y:4,width:1,height:2});assert.deepEqual(map.targetRectangles[8],{region:'bottom-right',x:9,y:3,width:1,height:2});
+  const result=run('--nine-slice','10x5',...geometry,'-o',out,input);assert.equal(result.status,0,result.stderr);
+  const image=independentlyDecodeStaticRgba(await readFile(out));assert.deepEqual([image.width,image.height],[10,5]);
+  const xs=[0,1,2,2,3,4,4,5,5,6],ys=[0,1,3,4,5],expected=ys.flatMap(y=>xs.flatMap(x=>[...raw.slice((y*7+x)*4,(y*7+x)*4+4)]));
+  assert.deepEqual([...image.data],expected);assert.deepEqual(await readFile(input),original);
+  const old=await readFile(out);assert.equal(run('--nine-slice','10x5',...geometry,'-o',out,input).status,1);assert.deepEqual(await readFile(out),old);
+});
+test('CLI nine-slice true indexed PNG source, zero margins, identity dimensions, exact 4 MP target validation',async t=>{
+  const {folder}=await fixture(t),image={width:3,height:3,data:new Uint8ClampedArray([1,2,3,0,11,12,13,1,21,22,23,15,31,32,33,128,41,42,43,255,51,52,53,254,61,62,63,0,71,72,73,1,81,82,83,255])};
+  const input=join(folder,'indexed.png'),out=join(folder,'resized.png'),identity=join(folder,'identity.png');await writeFile(input,new Uint8Array(await (await encodeIndexedPNG(image)).arrayBuffer()));
+  const geometry=['--slice-left','0','--slice-right','0','--slice-top','0','--slice-bottom','0'];
+  let result=run('--nine-slice','2x2',...geometry,'-o',out,input);assert.equal(result.status,0,result.stderr);assert.deepEqual([...independentlyDecodeStaticRgba(await readFile(out)).data],[...image.data.slice(0,4),...image.data.slice(8,12),...image.data.slice(24,28),...image.data.slice(32,36)]);
+  result=run('--nine-slice','3x3',...geometry,'-o',identity,input);assert.equal(result.status,0,result.stderr);assert.deepEqual([...independentlyDecodeStaticRgba(await readFile(identity)).data],[...image.data]);
+  result=run('--nine-slice-map','2000x2000',...geometry,input);assert.equal(result.status,0,result.stderr);assert.deepEqual(JSON.parse(result.stdout).target,{width:2000,height:2000});
+  result=run('--nine-slice-map','2001x2000',...geometry,input);assert.equal(result.status,1);assert.equal(result.stdout,'');
+});
+test('CLI nine-slice rejects invalid geometry/flags/source/output and leaves all files untouched',async t=>{
+  const {folder,input}=await fixture(t),bad=join(folder,'bad.png'),linked=join(folder,'linked.png'),animated=join(folder,'animated.png'),out=join(folder,'new.png');
+  await writeFile(bad,'bad PNG');await symlink(input,linked);await writeFile(animated,await readFile(fileURLToPath(new URL('./fixtures/animations/original-alpha.apng',import.meta.url))));
+  const before=(await readdir(folder)).sort(),original=await readFile(input),m=['--slice-left','1','--slice-right','1','--slice-top','0','--slice-bottom','1'];
+  for(const args of [
+    ['--nine-slice','8x4',...m,input],['--nine-slice','8x4',...m,'-o',out],['--nine-slice','8x4',...m,'-o',out,input,bad],['--nine-slice','8x4','-o',out,input],
+    ['--nine-slice','0x4',...m,'-o',out,input],['--nine-slice','1x4',...m,'-o',out,input],['--nine-slice','8193x4',...m,'-o',out,input],
+    ['--nine-slice','2001x2000',...m,'-o',out,input],['--nine-slice','8x4','--slice-left','3',...m.slice(2),'-o',out,input],
+    ['--nine-slice','8x4','--slice-left','1.5',...m.slice(2),'-o',out,input],['--nine-slice','8x4','--slice-left','-1',...m.slice(2),'-o',out,input],
+    ...[bad,linked,animated].map(file=>['--nine-slice','8x4',...m,'-o',out,file]),['--nine-slice','8x4',...m,'-o',input,input],
+    ['--nine-slice','8x4',...m,'-o',join(folder,'wrong.txt'),input],['--nine-slice','8x4',...m,'--output-dir',folder,input],
+    ['--nine-slice','8x4',...m,'--audit','-o',out,input],['--nine-slice','8x4',...m,'--palette','pico-8','-o',out,input],
+    ['--nine-slice-map','8x4',...m,'-o',out,input],['--nine-slice-map','8x4',...m,'--nine-slice','8x4',input],['--slice-left','1',input]
+  ]){const r=run(...args);assert.equal(r.status,1,args.join(' '));assert.equal(r.stdout,'');}
+  assert.deepEqual((await readdir(folder)).sort(),before);assert.deepEqual(await readFile(input),original);
+});
