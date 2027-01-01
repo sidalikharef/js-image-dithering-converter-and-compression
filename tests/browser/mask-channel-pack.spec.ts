@@ -46,7 +46,7 @@ test.describe('mobile offline',()=>{
     await page.locator('#maskPackRChannel').selectOption('blue');await page.locator('#maskPackGValue').fill('64');await page.locator('#maskPackBValue').fill('96');await page.locator('#maskPackBuild').tap();await expect(page.locator('#maskPackDownload')).toBeEnabled();
     const actual=decodePNG(await download(page,'#maskPackDownload','ditherrune-packed-rgb.png'));const expected:number[]=[];for(let i=0;i<opaque.length;i+=4)expected.push(opaque[i+2],64,96,255);expect([...actual.data]).toEqual(expected);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);expect(await page.locator('#maskPackDialog').evaluate(e=>e.scrollWidth<=e.clientWidth+1)).toBe(true);
-    await page.locator('.mask-pack-preview-head').scrollIntoViewIfNeeded();await page.screenshot({path:testInfo.outputPath('mask-pack-mobile.png')});
+    await page.locator('#maskPackDialog .mask-pack-preview-head').scrollIntoViewIfNeeded();await page.screenshot({path:testInfo.outputPath('mask-pack-mobile.png')});
     await page.locator('#maskPackClose').tap();await expect(page.locator('#placeholder')).toBeVisible();await expect(page.locator('#undo')).toBeDisabled();
   });
 });

@@ -239,6 +239,7 @@
           <button class="text-button" type="button" id="outlineOpen" aria-haspopup="dialog" disabled>Outline sprite PNG ↗</button>
           <button class="text-button" type="button" id="texturePaddingOpen" aria-haspopup="dialog" disabled>Pad texture edges PNG ↗</button>
           <button class="text-button" type="button" id="maskPackOpen" aria-haspopup="dialog">Pack RGB mask channels ↗</button>
+          <button class="text-button" type="button" id="maskExtractOpen" aria-haspopup="dialog">Extract PNG mask channels ↗</button>
           <button class="text-button" type="button" id="bayerPatternOpen" aria-haspopup="dialog">Build ordered pattern tile ↗</button>
           <button class="text-button" type="button" id="paletteAuditOpen" aria-haspopup="dialog" disabled>Audit preview palette ↗</button>
           <p class="palette-message">Inspect repeating patterns, audit color usage, assemble static sprites, outline transparent silhouettes, extract animations or slice full-resolution frames.</p>
@@ -797,6 +798,24 @@
     <p class="tile-description">Static PNG only, up to 2,048 px per side, 4 million pixels, 8 MiB per file and 24 MiB total. At least one PNG defines the dimensions. Output alpha is always 255; source bytes refer to browser-decoded pixels, not raw encoded/profiled PNG bytes. Build locally, then explicitly download the PNG or separate channel JSON.</p>
     <div class="sprite-actions"><button type="button" class="text-button" id="maskPackCancel" hidden>Cancel build</button><button type="button" class="text-button" id="maskPackMap" disabled>↓ Channel map JSON</button><button type="button" class="text-button" id="maskPackDownload" disabled>↓ Packed PNG</button><button type="button" class="export-button" id="maskPackBuild" disabled>Build RGB texture</button></div>
     <p id="maskPackStatus" class="tile-description" role="status" aria-live="polite">Choose a local static PNG to start.</p>
+  </dialog>
+  <dialog class="algorithm-compare-dialog atlas-dialog mask-extract-dialog" id="maskExtractDialog" aria-labelledby="maskExtractTitle">
+    <header class="compare-dialog-header"><div><span class="eyebrow">ASSET STUDIO · CHANNEL EXTRACTION</span><h2 id="maskExtractTitle">Extract PNG mask channels</h2></div><button class="icon-button" type="button" id="maskExtractClose" aria-label="Close PNG mask channel extractor">×</button></header>
+    <p class="tile-description">Split one local static PNG into selected opaque grayscale mask PNGs. Each requested R/G/B/A byte is copied to all three output RGB channels, with optional inversion (255 − byte). RGB requires a fully opaque source to avoid browser premultiplication loss; alpha-only works with transparency. No resizing or editor source replacement.</p>
+    <div class="mask-extract-workspace"><fieldset class="sprite-controls mask-extract-settings"><legend>Local PNG and channels</legend>
+      <div class="control"><button class="text-button" type="button" id="maskExtractChoose">Choose static PNG ↗</button><input id="maskExtractFile" type="file" accept="image/png,.png" hidden aria-label="Choose source PNG for mask extraction"/><small id="maskExtractFilename">No PNG selected.</small></div>
+      <div class="mask-extract-selectors" aria-label="Channels to extract">
+        <div class="mask-extract-selector"><label><input type="checkbox" id="maskExtractR" checked/><span>Red mask</span></label><label><input type="checkbox" id="maskExtractRInvert"/> Invert</label></div>
+        <div class="mask-extract-selector"><label><input type="checkbox" id="maskExtractG" checked/><span>Green mask</span></label><label><input type="checkbox" id="maskExtractGInvert"/> Invert</label></div>
+        <div class="mask-extract-selector"><label><input type="checkbox" id="maskExtractB" checked/><span>Blue mask</span></label><label><input type="checkbox" id="maskExtractBInvert"/> Invert</label></div>
+        <div class="mask-extract-selector"><label><input type="checkbox" id="maskExtractA"/><span>Alpha mask</span></label><label><input type="checkbox" id="maskExtractAInvert" disabled/> Invert</label></div>
+      </div><p class="tile-description">Choose alpha only for PNGs with partial or fully transparent pixels. Every generated grayscale mask has alpha 255.</p>
+    </fieldset><div class="mask-extract-output"><div class="mask-pack-preview-head"><span class="eyebrow">SELECTED FULL-SIZE MASKS</span><strong id="maskExtractDimensions">No masks yet</strong></div>
+      <div id="maskExtractPreviews" class="mask-extract-previews"></div><p id="maskExtractEmpty" class="tile-description">Select a PNG and one or more channels, then build the masks locally.</p><p id="maskExtractPreviewInfo" class="tile-description">Nearest-cell display previews are bounded, while each downloaded PNG retains the full source dimensions.</p>
+    </div></div>
+    <p class="tile-description">Static PNG ≤2,048 px per side, 4 million pixels, 8 MiB. One browser decode; exact browser-decoded 8-bit channel bytes (not raw encoded/profiled PNG bytes). Selected PNGs bounded to 64 MiB combined. Choose individual PNGs, separate map JSON or one ZIP with the selected PNGs and channels.json.</p>
+    <div class="sprite-actions"><button type="button" class="text-button" id="maskExtractCancel" hidden>Cancel</button><button type="button" class="text-button" id="maskExtractMap" disabled>↓ Channel map JSON</button><button type="button" class="text-button" id="maskExtractZip" disabled>↓ Selected PNGs ZIP</button><button type="button" class="export-button" id="maskExtractBuild" disabled>Build grayscale masks</button></div>
+    <p id="maskExtractStatus" class="tile-description" role="status" aria-live="polite">Choose a local static PNG to start.</p>
   </dialog>
   <dialog class="algorithm-compare-dialog atlas-dialog animation-import-dialog" id="animationImportDialog" aria-labelledby="animationImportTitle">
     <header class="compare-dialog-header">

@@ -1,3 +1,4 @@
+import {buildMaskChannelExtraction,createMaskExtractZip} from './src/editor/mask-channel-extract.mjs';
 import {buildMaskChannelPack,MASK_PACK_FILE_BYTES} from './src/editor/mask-channel-pack.mjs';
 import {orderPalette,paletteOrderManifest} from './src/engine/color/palette-order.mjs';
 import {TOOL_GROUPS,TOOL_ACTIONS,findToolActions} from './src/editor/tool-launcher.mjs';
@@ -2456,6 +2457,62 @@ $('maskPackBuild').addEventListener('click',async()=>{
 $('maskPackCancel').addEventListener('click',()=>maskPackRun?.abort());
 $('maskPackDownload').addEventListener('click',()=>{if(maskPackResult){downloadBlob(maskPackResult.blob,'ditherrune-packed-rgb.png');$('maskPackStatus').textContent='Packed RGB PNG downloaded.';}});
 $('maskPackMap').addEventListener('click',()=>{if(maskPackResult){downloadBlob(new Blob([JSON.stringify(maskPackResult.plan,null,2)+'\n'],{type:'application/json'}),'ditherrune-packed-rgb.json');$('maskPackStatus').textContent='Channel map JSON downloaded.';}});
+const maskExtractDialog=$('maskExtractDialog'),maskExtractChoices=[['R','red'],['G','green'],['B','blue'],['A','alpha']];
+let maskExtractFile=null,maskExtractResult=null,maskExtractRun=null;
+function maskExtractSelections(){return maskExtractChoices.filter(([id])=>$('maskExtract'+id).checked).map(([id,channel])=>({channel,invert:$('maskExtract'+id+'Invert').checked}));}
+function clearMaskExtractResult(){maskExtractResult=null;$('maskExtractPreviews').replaceChildren();$('maskExtractEmpty').hidden=false;$('maskExtractDimensions').textContent='No masks yet';}
+function refreshMaskExtractUI(){
+  const busy=!!maskExtractRun,valid=maskExtractFile instanceof Blob&&maskExtractFile.size>=33&&maskExtractFile.size<=MASK_PACK_FILE_BYTES&&maskExtractSelections().length>0;
+  $('maskExtractFilename').textContent=maskExtractFile?.name||'No PNG selected.';$('maskExtractChoose').disabled=busy;$('maskExtractFile').disabled=busy;
+  for(const [id] of maskExtractChoices){$('maskExtract'+id).disabled=busy;$('maskExtract'+id+'Invert').disabled=busy||!$('maskExtract'+id).checked;}
+  $('maskExtractBuild').disabled=busy||!valid;$('maskExtractCancel').hidden=!busy;$('maskExtractMap').disabled=busy||!maskExtractResult;$('maskExtractZip').disabled=busy||!maskExtractResult;
+  for(const button of $('maskExtractPreviews').querySelectorAll('button'))button.disabled=busy;
+}
+function maskExtractChanged(){clearMaskExtractResult();$('maskExtractStatus').textContent='Select the desired channels and build a new set of masks.';refreshMaskExtractUI();}
+function renderMaskExtractOutputs(result){
+  $('maskExtractPreviews').replaceChildren(...result.outputs.map(output=>{
+    const card=document.createElement('figure');card.className='mask-extract-preview';card.dataset.channel=output.sourceChannel;
+    const canvas=document.createElement('canvas');canvas.width=output.preview.width;canvas.height=output.preview.height;canvas.setAttribute('aria-label',`Actual ${output.sourceChannel} grayscale preview`);
+    const ctx=canvas.getContext('2d'),pixels=ctx.createImageData(canvas.width,canvas.height);pixels.data.set(output.preview.data);ctx.putImageData(pixels,0,0);
+    const caption=document.createElement('figcaption'),label=document.createElement('strong'),name=document.createElement('small');label.textContent=output.sourceChannel.toUpperCase()+(output.invert?' · inverted':'');name.textContent=output.filename;
+    const button=document.createElement('button');button.type='button';button.className='text-button';button.dataset.channelDownload=output.sourceChannel;button.textContent='↓ PNG';button.setAttribute('aria-label',`Download ${output.sourceChannel} mask PNG`);
+    button.addEventListener('click',()=>{if(maskExtractResult===result&&!maskExtractRun){downloadBlob(output.blob,output.filename);$('maskExtractStatus').textContent=`${output.sourceChannel} grayscale PNG downloaded.`;}});
+    caption.append(label,name,button);card.append(canvas,caption);return card;
+  }));
+  $('maskExtractDimensions').textContent=`${result.plan.width} × ${result.plan.height} px`;$('maskExtractEmpty').hidden=true;
+}
+$('maskExtractOpen').addEventListener('click',()=>{if(!maskExtractDialog.open){refreshMaskExtractUI();maskExtractDialog.showModal();}});
+function closeMaskExtract(){maskExtractRun?.abort();maskExtractDialog.close();}
+$('maskExtractClose').addEventListener('click',closeMaskExtract);
+maskExtractDialog.addEventListener('cancel',event=>{event.preventDefault();closeMaskExtract();});
+maskExtractDialog.addEventListener('close',()=>{
+  maskExtractRun?.abort();clearMaskExtractResult();maskExtractFile=null;$('maskExtractFile').value='';
+  for(const [id] of maskExtractChoices){$('maskExtract'+id).checked=id!=='A';$('maskExtract'+id+'Invert').checked=false;}
+  $('maskExtractStatus').textContent='Choose a local static PNG to start.';refreshMaskExtractUI();
+});
+$('maskExtractChoose').addEventListener('click',()=>$('maskExtractFile').click());
+$('maskExtractFile').addEventListener('change',event=>{const file=event.target.files?.[0];event.target.value='';if(file){maskExtractFile=file;maskExtractChanged();if(file.size<33||file.size>MASK_PACK_FILE_BYTES)$('maskExtractStatus').textContent='Choose a nonempty static PNG no larger than 8 MiB.';}});
+for(const [id] of maskExtractChoices){$('maskExtract'+id).addEventListener('change',maskExtractChanged);$('maskExtract'+id+'Invert').addEventListener('change',maskExtractChanged);}
+$('maskExtractBuild').addEventListener('click',async()=>{
+  if(maskExtractRun||$('maskExtractBuild').disabled)return;clearMaskExtractResult();
+  const controller=new AbortController();maskExtractRun=controller;refreshMaskExtractUI();$('maskExtractStatus').textContent='Inspecting local static PNG…';
+  try{
+    const result=await buildMaskChannelExtraction(maskExtractFile,maskExtractSelections(),{signal:controller.signal,onProgress:p=>{
+      if(maskExtractRun!==controller||!maskExtractDialog.open)return;$('maskExtractStatus').textContent=p.stage==='inspect'?'Inspecting local static PNG…':p.stage==='decode'?'Decoding one local PNG…':p.stage==='validate'?'Checking source alpha before extraction…':`Building ${p.channel} grayscale PNG…`;
+    }});
+    if(controller.signal.aborted||maskExtractRun!==controller||!maskExtractDialog.open)return;
+    maskExtractResult=result;renderMaskExtractOutputs(result);$('maskExtractStatus').textContent=`Built ${result.outputs.length} exact opaque grayscale ${result.outputs.length===1?'mask':'masks'}. Choose individual downloads, map or ZIP.`;
+  }catch(error){if(maskExtractRun===controller&&maskExtractDialog.open){clearMaskExtractResult();$('maskExtractStatus').textContent=controller.signal.aborted?'Channel extraction cancelled.':error.message;}}
+  finally{if(maskExtractRun===controller){maskExtractRun=null;refreshMaskExtractUI();}}
+});
+$('maskExtractCancel').addEventListener('click',()=>maskExtractRun?.abort());
+$('maskExtractMap').addEventListener('click',()=>{if(maskExtractResult&&!maskExtractRun){downloadBlob(new Blob([JSON.stringify(maskExtractResult.plan,null,2)+'\n'],{type:'application/json'}),'ditherrune-extracted-channels.json');$('maskExtractStatus').textContent='Channel map JSON downloaded.';}});
+$('maskExtractZip').addEventListener('click',async()=>{
+  if(!maskExtractResult||maskExtractRun)return;const result=maskExtractResult,controller=new AbortController();maskExtractRun=controller;refreshMaskExtractUI();$('maskExtractStatus').textContent='Preparing selected PNGs ZIP…';
+  try{const zip=await createMaskExtractZip(result,{signal:controller.signal});if(maskExtractRun===controller&&maskExtractDialog.open&&!controller.signal.aborted){downloadBlob(zip,'ditherrune-extracted-channels.zip');$('maskExtractStatus').textContent='Selected PNGs and channels.json downloaded as ZIP.';}}
+  catch(error){if(maskExtractRun===controller&&maskExtractDialog.open)$('maskExtractStatus').textContent=controller.signal.aborted?'ZIP cancelled. Individual masks remain ready.':error.message;}
+  finally{if(maskExtractRun===controller){maskExtractRun=null;refreshMaskExtractUI();}}
+});
 const contrastDialog=$('contrastDialog');
 let contrastReport=null,contrastPalette={name:'',colors:[]};
 const contrastFields={aaNormal:'contrastAaNormal',aaLarge:'contrastAaLarge',aaaNormal:'contrastAaaNormal',aaaLarge:'contrastAaaLarge'};

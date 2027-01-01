@@ -10,7 +10,7 @@ const dialogRoutes=[
   ['tileInspectorOpen','tileInspector','tileInspectorClose'],['spriteOpen','spriteDialog','spriteClose'],
   ['animationImportOpen','animationImportDialog','animationImportClose'],['atlasOpen','atlasDialog','atlasClose'],
   ['bayerPatternOpen','bayerPatternDialog','bayerPatternClose'],['upscaleOpen','upscaleDialog','upscaleClose'],
-  ['outlineOpen','outlineDialog','outlineClose'],['maskPackOpen','maskPackDialog','maskPackClose'],['texturePaddingOpen','texturePaddingDialog','texturePaddingClose'],
+  ['outlineOpen','outlineDialog','outlineClose'],['maskPackOpen','maskPackDialog','maskPackClose'],['maskExtractOpen','maskExtractDialog','maskExtractClose'],['texturePaddingOpen','texturePaddingDialog','texturePaddingClose'],
   ['openBatch','batchDialog','batchClose'],['shortcutsOpen','shortcutsDialog','shortcutsClose']
 ];
 
