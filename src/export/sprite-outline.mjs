@@ -109,3 +109,33 @@ export async function buildSpriteOutline(source,options,{signal,onProgress=()=>{
     if(destination)destination.width=destination.height=1;
   }
 }
+
+// Exact raw RGBA companion for a strict local PNG decoder. The destination
+// starts with transparent padding, then copies every source byte unchanged.
+// Only distance-selected original alpha-zero/padding pixels are overwritten.
+export async function outlineDecodedLocalPNG(image,options,{signal,yieldControl=async()=>{}}={}){
+  cancelled(signal);
+  const plan=planSpriteOutline(image?.width,image?.height,options),data=image?.data;
+  if(!(data instanceof Uint8Array||data instanceof Uint8ClampedArray)||data.length!==plan.width*plan.height*4)
+    throw new RangeError('Invalid decoded RGBA buffer.');
+  const distances=await outlineDistances(plan,(y,n)=>data.subarray(y*plan.width*4,(y+n)*plan.width*4),{signal,yieldControl});
+  const output=new Uint8ClampedArray(plan.pixels*4);
+  const {width,height,outputWidth:w,outputHeight:h,pad,thickness,color}=plan;
+  const rgb=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16));
+  const rows=Math.max(1,Math.floor(STRIPE_PIXELS/w));
+  for(let y=0;y<height;y++){
+    output.set(data.subarray(y*width*4,(y+1)*width*4),((y+pad)*w+pad)*4);
+  }
+  let outlinePixels=0;
+  for(let start=0;start<h;start+=rows){
+    cancelled(signal);
+    const end=Math.min(h,start+rows);
+    for(let i=start*w;i<end*w;i++){
+      const d=distances[i];if(d===0||d>thickness)continue;
+      const p=i*4;output[p]=rgb[0];output[p+1]=rgb[1];output[p+2]=rgb[2];output[p+3]=255;outlinePixels++;
+    }
+    await yieldControl();
+  }
+  cancelled(signal);
+  return {image:{width:w,height:h,data:output},plan,outlinePixels};
+}
