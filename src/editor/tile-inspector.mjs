@@ -13,35 +13,59 @@ export function tileLayout(width,height,repeats) {
   return {tileWidth,tileHeight,width:tileWidth*repeats,height:tileHeight*repeats,repeats,scaled:scale<1};
 }
 
-// Exact opposite-edge comparison from the rendered preview, not the source or
-// scaled repeat canvas. The 1024px-per-side preview bounds at most 2048 pairs.
+const ALPHA_RULE='exact visible RGBA; both alpha-0 pixels match; when only one is alpha 0 classify as alpha difference';
+export const RAW_SEAM_REPORT_LIMIT=1024;
+function seamDifference(a,b){
+  if(a[3]===0&&b[3]===0)return null; // invisible RGB has no seam
+  if(a[3]!==b[3]&&(a[3]===0||b[3]===0))return 'alpha'; // hidden RGB is irrelevant
+  const alphaDiff=a[3]!==b[3],rgbDiff=a[0]!==b[0]||a[1]!==b[1]||a[2]!==b[2];
+  if(alphaDiff&&rgbDiff)return 'rgb-and-alpha';
+  if(alphaDiff)return 'alpha';
+  if(rgbDiff)return 'rgb';
+  return null;
+}
+// Shared exact opposite-edge rule. Counts always include all pairs even when
+// the raw CLI report's retained coordinates reach a fixed per-axis limit.
+function scanSeams({width,height,data},limit){
+  function read(x,y){const i=(y*width+x)*4;return Array.from(data.subarray(i,i+4));}
+  function scan(total,coordinateLabel,firstPixel,secondPixel){
+    let mismatchCount=0;const mismatches=[];
+    for(let coordinate=0;coordinate<total;coordinate++){
+      const first=firstPixel(coordinate),second=secondPixel(coordinate),difference=seamDifference(first,second);
+      if(!difference)continue;
+      mismatchCount++;
+      if(mismatches.length<limit)mismatches.push({coordinate,first,second,difference});
+    }
+    return {coordinate:coordinateLabel,matching:total-mismatchCount,total,mismatchCount,mismatches};
+  }
+  return {
+    horizontal:scan(height,'zero-based y; first=left, second=right',y=>read(0,y),y=>read(width-1,y)),
+    vertical:scan(width,'zero-based x; first=top, second=bottom',x=>read(x,0),x=>read(x,height-1))
+  };
+}
+// Exact preview comparison; preserve existing browser schema and 1024px bound.
 export function inspectTileSeams({width,height,data}) {
   valid(width,height);
   if (!(data instanceof Uint8ClampedArray)||data.length!==width*height*4)
     throw new TypeError('Invalid RGBA preview.');
-  function read(x,y){const i=(y*width+x)*4;return Array.from(data.subarray(i,i+4));}
-  function compare(a,b){
-    if(a[3]===0&&b[3]===0)return null; // invisible RGB has no seam
-    if(a[3]!==b[3]&&(a[3]===0||b[3]===0))return 'alpha'; // hidden RGB is irrelevant
-    const alphaDiff=a[3]!==b[3],rgbDiff=a[0]!==b[0]||a[1]!==b[1]||a[2]!==b[2];
-    if(alphaDiff&&rgbDiff)return 'rgb-and-alpha';
-    if(alphaDiff)return 'alpha';
-    if(rgbDiff)return 'rgb';
-    return null;
-  }
-  const horizontal=[],vertical=[];
-  for(let y=0;y<height;y++){
-    const left=read(0,y),right=read(width-1,y),difference=compare(left,right);
-    if(difference)horizontal.push({coordinate:y,first:left,second:right,difference});
-  }
-  for(let x=0;x<width;x++){
-    const top=read(x,0),bottom=read(x,height-1),difference=compare(top,bottom);
-    if(difference)vertical.push({coordinate:x,first:top,second:bottom,difference});
-  }
-  return {schemaVersion:1,scope:'rendered-preview',width,height,
-    alphaRule:'exact visible RGBA; both alpha-0 pixels match; when only one is alpha 0 classify as alpha difference',
-    horizontal:{coordinate:'zero-based y; first=left, second=right',matching:height-horizontal.length,total:height,mismatches:horizontal},
-    vertical:{coordinate:'zero-based x; first=top, second=bottom',matching:width-vertical.length,total:width,mismatches:vertical}};
+  const {horizontal,vertical}=scanSeams({width,height,data},1024);
+  const previewEdge=({coordinate,matching,total,mismatches})=>({coordinate,matching,total,mismatches});
+  return {schemaVersion:1,scope:'rendered-preview',width,height,alphaRule:ALPHA_RULE,
+    horizontal:previewEdge(horizontal),vertical:previewEdge(vertical)};
+}
+// Raw decoded local PNG counterpart. Do not downscale or reprocess; strict
+// CLI input bounds are also enforced here, and coordinate retention is capped
+// independently of exact counts (up to 2,048 entries per input).
+export function inspectDecodedTileSeams({width,height,data}={}){
+  if(!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<1||height<1||width>8192||height>8192||width*height>4_000_000)
+    throw new RangeError('Decoded tile audit requires at most 4 MP and 8,192 px per side.');
+  if(!(data instanceof Uint8Array||data instanceof Uint8ClampedArray)||data.length!==width*height*4)
+    throw new TypeError('Invalid decoded RGBA PNG.');
+  const {horizontal,vertical}=scanSeams({width,height,data},RAW_SEAM_REPORT_LIMIT);
+  const rawEdge=edge=>({...edge,reportedMismatchCount:edge.mismatches.length,omittedMismatchCount:edge.mismatchCount-edge.mismatches.length});
+  return {schemaVersion:1,scope:'decoded-local-png',width,height,alphaRule:ALPHA_RULE,
+    reportLimitPerAxis:RAW_SEAM_REPORT_LIMIT,
+    horizontal:rawEdge(horizontal),vertical:rawEdge(vertical)};
 }
 
 export function compareEdges(image) {

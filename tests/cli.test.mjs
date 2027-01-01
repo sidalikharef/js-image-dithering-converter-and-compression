@@ -685,3 +685,86 @@ test('CLI outline rejects bounds, conflicts, malformed/animated/symlink inputs a
   assert.ok((await readdir(folder)).includes('input.outline-1px-diamond-pad-C7F31B.png'));
   assert.deepEqual(await readFile(input),before);assert.ok((await readdir(folder)).every(n=>!n.includes('.tmp')));
 });
+
+test('CLI tile audit exact decoded RGBA/true indexed edges, alpha policy, coordinates and optional gate without writes',async t=>{
+  const {folder}=await fixture(t),input=join(folder,'tile.png'),indexed=join(folder,'tile-indexed.png'),matching=join(folder,'matching.png');
+  const width=4,height=5,data=new Uint8ClampedArray(width*height*4);
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++)data.set([x*20+1,y*30+2,x+y+3,0],(y*width+x)*4);
+  const rows=[
+    [[10,20,30,255],[40,50,60,255]],
+    [[9,8,7,0],[255,0,0,1]],
+    [[10,20,30,1],[10,20,30,2]],
+    [[10,20,30,1],[11,20,30,2]],
+    [[10,100,200,0],[200,100,10,0]]
+  ];
+  for(let y=0;y<height;y++){data.set(rows[y][0],y*width*4);data.set(rows[y][1],(y*width+width-1)*4);}
+  const image={width,height,data},raw=encodeRgbaPNG(image),idx=Buffer.from(await (await encodeIndexedPNG(image)).arrayBuffer());
+  await writeFile(input,raw);await writeFile(indexed,idx);
+  const matchImage={width:3,height:3,data:new Uint8ClampedArray([
+    8,9,10,0,20,30,40,1,1,2,3,0,
+    50,60,70,128,200,100,50,255,50,60,70,128,
+    255,254,253,0,20,30,40,1,90,91,92,0
+  ])};
+  const matchBytes=encodeRgbaPNG(matchImage);await writeFile(matching,matchBytes);
+  const names=(await readdir(folder)).sort();
+  const result=run('--tile-audit',input,indexed,matching);assert.equal(result.status,0,result.stderr);assert.equal(result.stderr,'');
+  const report=JSON.parse(result.stdout);assert.equal(report.mode,'tile-seam-audit');assert.equal(report.requireMatchingEdges,false);
+  const [a,b,c]=report.files;assert.equal(a.matchingEdges,false);assert.equal(b.matchingEdges,false);assert.equal(c.matchingEdges,true);
+  assert.deepEqual(a.audit,b.audit);assert.equal(a.audit.scope,'decoded-local-png');assert.equal(a.audit.reportLimitPerAxis,1024);
+  assert.deepEqual(a.audit.horizontal.mismatches,[
+    {coordinate:0,first:rows[0][0],second:rows[0][1],difference:'rgb'},
+    {coordinate:1,first:rows[1][0],second:rows[1][1],difference:'alpha'},
+    {coordinate:2,first:rows[2][0],second:rows[2][1],difference:'alpha'},
+    {coordinate:3,first:rows[3][0],second:rows[3][1],difference:'rgb-and-alpha'}
+  ]);
+  assert.deepEqual(a.audit.vertical.mismatches,[
+    {coordinate:0,first:rows[0][0],second:rows[4][0],difference:'alpha'},
+    {coordinate:3,first:rows[0][1],second:rows[4][1],difference:'alpha'}
+  ]);
+  assert.deepEqual([a.audit.horizontal.matching,a.audit.horizontal.total,a.audit.horizontal.mismatchCount,a.audit.horizontal.reportedMismatchCount,a.audit.horizontal.omittedMismatchCount],[1,5,4,4,0]);
+  assert.deepEqual([a.audit.vertical.matching,a.audit.vertical.total,a.audit.vertical.mismatchCount],[2,4,2]);
+  const gated=run('--tile-audit','--require-matching-edges',input,matching);
+  assert.equal(gated.status,1);assert.match(gated.stderr,/horizontal 4, vertical 2/);
+  assert.equal(JSON.parse(gated.stdout).files[1].matchingEdges,true);
+  const clean=run('--tile-audit','--require-matching-edges',matching);assert.equal(clean.status,0,clean.stderr);
+  assert.equal(run('--tile-audit',input,indexed,matching).stdout,result.stdout);
+  assert.deepEqual((await readdir(folder)).sort(),names);
+  assert.deepEqual(await readFile(input),raw);assert.deepEqual(await readFile(indexed),idx);assert.deepEqual(await readFile(matching),matchBytes);
+});
+test('CLI tile audit reports exact counts beyond coordinate cap on both axes, no downscale or false matching',async t=>{
+  const {folder}=await fixture(t),horizontal=join(folder,'long-y.png'),vertical=join(folder,'long-x.png');
+  const tall={width:2,height:1500,data:new Uint8ClampedArray(2*1500*4)};
+  for(let y=0;y<tall.height;y++)tall.data.set([255,0,0,1],(y*2+1)*4);
+  const wide={width:1700,height:2,data:new Uint8ClampedArray(1700*2*4)};
+  for(let x=0;x<wide.width;x++)wide.data.set([1,2,3,255],(wide.width+x)*4);
+  await writeFile(horizontal,encodeRgbaPNG(tall));await writeFile(vertical,encodeRgbaPNG(wide));
+  const result=run('--tile-audit','--require-matching-edges',horizontal,vertical);assert.equal(result.status,1);
+  const files=JSON.parse(result.stdout).files;assert.equal(files.length,2);
+  for(const [file,axis,total,other] of [[files[0],'horizontal',1500,'vertical'],[files[1],'vertical',1700,'horizontal']]){
+    assert.equal(file.matchingEdges,false);const r=file.audit[axis];
+    assert.equal(r.matching,0);assert.equal(r.total,total);assert.equal(r.mismatchCount,total);
+    assert.equal(r.reportedMismatchCount,1024);assert.equal(r.omittedMismatchCount,total-1024);
+    assert.deepEqual(r.mismatches.map(m=>m.coordinate),Array.from({length:1024},(_,i)=>i));
+    assert.ok(r.mismatches.every(m=>m.difference==='alpha'));assert.equal(file.audit[other].mismatchCount,0);
+  }
+  assert.equal(files[0].audit.height,1500);assert.equal(files[1].audit.width,1700);
+  assert.match(result.stderr,/horizontal 1500, vertical 0/);assert.match(result.stderr,/horizontal 0, vertical 1700/);
+  assert.ok(Buffer.byteLength(result.stdout)<2_000_000);
+});
+test('CLI tile audit strict local PNG, conflicting modes/output flags fail and report independent errors without writes',async t=>{
+  const {folder,input}=await fixture(t),bad=join(folder,'bad.png'),linked=join(folder,'linked.png'),wrong=join(folder,'wrong.txt'),animated=join(folder,'animated.png'),output=join(folder,'out.png');
+  const before=await readFile(input);await writeFile(bad,'bad');await symlink(input,linked);await writeFile(wrong,before);
+  await writeFile(animated,png(1,1,8,6,[0,1,2,3,255],[chunk('acTL',Buffer.from([0,0,0,2,0,0,0,0]))]));
+  const names=(await readdir(folder)).sort();
+  for(const args of [
+    ['--tile-audit'],['--require-matching-edges',input],['--tile-audit','--audit',input],
+    ['--tile-audit','--require-indexed',input],['--tile-audit','-o',output,input],
+    ['--tile-audit','--output-dir',folder,input],['--tile-audit','--palette','pico-8',input],
+    ['--tile-audit','--outline','1','--outline-color','#C7F31B',input],['--tile-audit','--upscale','2',input],
+    ['--tile-audit','https://example.invalid/tile.png'],['--tile-audit',...Array(65).fill(input)]
+  ])assert.equal(run(...args).status,1,args.join(' '));
+  const mixed=run('--tile-audit',bad,linked,wrong,animated,input);assert.equal(mixed.status,1);
+  const report=JSON.parse(mixed.stdout);assert.deepEqual(report.files.map(f=>f.status),['error','error','error','error','ok']);
+  assert.match(mixed.stderr,/Invalid PNG signature/);assert.match(mixed.stderr,/Not a regular file/);assert.match(mixed.stderr,/Expected a local .png/);assert.match(mixed.stderr,/Animated PNG/);
+  assert.deepEqual((await readdir(folder)).sort(),names);assert.deepEqual(await readFile(input),before);
+});
