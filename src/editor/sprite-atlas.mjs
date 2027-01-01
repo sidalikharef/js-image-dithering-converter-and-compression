@@ -164,3 +164,63 @@ export async function createSpriteAtlasZip(blob,manifest,{signal,onProgress}={})
   if(blob.size+metadata.size>MAX_ATLAS_OUTPUT_BYTES)throw new RangeError('Atlas archive exceeds the 64 MiB output limit.');
   return createStoredZip([{name:'atlas.png',data:blob},{name:'atlas.json',data:metadata}],{signal,maxBytes:MAX_ATLAS_OUTPUT_BYTES,onProgress});
 }
+
+// Raw decoded PNG workflows use the same fixed-cell planner and manifest,
+// with a caller-selected stricter pixel limit (e.g. the CLI's 4 MP).
+function enforceRawAtlasBound(manifest,maxPixels){
+  if(!Number.isSafeInteger(maxPixels)||maxPixels<1||maxPixels>MAX_ATLAS_PIXELS)
+    throw new RangeError('Invalid raw atlas pixel allocation limit.');
+  if(manifest.atlas.width*manifest.atlas.height>maxPixels)
+    throw new RangeError('Atlas exceeds the '+maxPixels.toLocaleString('en-US')+'-pixel output limit.');
+}
+export function fitRawAtlasGrid(entries,settings={},{maxPixels=MAX_ATLAS_PIXELS}={}){
+  if(!Array.isArray(entries)||!entries.length||entries.length>MAX_ATLAS_FILES)throw new RangeError('Choose 1–64 sprites.');
+  const fit=atlasFitSettings(entries);
+  const candidate={cellWidth:settings.cellWidth??fit.cellWidth,cellHeight:settings.cellHeight??fit.cellHeight,
+    gap:settings.gap??0,padding:settings.padding??0,alignment:settings.alignment??'center'};
+  if(settings.columns!==undefined){
+    const explicit={...candidate,columns:settings.columns};
+    enforceRawAtlasBound(planSpriteAtlas(entries,explicit),maxPixels);return explicit;
+  }
+  if(!Number.isSafeInteger(maxPixels)||maxPixels<1||maxPixels>MAX_ATLAS_PIXELS)
+    throw new RangeError('Invalid raw atlas pixel allocation limit.');
+  let best=null,bestScore=Infinity,reason;
+  for(let columns=1;columns<=entries.length;columns++){
+    const config={...candidate,columns};
+    try{
+      const plan=planSpriteAtlas(entries,config);
+      enforceRawAtlasBound(plan,maxPixels);
+      const score=Math.abs(Math.log(plan.atlas.width/plan.atlas.height))+.25*plan.grid.unusedCells/entries.length;
+      if(score<bestScore){bestScore=score;best=config;}
+    }catch(error){reason??=error.message;}
+  }
+  if(!best)throw new RangeError('No complete atlas grid fits within the limits. '+(reason||'Choose local PNG sprites.'));
+  return best;
+}
+
+// No canvas compositing: place exact source RGBA rows in transparent fixed
+// cells, preserving hidden RGB at alpha zero and every other channel.
+export function buildRawSpriteAtlas(entries,settings,{maxPixels=MAX_ATLAS_PIXELS,signal,onProgress=()=>{}}={}){
+  checkCancelled(signal);
+  const manifest=planSpriteAtlas(entries,settings);
+  enforceRawAtlasBound(manifest,maxPixels);
+  let total=0;
+  for(const entry of entries){
+    if(!(entry.data instanceof Uint8Array||entry.data instanceof Uint8ClampedArray)||entry.data.length!==entry.width*entry.height*4)
+      throw new RangeError('Invalid decoded raw sprite buffer.');
+    total+=entry.width*entry.height;
+    if(total>maxPixels)throw new RangeError('Decoded sprites exceed the raw atlas pixel limit.');
+  }
+  const {width,height}=manifest.atlas,data=new Uint8ClampedArray(width*height*4);
+  for(let i=0;i<entries.length;i++){
+    checkCancelled(signal);
+    const entry=entries[i],rect=manifest.sprites[i].rect;
+    const rowBytes=entry.width*4;
+    for(let row=0;row<entry.height;row++){
+      data.set(entry.data.subarray(row*rowBytes,(row+1)*rowBytes),((rect.y+row)*width+rect.x)*4);
+    }
+    onProgress({completed:i+1,total:entries.length});
+  }
+  checkCancelled(signal);
+  return {image:{width,height,data},manifest};
+}
