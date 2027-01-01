@@ -54,7 +54,7 @@ No installation, account, or image upload to a server required.
 | **Sprite sheets** | Set exact output size, open the sprite-sheet tool, enter frame dimensions, offsets and gaps, and download complete PNG frames and a coordinate manifest as a ZIP. |
 | **Consistent asset sets** | Import or create a shared GPL, HEX/TXT, CSS or JSON palette and use batch conversion for related images. Save an editable .drune project when you need to preserve the original source and settings. |
 
-For scripted workflows, use the [Node CLI](./docs/cli.md) to process a local PNG or batch with reproducible palette and algorithm settings.
+For scripted workflows, use the [Node CLI](./docs/cli.md) to process a local PNG or batch with reproducible palette and algorithm settings. Use `node tools/ditherrune-cli.mjs --audit asset.png` for a read-only exact decoded palette/alpha JSON report or add `--require-indexed` as a nonzero-exit asset gate for outputs over 256 distinct RGBA entries. No audit writes or reprocesses images.
 
 The Playground can also be installed for local offline work after a successful online visit. The static editor and sample are cached, not your own artwork; explicitly save any original-plus-settings you need to keep.
 

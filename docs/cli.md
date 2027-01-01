@@ -19,11 +19,26 @@ All editor color dithering algorithms and built-in palettes are available. Custo
 
 The default color palette is black-white; unlike the legacy browser monochrome stencil mode, the CLI always uses the color engine, which preserves input alpha by default. Fully transparent pixels become transparent black as defined by that engine. To flatten transparency onto a background, use --alpha composite --background '#FFFFFF'. Normal RGBA PNG output supports all resulting alpha values. True indexed PNG output requires at most 256 distinct RGBA entries; if partial alpha introduces too many entries, choose RGBA output or intentionally composite instead. Indexed export does not silently discard colors or alpha.
 
+## Read-only palette and indexed-PNG audit
+
+Measure exact decoded RGBA from one or several existing local PNGs without converting them:
+
+    node tools/ditherrune-cli.mjs --audit asset.png sprite.png
+    node tools/ditherrune-cli.mjs --audit --require-indexed rendered/*.png
+
+The second command is useful as an asset-validation CI gate. Each invocation emits one deterministic JSON document on stdout. It contains schemaVersion 1, mode `palette-audit`, whether the indexed gate was requested, and `files` in supplied order. Successfully decoded entries contain the resolved local path, `status: "ok"`, `indexedEligible`, and an `audit` object. Invalid file entries contain the path, `status: "error"` and an error string; other files are still audited. Diagnostics go to stderr. Nothing is created or changed by the audit; the caller may choose to redirect stdout.
+
+The report scope is explicitly `decoded-local-png`: no browser preview, re-dither, transforms, resizing, color conversion or new encoding. Width, height, total pixels, opaque/partial-alpha/transparent counts, visible RGB groups and exact RGBA entry count are from the decoder's SDR byte values. Visible RGB rankings omit fully transparent pixels, combine alpha variants and are sorted by descending pixel count then RGB. Coverage uses all pixels. Hidden RGB under fully transparent pixels *does* count towards distinct RGBA entries, just as the lossless indexed encoder does.
+
+Counts and rankings are bounded: when visible RGB exceeds 256, `visibleColorCount` and `colors` are null; when RGBA exceeds 256, `rgbaCount` is null and `indexedEligible` is false. The transparency counters stay exact. That eligibility flag measures only the 256 distinct RGBA entry requirement, not a promise of encoding capability.
+
+Without `--require-indexed`, valid images that exceed the entry limit are still successful audits. With the gate, any overflow or decoding failure produces exit code 1 while reporting every independent input. `--require-indexed` requires `--audit`, and audit mode rejects conversion/output/palette options. The same strict PNG decoding/regular-file/32 MiB/4 MP/8,192 px/64-file limits apply; no palette-matching work is performed.
+
 ## Limits and supported PNG features
 
 Inputs must be non-interlaced PNG: grayscale, RGB, grayscale+alpha or RGBA at 8 bits per channel, or indexed at 1/2/4/8 bits per pixel. PNG's standard row filters, PLTE and tRNS are supported. Animated PNG, 16-bit samples, interlacing, malformed chunks/CRC/compressed data and other image formats are rejected. Ancillary metadata (including color profiles, gamma, EXIF, text and physical resolution) is not interpreted or carried into the output; pixel values are processed directly as SDR RGB. Convert other inputs locally to 8-bit non-interlaced PNG first if needed.
 
-Each source is capped at 32 MiB, 4 megapixels, 8,192 pixels per dimension and 128 million pixel/palette comparisons (pixel count × palette size). Each invocation processes at most 64 input files sequentially. Palette files use the editor's documented validation and size limits; only strict UTF-8 text is accepted. Output publication uses an exclusive hard link to a complete temporary file in the destination directory, so a filesystem supporting regular files and hard links is required. Paths are not recursively scanned and no remote URLs or network filesystem protocols are resolved by the CLI itself.
+Each source is capped at 32 MiB, 4 megapixels and 8,192 pixels per dimension. Conversion additionally caps work at 128 million pixel/palette comparisons (pixel count × palette size). Each invocation processes at most 64 input files sequentially. Palette files use the editor's documented validation and size limits; only strict UTF-8 text is accepted. Output publication uses an exclusive hard link to a complete temporary file in the destination directory, so a filesystem supporting regular files and hard links is required. Paths are not recursively scanned and no remote URLs or network filesystem protocols are resolved by the CLI itself.
 
 Run the tests with Node's built-in test runner:
 

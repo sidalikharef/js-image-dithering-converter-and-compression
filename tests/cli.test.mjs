@@ -111,3 +111,74 @@ test('batch reports individual malformed input and continues independent jobs',a
   assert.ok(!(await readdir(folder)).includes('bad.dither.png'));
 });
 
+
+test('read-only CLI audit emits deterministic exact decoded local RGBA/indexed JSON including hidden transparent RGB',async t=>{
+  const {folder}=await fixture(t);
+  const input=join(folder,'large.audit.PNG'),indexed=join(folder,'indexed.png');
+  const width=1100,height=300,pixels=[
+    [255,0,0,255],[255,0,0,1],[255,0,0,128],[0,0,255,255],[0,0,0,0],[123,45,67,0]
+  ];
+  const data=new Uint8ClampedArray(width*height*4);
+  for(let i=0;i<width*height;i++)data.set(pixels[i%pixels.length],i*4);
+  const rgbaBytes=encodeRgbaPNG({width,height,data});await writeFile(input,rgbaBytes);
+  // True indexed input encodes identical raw RGBA, including two hidden RGB values.
+  const small={width:6,height:1,data:new Uint8ClampedArray(pixels.flat())};
+  const indexedBytes=Buffer.from(await (await encodeIndexedPNG(small)).arrayBuffer());await writeFile(indexed,indexedBytes);
+  assert.equal(indexedBytes[25],3);
+  const before=await readdir(folder),run1=run('--audit','--require-indexed',input,indexed),run2=run('--audit','--require-indexed',input,indexed);
+  assert.equal(run1.status,0,run1.stderr);assert.equal(run1.stderr,'');assert.equal(run1.stdout,run2.stdout);
+  const report=JSON.parse(run1.stdout);
+  assert.deepEqual({schemaVersion:report.schemaVersion,mode:report.mode,requireIndexed:report.requireIndexed},{schemaVersion:1,mode:'palette-audit',requireIndexed:true});
+  const [large,file]=report.files;
+  assert.deepEqual([large.path,large.status,large.indexedEligible],[input,'ok',true]);
+  assert.deepEqual(large.audit,{schemaVersion:1,scope:'decoded-local-png',width,height,total:330000,transparent:110000,partial:110000,opaque:110000,
+    rgbaCount:6,visibleColorCount:2,colorCountLimit:256,colors:[
+      {hex:'#FF0000',count:165000,partial:110000,share:.5},{hex:'#0000FF',count:55000,partial:0,share:1/6}
+    ]});
+  assert.equal(file.path,indexed);assert.equal(file.indexedEligible,true);
+  assert.deepEqual(file.audit,{schemaVersion:1,scope:'decoded-local-png',width:6,height:1,total:6,transparent:2,partial:2,opaque:2,rgbaCount:6,visibleColorCount:2,colorCountLimit:256,colors:[
+    {hex:'#FF0000',count:3,partial:2,share:.5},{hex:'#0000FF',count:1,partial:0,share:1/6}
+  ]});
+  assert.deepEqual(await readFile(input),rgbaBytes);assert.deepEqual(await readFile(indexed),indexedBytes);
+  assert.deepEqual(await readdir(folder),before);
+});
+test('CLI indexed gate distinguishes exact 256 from 257 RGBA including alpha and hidden RGB; overflow ranking is honest',async t=>{
+  const {folder}=await fixture(t),exact=join(folder,'exact.png'),alpha=join(folder,'alpha.png'),rgb=join(folder,'rgb.png');
+  const exactData=new Uint8ClampedArray(Array.from({length:256},(_,i)=>[0,0,0,i]).flat());
+  const alphaData=new Uint8ClampedArray([...exactData,12,34,56,0]);
+  const rgbData=new Uint8ClampedArray(Array.from({length:257},(_,i)=>[i%256,Math.floor(i/256),0,255]).flat());
+  await writeFile(exact,encodeRgbaPNG({width:256,height:1,data:exactData}));
+  await writeFile(alpha,encodeRgbaPNG({width:257,height:1,data:alphaData}));
+  await writeFile(rgb,encodeRgbaPNG({width:257,height:1,data:rgbData}));
+  const valid=run('--audit','--require-indexed',exact);assert.equal(valid.status,0,valid.stderr);
+  const notGated=run('--audit',exact,alpha,rgb);assert.equal(notGated.status,0,notGated.stderr);
+  const rows=JSON.parse(notGated.stdout).files;
+  assert.equal(rows[0].audit.rgbaCount,256);assert.equal(rows[0].indexedEligible,true);
+  assert.equal(rows[1].audit.rgbaCount,null);assert.equal(rows[1].audit.visibleColorCount,1);assert.equal(rows[1].audit.transparent,2);
+  assert.equal(rows[1].audit.partial,254);assert.equal(rows[1].audit.opaque,1);
+  assert.equal(rows[2].audit.colors,null);assert.equal(rows[2].audit.visibleColorCount,null);assert.equal(rows[2].audit.opaque,257);
+  assert.equal(rows[2].audit.rgbaCount,null);
+  const gated=run('--audit','--require-indexed',alpha,exact,rgb);assert.equal(gated.status,1);assert.match(gated.stderr,/exceeds 256 distinct RGBA entries/);
+  assert.deepEqual(JSON.parse(gated.stdout).files.map(f=>f.indexedEligible),[false,true,false]);
+});
+test('CLI audit isolates malformed, animated, oversized, symlink and extension failures without writing; rejects conversion flags',async t=>{
+  const {folder,input}=await fixture(t);
+  const bad=join(folder,'bad.png'),animated=join(folder,'animated.png'),large=join(folder,'large.png'),linked=join(folder,'linked.png'),wrong=join(folder,'wrong.txt'),hidden=join(folder,'hidden.png'),output=join(folder,'no-write.png');
+  const broken=encodeRgbaPNG(image);broken[29]^=1;await writeFile(bad,broken);
+  await writeFile(animated,png(1,1,8,6,[0,0,0,0,0],[chunk('acTL',Buffer.alloc(8))]));
+  await writeFile(large,png(8193,1,8,6,[0]));await symlink(input,linked);
+  await writeFile(wrong,encodeRgbaPNG(image));await writeFile(hidden,encodeRgbaPNG({width:2,height:1,data:new Uint8ClampedArray([11,22,33,0,44,55,66,0])}));
+  const before=await readdir(folder),bytes=await readFile(input);
+  const mixed=run('--audit',bad,input,animated,large,linked,wrong,hidden);
+  assert.equal(mixed.status,1);const files=JSON.parse(mixed.stdout).files;
+  assert.deepEqual(files.map(f=>f.status),['error','ok','error','error','error','error','ok']);
+  assert.match(files[0].error,/CRC/);assert.match(files[2].error,/Animated/);assert.match(files[3].error,/limit/);assert.match(files[4].error,/Not a regular file/);assert.match(files[5].error,/Expected a local .png/);
+  assert.deepEqual(files[6].audit.colors,[]);assert.equal(files[6].audit.transparent,2);assert.equal(files[6].audit.rgbaCount,2);assert.equal(files[6].indexedEligible,true);
+  for(const args of [
+    ['--audit'],['--audit','-o',output,input],['--audit','--output-dir',folder,input],
+    ['--audit','--palette','pico-8',input],['--audit','--format','indexed',input],
+    ['--require-indexed',input],['--audit','https://example.invalid/file.png'],
+    ['--audit',...Array(65).fill(input)]
+  ]){const result=run(...args);assert.equal(result.status,1,args.join(' '));assert.equal(result.stdout,'');}
+  assert.deepEqual(await readFile(input),bytes);assert.deepEqual(await readdir(folder),before);
+});
