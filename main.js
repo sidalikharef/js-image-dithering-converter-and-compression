@@ -49,6 +49,7 @@ import {validateAnimationRange,spritePlaybackSequence,advancePlaybackPosition,an
 import {animationSheetCapabilities,inspectAnimationFile,planAnimationSheet,chooseAnimationColumns,buildAnimationSheet,createAnimationSheetZip} from './src/editor/animation-sheet.mjs';
 import {inspectAtlasFiles,atlasFitSettings,planSpriteAtlas,buildSpriteAtlas,createSpriteAtlasZip} from './src/editor/sprite-atlas.mjs';
 import {planSpriteSheet,createSpriteArchive,spriteContentBounds} from './src/editor/sprite-sheet.mjs';
+import {reportSpriteDuplicates,validateSpriteDuplicatePlan,supportsSpriteDuplicateHash} from './src/editor/sprite-duplicates.mjs';
 import {auditPreviewPalette,auditFullResolutionPalette,validateFullAuditDimensions} from './src/editor/palette-audit.mjs';
 import {previewPixelAt,describePreviewPixel} from './src/editor/pixel-inspector.mjs';
 
@@ -3505,6 +3506,70 @@ $('spriteTrimInspect').addEventListener('click',()=>{
 
 const animationInputIds=['animationStart','animationEnd','animationFps','animationLoop','animationOrder'];
 
+let spriteDuplicateReport=null,spriteDuplicateRun=null,spriteDuplicateKey=null,spriteDuplicateGridError='Choose a valid complete-frame grid.';
+function updateSpriteDuplicateAvailability(){
+  let reason='';
+  if(!spritePlan||!spriteSheet)reason='Choose a valid complete-frame grid.';
+  else if(!supportsSpriteDuplicateHash())reason='Local SHA-256 is unavailable; use a supported secure HTTPS or localhost browser.';
+  else reason=spriteDuplicateGridError;
+  $('spriteDuplicateScan').disabled=!!reason||!!spriteRun;
+  $('spriteDuplicateExport').disabled=!spriteDuplicateReport||!!spriteRun;
+  if(reason&&!spriteDuplicateRun&&!spriteDuplicateReport)$('spriteDuplicateStatus').textContent=reason;
+}
+function clearSpriteDuplicateReport(){
+  spriteDuplicateReport=null;$('spriteDuplicateResults').hidden=true;$('spriteDuplicateGroups').replaceChildren();$('spriteDuplicateExport').disabled=true;
+}
+function syncSpriteDuplicateGrid(plan,{close=false}={}){
+  const key=plan?spritePivotGridKey(plan):null;
+  if(close||key!==spriteDuplicateKey){
+    const had=!!spriteDuplicateReport||!!spriteDuplicateRun;
+    spriteDuplicateRun?.abort('Frame grid changed.');clearSpriteDuplicateReport();spriteDuplicateKey=key;
+    spriteDuplicateGridError='';if(plan){try{validateSpriteDuplicatePlan(plan);}catch(error){spriteDuplicateGridError=error.message;}}
+    $('spriteDuplicateStatus').textContent=key?(had?'Frame grid changed; old report cleared. Scan the new grid.':'Scan the complete original frames when ready.'):'Choose a valid complete-frame grid.';
+  }
+  if(close){spriteDuplicateRun=null;$('spriteDuplicatePanel').open=false;$('spriteDuplicateCancel').hidden=true;$('spriteDuplicateProgress').hidden=true;}
+  updateSpriteDuplicateAvailability();
+}
+function showSpriteDuplicateReport(report){
+  $('spriteDuplicateUnique').textContent=String(report.uniqueCount);$('spriteDuplicateCount').textContent=String(report.duplicateCount);$('spriteDuplicateBytes').textContent=formatBytes(report.estimatedAvoidableRawBytes);
+  const groups=report.groups.filter(g=>g.members.length>1),items=groups.slice(0,64).map(group=>{
+    const row=document.createElement('li'),label=document.createElement('strong'),members=document.createElement('span'),thumb=document.createElement('canvas'),copy=document.createElement('div');
+    const frame=report.frames[group.representativeIndex].rect,scale=Math.min(8,48/Math.max(frame.width,frame.height));
+    thumb.width=Math.max(1,Math.round(frame.width*scale));thumb.height=Math.max(1,Math.round(frame.height*scale));thumb.setAttribute('aria-hidden','true');
+    const context=thumb.getContext('2d');if(context&&spriteSheet){context.imageSmoothingEnabled=false;context.drawImage(spriteSheet,frame.x,frame.y,frame.width,frame.height,0,0,thumb.width,thumb.height);}
+    label.textContent=`Frame ${group.representativeNumber} · ${group.members.length} identical cells`;
+    members.textContent=group.members.slice(0,16).map(i=>i+1).join(', ')+(group.members.length>16?` · ${group.members.length-16} more in JSON`:'' );copy.append(label,members);row.classList.add('sprite-duplicate-group');row.append(thumb,copy);return row;
+  });
+  if(!groups.length){const row=document.createElement('li');row.textContent='No identical complete frames.';items.push(row);}
+  else if(groups.length>64){const row=document.createElement('li');row.textContent=`${groups.length-64} more duplicate groups in JSON.`;items.push(row);}
+  $('spriteDuplicateGroups').replaceChildren(...items);$('spriteDuplicateResults').hidden=false;
+}
+$('spriteDuplicatePanel').addEventListener('toggle',()=>{if($('spriteDuplicatePanel').open){stopSpriteAnimation('Preview paused for duplicate frame analysis.');updateSpriteDuplicateAvailability();}else spriteDuplicateRun?.abort('Duplicate scan panel closed.');});
+$('spriteDuplicateCancel').addEventListener('click',()=>spriteDuplicateRun?.abort('Cancelled by user.'));
+$('spriteDuplicateScan').addEventListener('click',async()=>{
+  if(spriteRun||!spritePlan||!spriteSheet)return;
+  const plan=spritePlan,sheet=spriteSheet,key=spriteDuplicateKey,controller=new AbortController();
+  try{validateSpriteDuplicatePlan(plan);if(!supportsSpriteDuplicateHash())throw new Error('Local SHA-256 is unavailable.');}catch(error){$('spriteDuplicateStatus').textContent=error.message;return;}
+  stopSpriteAnimation('Preview paused for duplicate frame analysis.');clearSpriteDuplicateReport();spriteRun=spriteDuplicateRun=controller;
+  $('spriteControls').disabled=true;$('spriteAnimationControls').disabled=true;$('spriteExport').disabled=true;
+  $('spriteDuplicateCancel').hidden=false;$('spriteDuplicateProgress').hidden=false;$('spriteDuplicateProgress').value=0;$('spriteDuplicateStatus').textContent='Scanning exact complete-frame pixels…';updateAnimationButtons();
+  try{
+    const context=sheet.getContext('2d');if(!context)throw new Error('Could not read full-resolution complete frames.');
+    const report=await reportSpriteDuplicates(plan,{signal:controller.signal,readFrame:frame=>context.getImageData(frame.x,frame.y,frame.width,frame.height),onProgress:({completed,total})=>{
+      if(spriteDuplicateRun!==controller||controller.signal.aborted)return;
+      $('spriteDuplicateProgress').value=completed/total;$('spriteDuplicateStatus').textContent=`Scanning complete frames · ${completed}/${total}`;
+    }});
+    if(spriteDuplicateRun!==controller||controller.signal.aborted||key!==spriteDuplicateKey)return;
+    spriteDuplicateReport=report;showSpriteDuplicateReport(report);$('spriteDuplicateStatus').textContent=`Scanned ${report.frameCount} complete frames · ${report.uniqueCount} unique · ${report.duplicateCount} duplicates. No archive changes.`;
+  }catch(error){if(spriteDuplicateRun===controller&&key===spriteDuplicateKey)$('spriteDuplicateStatus').textContent=controller.signal.aborted?'Duplicate frame scan cancelled.':error.message;}
+  finally{if(spriteRun===controller){spriteRun=null;spriteDuplicateRun=null;$('spriteControls').disabled=false;$('spriteAnimationControls').disabled=!spritePlan;$('spriteExport').disabled=!spritePlan;$('spriteDuplicateCancel').hidden=true;$('spriteDuplicateProgress').hidden=true;updateAnimationButtons();}}
+});
+$('spriteDuplicateExport').addEventListener('click',()=>{
+  if(spriteRun||!spriteDuplicateReport)return;
+  downloadBlob(new Blob([JSON.stringify(spriteDuplicateReport,null,2)+'\n'],{type:'application/json'}),safeOutputFilename(spriteName,'png',new Set(),{suffix:'-sprite-duplicates'}).replace(/\.png$/i,'.json'));
+  $('spriteDuplicateStatus').textContent=`Exported separate exact duplicate report for ${spriteDuplicateReport.frameCount} complete frames. No archive changes.`;
+});
+
 function updateAnimationButtons() {
   const playing=animationRaf!==null,ready=!!animationRange&&animationSequence.length>0&&!!spritePlan&&!!spriteSheet&&!spriteRun;
   $('animationPlay').textContent=playing?'Ⅱ Pause':'▶ Play';
@@ -3517,6 +3582,7 @@ function updateAnimationButtons() {
   updateApngControls();
   updateSpritePivotAvailability();
   updateSpriteHitboxAvailability();
+  updateSpriteDuplicateAvailability();
 }
 function stopSpriteAnimation(message) {
   if(animationRaf!==null)cancelAnimationFrame(animationRaf);
@@ -3626,7 +3692,7 @@ function resetSpritePreview() {
   resetSpriteAnimation();
   if(spriteSheet){spriteSheet.width=spriteSheet.height=1;spriteSheet=null;}
   $('spriteCanvas').width=$('spriteCanvas').height=1;
-  spritePlan=null;syncSpritePivotGrid(null,{close:true});syncSpriteHitboxGrid(null,{close:true});$('spriteExport').disabled=true;$('spriteControls').disabled=true;
+  spritePlan=null;syncSpritePivotGrid(null,{close:true});syncSpriteHitboxGrid(null,{close:true});syncSpriteDuplicateGrid(null,{close:true});$('spriteExport').disabled=true;$('spriteControls').disabled=true;
   $('spriteProgress').hidden=true;$('spriteCancel').hidden=true;
 }
 function closeSpriteDialog() {
@@ -3662,9 +3728,9 @@ function refreshSpriteGrid() {
     $('spriteSummary').textContent=`${p.width} × ${p.height} sheet · ${p.columns} × ${p.rows} grid · ${p.count} frames of ${p.frameWidth} × ${p.frameHeight} px`;
     $('spriteStatus').textContent=`Trailing incomplete margins: ${p.remainderRight} px right, ${p.remainderBottom} px bottom. Only complete frames are exported.`;
     $('spriteExport').disabled=!!spriteRun;
-    readSpriteAnimationRange({reset:true});syncSpritePivotGrid(spritePlan);syncSpriteHitboxGrid(spritePlan);
+    readSpriteAnimationRange({reset:true});syncSpritePivotGrid(spritePlan);syncSpriteHitboxGrid(spritePlan);syncSpriteDuplicateGrid(spritePlan);
   } catch(error) {
-    syncSpritePivotGrid(null);syncSpriteHitboxGrid(null);
+    syncSpritePivotGrid(null);syncSpriteHitboxGrid(null);syncSpriteDuplicateGrid(null);
     $('spriteSummary').textContent=`${spriteSheet.width} × ${spriteSheet.height} sheet · invalid grid`;
     $('spriteStatus').textContent=error.message;
   }
