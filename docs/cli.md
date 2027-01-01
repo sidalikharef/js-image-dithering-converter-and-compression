@@ -19,6 +19,18 @@ All editor color dithering algorithms and built-in palettes are available. Custo
 
 The default color palette is black-white; unlike the legacy browser monochrome stencil mode, the CLI always uses the color engine, which preserves input alpha by default. Fully transparent pixels become transparent black as defined by that engine. To flatten transparency onto a background, use --alpha composite --background '#FFFFFF'. Normal RGBA PNG output supports all resulting alpha values. True indexed PNG output requires at most 256 distinct RGBA entries; if partial alpha introduces too many entries, choose RGBA output or intentionally composite instead. Indexed export does not silently discard colors or alpha.
 
+## Exact palette texture and coordinate map
+
+Generate a machine-readable ordered palette lookup texture directly from an explicit built-in palette ID or validated local JSON/GPL/HEX/TXT/CSS palette file, without importing an image or applying dithering.
+
+    node tools/ditherrune-cli.mjs --palette-texture --palette pico-8 --texture-layout horizontal --texture-cell 1 -o pico8.png
+    node tools/ditherrune-cli.mjs --palette-texture --palette-file my-colors.gpl --texture-layout grid --texture-cell 8 --texture-columns 5 -o palette.png
+    node tools/ditherrune-cli.mjs --palette-texture-map --palette pico-8 --texture-layout horizontal --texture-cell 1
+
+Choose horizontal, vertical or grid (default grid); square cell size 1–32 pixels (default 16), and requested grid columns 2–16 (default 4, grid only). Up to 256 ordered opaque RGB swatches, 8,192 px per side and 300,000 pixels. Every occupied square is its exact RGB at alpha 255; unused grid slots are transparent black. No labels, spacing, interpolation or invented colors. PNG is lossless 8-bit RGBA type 6.
+
+The PNG operation requires an explicit local -o .png path with existing parent directory; no default output, no image/positional inputs, no --output-dir, no conversion/audit options and no overwrites. A complete PNG is published exclusively via the same atomic file rule as other CLI outputs. The separate --palette-texture-map operation never writes a file; it emits the same versioned zero-based row-major manifest as the browser, with palette name, geometry, unused cells and per-color exact pixel rectangle. Choose the same palette/geometry with either operation to obtain matching output. Redirect the map's JSON stdout yourself if a file is desired; output flags are rejected in map mode. Built-in/JSON/GPL names are retained, and plain HEX/CSS names are derived from the local filename. Source palette limits and local regular-file validation apply.
+
 ## Exact opposite-edge tile audit
 
 Check existing raw decoded PNG assets before using them as repeating textures. The CLI only reads input files and writes a deterministic JSON report to stdout; use redirection yourself if a report file is desired.

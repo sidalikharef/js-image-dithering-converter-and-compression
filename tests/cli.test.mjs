@@ -768,3 +768,82 @@ test('CLI tile audit strict local PNG, conflicting modes/output flags fail and r
   assert.match(mixed.stderr,/Invalid PNG signature/);assert.match(mixed.stderr,/Not a regular file/);assert.match(mixed.stderr,/Expected a local .png/);assert.match(mixed.stderr,/Animated PNG/);
   assert.deepEqual((await readdir(folder)).sort(),names);assert.deepEqual(await readFile(input),before);
 });
+
+const CLI_PICO8=['#000000','#1D2B53','#7E2553','#008751','#AB5236','#5F574F','#C2C3C7','#FFF1E8','#FF004D','#FFA300','#FFEC27','#00E436','#29ADFF','#83769C','#FF77A8','#FFCCAA'];
+function assertRawPaletteTexture(image,colors,columns,cell){
+  assert.deepEqual([image.width,image.height],[columns*cell,Math.ceil(colors.length/columns)*cell]);
+  const rgba=colors.map(h=>[parseInt(h.slice(1,3),16),parseInt(h.slice(3,5),16),parseInt(h.slice(5,7),16),255]);
+  for(let y=0;y<image.height;y++)for(let x=0;x<image.width;x++){
+    const index=Math.floor(y/cell)*columns+Math.floor(x/cell),expected=rgba[index]||[0,0,0,0],at=(y*image.width+x)*4;
+    for(let c=0;c<4;c++)assert.equal(image.data[at+c],expected[c]);
+  }
+}
+test('CLI palette texture exact independent raw grid/strip/column PNG and deterministic separate manifest map',async t=>{
+  const {folder}=await fixture(t),names=(await readdir(folder)).sort();
+  const grid=join(folder,'grid.png'),h=join(folder,'h.png'),v=join(folder,'v.png');
+  const geometry=['--texture-layout','grid','--texture-cell','8','--texture-columns','5'];
+  const m=run('--palette-texture-map','--palette','pico-8',...geometry);assert.equal(m.status,0,m.stderr);
+  assert.deepEqual((await readdir(folder)).sort(),names);
+  const manifest=JSON.parse(m.stdout);
+  assert.deepEqual(manifest,{schemaVersion:1,scope:'opaque-srgb-palette-texture',paletteName:'PICO-8',order:'row-major-zero-based',
+    layout:'grid',cellSize:8,columns:5,rows:4,width:40,height:32,unusedCells:4,
+    entries:CLI_PICO8.map((hex,index)=>({index,hex,x:index%5*8,y:Math.floor(index/5)*8,width:8,height:8}))});
+  assert.equal(run('--palette-texture-map','--palette','pico-8',...geometry).stdout,m.stdout);
+  let result=run('--palette-texture','--palette','pico-8',...geometry,'-o',grid);assert.equal(result.status,0,result.stderr);
+  assert.match(result.stdout,/40x32, 16 palette colors, 4 unused cells/);
+  const bytes=await readFile(grid);assertRawPaletteTexture(independentlyDecodeStaticRgba(bytes),CLI_PICO8,5,8);
+  assert.equal(run('--palette-texture','--palette','pico-8',...geometry,'-o',grid).status,1);assert.deepEqual(await readFile(grid),bytes);
+  result=run('--palette-texture','--palette','pico-8','--texture-layout','horizontal','--texture-cell','1','-o',h);assert.equal(result.status,0,result.stderr);
+  assertRawPaletteTexture(independentlyDecodeStaticRgba(await readFile(h)),CLI_PICO8,16,1);
+  result=run('--palette-texture','--palette','pico-8','--texture-layout','vertical','--texture-cell','2','-o',v);assert.equal(result.status,0,result.stderr);
+  assertRawPaletteTexture(independentlyDecodeStaticRgba(await readFile(v)),CLI_PICO8,1,2);
+});
+test('CLI palette texture maximum RGB332 strip exact, custom JSON/GPL/HEX/CSS input and palette name preserved',async t=>{
+  const {folder}=await fixture(t),max=join(folder,'rgb332.png');
+  const rgb332=Array.from({length:256},(_,i)=>'#'+[(i>>5&7)*255/7,(i>>2&7)*255/7,(i&3)*255/3].map(v=>Math.round(v).toString(16).padStart(2,'0')).join('').toUpperCase());
+  let result=run('--palette-texture','--palette','rgb332','--texture-layout','horizontal','--texture-cell','32','-o',max);
+  assert.equal(result.status,0,result.stderr);assertRawPaletteTexture(independentlyDecodeStaticRgba(await readFile(max)),rgb332,256,32);
+  const colors=['#123456','#ABCDEF','#000000'];
+  const fixtures=[
+    ['named.json',JSON.stringify({schemaVersion:1,name:'JSON Night',colors}),'JSON Night'],
+    ['named.gpl','GIMP Palette\nName: GPL Night\n#\n18 52 86\n171 205 239\n0 0 0\n','GPL Night'],
+    ['plain.hex',colors.join('\n')+'\n','plain'],
+    ['plain-css.css',':root {--a: #123456; --b: #ABCDEF; --c: #000000;}','plain-css']
+  ];
+  for(const [file,text,name] of fixtures){
+    const input=join(folder,file),out=join(folder,file+'.png');await writeFile(input,text);
+    const args=['--palette-file',input,'--texture-layout','grid','--texture-columns','2','--texture-cell','3'];
+    const names=(await readdir(folder)).sort(),mapResult=run('--palette-texture-map',...args);assert.equal(mapResult.status,0,mapResult.stderr);
+    const m=JSON.parse(mapResult.stdout);assert.equal(m.paletteName,name);assert.deepEqual(m.entries.map(e=>e.hex),colors);
+    assert.deepEqual((await readdir(folder)).sort(),names);
+    const r=run('--palette-texture',...args,'-o',out);assert.equal(r.status,0,r.stderr);
+    assertRawPaletteTexture(independentlyDecodeStaticRgba(await readFile(out)),colors,2,3);
+    assert.equal(await readFile(input,'utf8'),text);
+  }
+});
+test('CLI palette texture strict palette-only operation, no inferred output or arbitrary writes, malformed/symlink/overwrite fails safely',async t=>{
+  const {folder,input}=await fixture(t),output=join(folder,'out.png'),bad=join(folder,'bad.hex'),linked=join(folder,'linked.hex'),valid=join(folder,'valid.hex'),wrong=join(folder,'out.txt');
+  await writeFile(bad,'invalid');await writeFile(valid,'#000000\n#FFFFFF\n');await symlink(valid,linked);
+  const names=(await readdir(folder)).sort(),before=await readFile(input);
+  for(const args of [
+    ['--palette-texture'],['--palette-texture-map'],
+    ['--palette-texture','--palette','pico-8'],['--palette-texture-map','--palette','pico-8','-o',output],
+    ['--palette-texture','--palette','pico-8','-o',output,input],['--palette-texture-map','--palette','pico-8',input],
+    ['--palette-texture','--palette','pico-8','--output-dir',folder],
+    ['--palette-texture','--palette','pico-8','--palette-file',valid,'-o',output],
+    ['--palette-texture-map','--palette','missing-palette'],['--palette-texture-map','--palette-file',bad],
+    ['--palette-texture','--palette-file',linked,'-o',output],['--palette-texture','--palette','pico-8','-o',wrong],
+    ['--palette-texture','--palette','pico-8','-o',input],['--palette-texture','--palette','pico-8','-o','https://example.invalid/x.png'],
+    ['--palette-texture-map','--palette','pico-8','--texture-layout','circle'],
+    ['--palette-texture-map','--palette','pico-8','--texture-cell','0'],
+    ['--palette-texture-map','--palette','pico-8','--texture-cell','33'],
+    ['--palette-texture-map','--palette','pico-8','--texture-columns','17'],
+    ['--palette-texture-map','--palette','pico-8','--texture-layout','horizontal','--texture-columns','3'],
+    ['--palette-texture-map','--palette','pico-8','--palette-texture'],
+    ['--palette-texture-map','--palette','pico-8','--audit'],
+    ['--palette-texture','--palette','pico-8','--format','indexed','-o',output],
+    ['--texture-cell','1',input]
+  ])assert.equal(run(...args).status,1,args.join(' '));
+  assert.deepEqual((await readdir(folder)).sort(),names);assert.deepEqual(await readFile(input),before);
+  assert.ok((await readdir(folder)).every(n=>!n.includes('.tmp')));
+});
