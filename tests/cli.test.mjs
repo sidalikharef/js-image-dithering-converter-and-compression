@@ -1182,3 +1182,38 @@ test('CLI nine-slice rejects invalid geometry/flags/source/output and leaves all
   ]){const r=run(...args);assert.equal(r.status,1,args.join(' '));assert.equal(r.stdout,'');}
   assert.deepEqual((await readdir(folder)).sort(),before);assert.deepEqual(await readFile(input),original);
 });
+
+test('CLI explicit forward bytes match historical default, raw reverse and endpoint-once ping-pong preserve every RGBA frame and exact timing',async t=>{
+  const {folder}=await fixture(t),source=join(folder,'sequence.png'),indexed=join(folder,'indexed.png'),explicit=join(folder,'explicit.png');
+  const width=13,height=5,data=new Uint8ClampedArray(width*height*4);
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++)data.set([x*17%256,y*41,(x+y)*11%256,[0,1,128,255][(x+y)%4]],(y*width+x)*4);
+  const raw=encodeRgbaPNG({width,height,data});await writeFile(source,raw);await writeFile(indexed,new Uint8Array(await (await encodeIndexedPNG({width,height,data})).arrayBuffer()));
+  const args=['--animate','2x2','--offset-x','1','--offset-y','1','--spacing-x','1','--start','1','--end','4','--fps','12','--plays','3'];
+  let result=run(...args,source);assert.equal(result.status,0,result.stderr);
+  const forward=await readFile(join(folder,'sequence.animation.png'));result=run(...args,'--animation-order','forward','-o',explicit,source);assert.equal(result.status,0,result.stderr);assert.deepEqual(await readFile(explicit),forward);
+  function verify(bytes,order,plays){
+    const animation=independentlyDecodeAPNG(bytes);assert.deepEqual([animation.width,animation.height,animation.plays],[2,2,plays]);assert.equal(animation.frames.length,order.length);
+    for(const [i,n] of order.entries()){const f=animation.frames[i],x0=[1,4,7,10][n-1];assert.deepEqual([f.numerator,f.denominator],[1,12]);
+      const expected=[...data.slice((width+x0)*4,(width+x0+2)*4),...data.slice((2*width+x0)*4,(2*width+x0+2)*4)];assert.deepEqual([...f.data],expected);}
+  }
+  verify(forward,[1,2,3,4],3);
+  result=run(...args,'--animation-order','reverse',source);assert.equal(result.status,0,result.stderr);verify(await readFile(join(folder,'sequence.animation-reverse.png')),[4,3,2,1],3);
+  result=run(...args,'--animation-order','ping-pong',indexed);assert.equal(result.status,0,result.stderr);verify(await readFile(join(folder,'indexed.animation-ping-pong.png')),[1,2,3,4,3,2],3);
+  assert.deepEqual(await readFile(source),raw);
+  const before=await readFile(join(folder,'sequence.animation-reverse.png'));assert.equal(run(...args,'--animation-order','reverse',source).status,1);assert.deepEqual(await readFile(join(folder,'sequence.animation-reverse.png')),before);
+});
+test('CLI ping-pong caps encoded frame count, validates explicit order and conflicts without partial output',async t=>{
+  const {folder,input}=await fixture(t),source=join(folder,'long.png'),out=join(folder,'max.png'),invalid=join(folder,'invalid.png'),data=new Uint8ClampedArray(130*4);
+  for(let x=0;x<130;x++)data.set([x,x+1,x+2,x%2?0:255],x*4);await writeFile(source,encodeRgbaPNG({width:130,height:1,data}));
+  const base=['--animate','1x1','--start','1','--fps','6','--plays','0','--animation-order','ping-pong'];
+  const valid=run(...base,'--end','129','-o',out,source);assert.equal(valid.status,0,valid.stderr);const apng=independentlyDecodeAPNG(await readFile(out));assert.equal(apng.plays,0);assert.equal(apng.frames.length,256);
+  assert.deepEqual([...apng.frames[128].data],[...data.slice(128*4,129*4)]);assert.deepEqual([...apng.frames[129].data],[...data.slice(127*4,128*4)]);assert.deepEqual([...apng.frames[255].data],[...data.slice(4,8)]);
+  const names=(await readdir(folder)).sort();
+  for(const args of [
+    [...base,'--end','130','-o',invalid,source],[...base,'--end','1','-o',invalid,source],[...base,'--end','3','--animation-order','reverse','-o',invalid,source],
+    ['--animate','1x1','--start','1','--end','2','--fps','6','--plays','1','--animation-order','random','-o',invalid,source],
+    ['--animation-order','reverse',input],['--slice','1x1','--animation-order','reverse',input],
+    [...base,'--end','3','--tile-audit','-o',invalid,source]
+  ]){const r=run(...args);assert.equal(r.status,1,args.join(' '));assert.equal(r.stdout,'');}
+  assert.deepEqual((await readdir(folder)).sort(),names);
+});

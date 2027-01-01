@@ -17,7 +17,7 @@ import {decodePNG, encodeRgbaPNG, MAX_PNG_BYTES, MAX_PNG_PIXELS, MAX_PNG_DIMENSI
 import {spriteHitboxManifest} from '../src/editor/sprite-hitboxes.mjs';
 import {spritePivotManifest,SPRITE_PIVOT_PRESETS} from '../src/editor/sprite-pivots.mjs';
 import {planSpriteSheet,createRawSpriteArchive,rawSpriteFrame,MAX_SPRITE_FRAMES} from '../src/editor/sprite-sheet.mjs';
-import {validateAnimationRange,MIN_SPRITE_FPS,MAX_SPRITE_FPS} from '../src/editor/sprite-animation.mjs';
+import {validateAnimationRange,spritePlaybackSequence,SPRITE_PLAYBACK_ORDERS,MIN_SPRITE_FPS,MAX_SPRITE_FPS} from '../src/editor/sprite-animation.mjs';
 import {encodeAnimatedPNG,validateAnimatedPNG,supportsAnimatedPNG,MAX_APNG_PLAYS} from '../src/export/animated-png.mjs';
 import {inspectAtlasPng,fitRawAtlasGrid,buildRawSpriteAtlas,createSpriteAtlasZip,MAX_ATLAS_FILE_BYTES,MAX_ATLAS_INPUT_BYTES,MAX_ATLAS_CELL_DIMENSION} from '../src/editor/sprite-atlas.mjs';
 import {replicateRgbaPixels} from '../src/export/pixel-upscale.mjs';
@@ -51,7 +51,7 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  node tools/ditherrune-cli.mjs --slice WIDTHxHEIGHT [grid options] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --sprite-pivots WIDTHxHEIGHT [grid options] --pivot-anchor center [--pivot-overrides overrides.json] input.png\n'+
   '  node tools/ditherrune-cli.mjs --sprite-hitboxes WIDTHxHEIGHT [grid options] [--hitbox-default full-frame] [--hitbox-overrides overrides.json] input.png\n'+
-  '  node tools/ditherrune-cli.mjs --animate WIDTHxHEIGHT --start N --end N --fps N --plays N input.png\n'+
+  '  node tools/ditherrune-cli.mjs --animate WIDTHxHEIGHT --start N --end N --fps N --plays N [--animation-order forward|reverse|ping-pong] input.png\n'+
   '  node tools/ditherrune-cli.mjs --atlas -o atlas.zip [atlas options] sprite.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --list-palettes | --list-algorithms | --help\n\n'+
   'Options:\n'+
@@ -117,6 +117,7 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  --end N                    Last complete frame, inclusive (required with --animate)\n'+
   '  --fps N                    Exact integer 1–24 FPS (required with --animate)\n'+
   '  --plays N                  0 = forever, 1–99 total plays (required with --animate)\n'+
+  '  --animation-order forward|reverse|ping-pong Playback/APNG order (default forward)\n'+
   '  --atlas                    Assemble input PNGs into one fixed-cell atlas ZIP\n'+
   '  --columns N                Atlas columns (default: fit bounded square-like grid)\n'+
   '  --cell-width N             Atlas cell width (default: largest sprite width)\n'+
@@ -128,7 +129,7 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   'No existing files are overwritten. Up to 64 local PNG files per invocation.\n';
 const packValueOptions=MASK_PACK_OUTPUTS.flatMap(channel=>['file','value','channel'].map(option=>`--${channel}-${option}`));
 const packInvertOptions=MASK_PACK_OUTPUTS.map(channel=>`--${channel}-invert`);
-const values=new Set([...packValueOptions,'--output','--output-dir','--palette','--palette-file','--algorithm','--format','--alpha','--background','--method','--strength','--ordered-strength','--matrix-size','--randomness','--seed','--upscale','--pad-texture','--pad-mode','--nine-slice','--nine-slice-map','--slice-left','--slice-right','--slice-top','--slice-bottom','--outline','--outline-color','--outline-shape','--outline-canvas','--texture-layout','--texture-cell','--texture-columns','--palette-order','--palette-order-map','--extract-channels','--invert-channels','--recolor','--replace-with','--slice','--sprite-pivots','--pivot-anchor','--pivot-overrides','--sprite-hitboxes','--hitbox-default','--hitbox-overrides','--offset-x','--offset-y','--spacing-x','--spacing-y','--columns','--cell-width','--cell-height','--gap','--padding','--alignment','--animate','--start','--end','--fps','--plays']);
+const values=new Set([...packValueOptions,'--output','--output-dir','--palette','--palette-file','--algorithm','--format','--alpha','--background','--method','--strength','--ordered-strength','--matrix-size','--randomness','--seed','--upscale','--pad-texture','--pad-mode','--nine-slice','--nine-slice-map','--slice-left','--slice-right','--slice-top','--slice-bottom','--outline','--outline-color','--outline-shape','--outline-canvas','--texture-layout','--texture-cell','--texture-columns','--palette-order','--palette-order-map','--extract-channels','--invert-channels','--recolor','--replace-with','--slice','--sprite-pivots','--pivot-anchor','--pivot-overrides','--sprite-hitboxes','--hitbox-default','--hitbox-overrides','--offset-x','--offset-y','--spacing-x','--spacing-y','--columns','--cell-width','--cell-height','--gap','--padding','--alignment','--animate','--start','--end','--fps','--plays','--animation-order']);
 function fail(message){throw new Error(message);}
 function localPath(value){
   if(/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(value)||value.includes('\0'))fail('Only local filesystem paths are supported.');
@@ -599,7 +600,7 @@ async function sliceFiles(options,files){
   if(failures)process.exitCode=1;
 }
 async function animateFiles(options,files){
-  if([...options.keys()].some(key=>!['--animate','--output','--output-dir',...sliceGridOptions,...animationOptions].includes(key)))
+  if([...options.keys()].some(key=>!['--animate','--animation-order','--output','--output-dir',...sliceGridOptions,...animationOptions].includes(key)))
     fail('--animate is a separate lossless APNG operation; do not combine it with other processing, format or output modes.');
   if(!files.length)fail('Provide at least one local PNG sprite sheet for --animate.');
   if(animationOptions.some(key=>!options.has(key)))fail('--animate requires explicit --start, --end, --fps and --plays.');
@@ -609,15 +610,17 @@ async function animateFiles(options,files){
     end=numberValue(options,'--end',1,MAX_SPRITE_FRAMES,null,true),
     fps=numberValue(options,'--fps',MIN_SPRITE_FPS,MAX_SPRITE_FPS,null,true),
     plays=numberValue(options,'--plays',0,MAX_APNG_PLAYS,null,true);
+  const order=enumValue(options,'--animation-order',SPRITE_PLAYBACK_ORDERS,'forward');
   validateAnimationRange(MAX_SPRITE_FRAMES,{start,end,fps});
-  const settings=validateAnimatedPNG({width:grid.frameWidth,height:grid.frameHeight,frameCount:end-start+1,fps,plays});
-  const jobs=await prepareJobs(options,files,{suffix:'.animation'});
+  const sequence=spritePlaybackSequence(MAX_SPRITE_FRAMES,{start,end,order});
+  const settings=validateAnimatedPNG({width:grid.frameWidth,height:grid.frameHeight,frameCount:sequence.length,fps,plays});
+  const jobs=await prepareJobs(options,files,{suffix:order==='forward'?'.animation':'.animation-'+order});
   let failures=0;
   for(const {input,output} of jobs){
     try{
       const image=decodePNG(await readBounded(input,MAX_PNG_BYTES)),plan=planSpriteSheet(image.width,image.height,grid);
       validateAnimationRange(plan.count,{start,end,fps});
-      const blob=await encodeAnimatedPNG(settings,{readFrame:index=>rawSpriteFrame(image,plan.frames[start-1+index])});
+      const blob=await encodeAnimatedPNG(settings,{readFrame:index=>rawSpriteFrame(image,plan.frames[sequence[index]-1])});
       const bytes=Buffer.from(await blob.arrayBuffer());
       await publishExclusive(output,bytes);
       console.log(input+' -> '+output+' ('+settings.frameCount+' frames, '+settings.width+'x'+settings.height+', '+fps+' fps, '+(plays===0?'forever':plays+' total plays')+', '+bytes.length+' bytes)');
@@ -699,7 +702,7 @@ async function main(){
   if(options.has('--hitbox-default')||options.has('--hitbox-overrides'))fail('Hitbox defaults and overrides require --sprite-hitboxes.');
   if(options.has('--slice'))return sliceFiles(options,files);
   if(options.has('--animate'))return animateFiles(options,files);
-  if(animationOptions.some(key=>options.has(key)))fail('Animation range, FPS and plays require --animate.');
+  if(animationOptions.some(key=>options.has(key))||options.has('--animation-order'))fail('Animation range, FPS, plays and order require --animate.');
   if(sliceGridOptions.some(key=>options.has(key)))fail('Sprite grid offsets and spacing require --slice, --animate, --sprite-pivots or --sprite-hitboxes.');
   if(options.has('--atlas'))return atlasFiles(options,files);
   if(atlasGridOptions.some(key=>options.has(key)))fail('Atlas grid options require --atlas.');
