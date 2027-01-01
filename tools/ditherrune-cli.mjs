@@ -10,6 +10,7 @@ import {encodeIndexedPNG} from '../src/export/indexed-png.mjs';
 import {auditDecodedLocalPNG} from '../src/editor/palette-audit.mjs';
 import {decodePNG, encodeRgbaPNG, MAX_PNG_BYTES, MAX_PNG_PIXELS} from './cli/png.mjs';
 import {replicateRgbaPixels} from '../src/export/pixel-upscale.mjs';
+import {validateRecolorPair,recolorDecodedLocalPNG} from '../src/export/indexed-recolor.mjs';
 
 const MAX_FILES=64;
 const MAX_PALETTE_WORK=128_000_000;
@@ -18,6 +19,7 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  node tools/ditherrune-cli.mjs [options] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --audit [--require-indexed] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --upscale N [-o FILE | --output-dir DIRECTORY] input.png [more.png ...]\n'+
+  '  node tools/ditherrune-cli.mjs --recolor HEX --replace-with HEX input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --list-palettes | --list-algorithms | --help\n\n'+
   'Options:\n'+
   '  -o, --output FILE          Single input output PNG path\n'+
@@ -38,9 +40,11 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  --audit                    Read-only exact decoded PNG palette/alpha JSON to stdout\n'+
   '  --require-indexed          Audit only: exit nonzero if any PNG exceeds 256 RGBA entries\n'+
   '  --upscale N                Separate exact 2–8× raw RGBA PNG enlargement (no dither)\n'+
+  '  --recolor HEX              Exact existing visible RGB to replace (indexed output only)\n'+
+  '  --replace-with HEX         Exact replacement RGB; requires --recolor\n'+
   '  --                         End option parsing (for paths starting with -)\n\n'+
   'No existing files are overwritten. Up to 64 local PNG files per invocation.\n';
-const values=new Set(['--output','--output-dir','--palette','--palette-file','--algorithm','--format','--alpha','--background','--method','--strength','--ordered-strength','--matrix-size','--randomness','--seed','--upscale']);
+const values=new Set(['--output','--output-dir','--palette','--palette-file','--algorithm','--format','--alpha','--background','--method','--strength','--ordered-strength','--matrix-size','--randomness','--seed','--upscale','--recolor','--replace-with']);
 function fail(message){throw new Error(message);}
 function localPath(value){
   if(/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(value)||value.includes('\0'))fail('Only local filesystem paths are supported.');
@@ -187,6 +191,26 @@ async function upscaleFiles(options,files){
   }
   if(failures)process.exitCode=1;
 }
+async function recolorFiles(options,files){
+  if([...options.keys()].some(key=>!['--recolor','--replace-with','--output','--output-dir'].includes(key)))
+    fail('--recolor is separate exact indexed color replacement; do not combine it with dithering, format, palette, upscale or audit options.');
+  if(!options.has('--replace-with'))fail('--recolor requires --replace-with HEX.');
+  if(!files.length)fail('Provide at least one local PNG for --recolor.');
+  const pair=validateRecolorPair(options.get('--recolor'),options.get('--replace-with'));
+  const suffix='.rgb-'+pair.from.slice(1)+'-to-'+pair.to.slice(1);
+  const jobs=await prepareJobs(options,files,{suffix});
+  let failures=0;
+  for(const {input,output} of jobs){
+    try{
+      const image=decodePNG(await readBounded(input,MAX_PNG_BYTES));
+      const recolored=await recolorDecodedLocalPNG(image,pair.from,pair.to);
+      const bytes=Buffer.from(await (await encodeIndexedPNG(recolored.image)).arrayBuffer());
+      await publishExclusive(output,bytes);
+      console.log(input+' -> '+output+' ('+image.width+'x'+image.height+', '+recolored.plan.count+' exact matches, '+bytes.length+' bytes)');
+    }catch(error){failures++;console.error('DitherRune: '+input+': '+error.message);}
+  }
+  if(failures)process.exitCode=1;
+}
 async function main(){
   const {options,files}=parseArgs(process.argv.slice(2));
   const informational=['--help','--list-algorithms','--list-palettes'].filter(k=>options.has(k));
@@ -201,6 +225,8 @@ async function main(){
   if(options.has('--audit'))return auditFiles(options,files);
   if(options.has('--require-indexed'))fail('--require-indexed requires --audit.');
   if(options.has('--upscale'))return upscaleFiles(options,files);
+  if(options.has('--recolor'))return recolorFiles(options,files);
+  if(options.has('--replace-with'))fail('--replace-with requires --recolor.');
   if(!files.length)fail('Provide at least one input PNG. See --help.');
   const palette=await loadPalette(options);
   const algorithm=enumValue(options,'--algorithm',ALGORITHMS.map(x=>x.id),'floyd-steinberg');

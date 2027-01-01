@@ -240,3 +240,66 @@ test('CLI upscale respects explicit path and output directory and supports real 
   assert.deepEqual((await readdir(distinct)).sort(),['input.upscaled-3x.png','sprite.v3.upscaled-3x.png']);
   assert.deepEqual(await readFile(indexed),raw);
 });
+
+test('CLI exact indexed RGB replacement preserves all unmatched bytes, hidden transparent RGB and very low alpha on RGBA and true indexed inputs',async t=>{
+  const {folder}=await fixture(t),source=join(folder,'raw.v2.png'),indexed=join(folder,'indexed.png');
+  const original={width:7,height:1,data:new Uint8ClampedArray([255,0,0,1,255,0,0,2,255,0,0,128,255,0,0,255,255,0,0,0,12,34,56,1,0,0,255,255])};
+  const rgbaBytes=encodeRgbaPNG(original),indexedBytes=Buffer.from(await (await encodeIndexedPNG(original)).arrayBuffer());
+  await writeFile(source,rgbaBytes);await writeFile(indexed,indexedBytes);
+  const result=run('--recolor','#ff0000','--replace-with','#123456',source,indexed);assert.equal(result.status,0,result.stderr);
+  assert.equal(result.stdout.match(/4 exact matches/g)?.length,2);
+  for(const [name,input] of [['raw.v2',source],['indexed',indexed]]){
+    const output=join(folder,name+'.rgb-FF0000-to-123456.png'),bytes=await readFile(output);
+    assert.equal(bytes[25],3);const after=decodePNG(bytes);assert.deepEqual([after.width,after.height],[7,1]);
+    const expected=original.data.slice();
+    for(let i=0;i<4;i++)expected.set([18,52,86,original.data[i*4+3]],i*4);
+    assert.deepEqual(after.data,expected);
+    assert.equal(after.data[3],1);assert.equal(after.data[7],2);assert.deepEqual([...after.data.slice(16,20)],[255,0,0,0]);
+    const again=run('--recolor','#FF0000','--replace-with','#123456',input);
+    assert.equal(again.status,1);assert.match(again.stderr,/already exists/);assert.deepEqual(await readFile(output),bytes);
+  }
+  assert.deepEqual(await readFile(source),rgbaBytes);assert.deepEqual(await readFile(indexed),indexedBytes);
+  assert.ok((await readdir(folder)).every(name=>!name.includes('.tmp')&&!name.includes('.dither.png')));
+});
+test('CLI exact recolor original 256-entry eligibility passes, 257 fails even if replacement would merge; visible match required',async t=>{
+  const {folder}=await fixture(t),exact=join(folder,'exact.png'),over=join(folder,'over.png'),transparent=join(folder,'hidden.png'),none=join(folder,'none.png');
+  const rgba256=new Uint8ClampedArray(Array.from({length:256},(_,i)=>[i,0,0,255]).flat());
+  const rgba257=new Uint8ClampedArray([...rgba256,0,1,0,255]);
+  await writeFile(exact,encodeRgbaPNG({width:256,height:1,data:rgba256}));
+  await writeFile(over,encodeRgbaPNG({width:257,height:1,data:rgba257}));
+  await writeFile(transparent,encodeRgbaPNG({width:2,height:1,data:new Uint8ClampedArray([0,0,0,0,1,0,0,255])}));
+  await writeFile(none,encodeRgbaPNG({width:1,height:1,data:new Uint8ClampedArray([5,6,7,0])}));
+  // Replacing black with existing #010000 would merge the original 257 entries
+  // below the limit, but the original must still qualify before replacement.
+  const result=run('--recolor','#000000','--replace-with','#010000',over,transparent,none,exact);
+  assert.equal(result.status,1);assert.match(result.stderr,/at most 256 distinct RGBA entries/);
+  assert.match(result.stderr,/Select an exact RGB color/);assert.match(result.stderr,/At least one exact visible RGB/);
+  for(const stem of ['over','hidden','none'])assert.ok(!(await readdir(folder)).includes(stem+'.rgb-000000-to-010000.png'));
+  const output=join(folder,'exact.rgb-000000-to-010000.png'),bytes=await readFile(output);
+  assert.equal(bytes[25],3);const after=decodePNG(bytes);
+  const expected=rgba256.slice();expected[0]=1;assert.deepEqual(after.data,expected);
+  const report=JSON.parse(run('--audit','--require-indexed',output).stdout).files[0];assert.equal(report.audit.rgbaCount,255);assert.equal(report.indexedEligible,true);
+});
+test('CLI recolor rejects conflicting modes, incomplete selection, malformed/symlink and overwrite/input collisions; output-dir batches safe',async t=>{
+  const {input,folder}=await fixture(t),before=await readFile(input),output=join(folder,'out.png'),bad=join(folder,'bad.png'),linked=join(folder,'linked.png');
+  await writeFile(bad,'bad');await symlink(input,linked);
+  const pair=['--recolor','#464028','--replace-with','#123456']; // below use exact actual input RGB #46280A
+  const actual=['--recolor','#46280A','--replace-with','#123456'];
+  for(const args of [
+    ['--recolor','#46280A',input],['--replace-with','#123456',input],['--recolor','red','--replace-with','#123456',input],
+    ['--recolor','#46280A','--replace-with','#46280a',input],[...actual],[...actual,'--audit',input],
+    [...actual,'--upscale','2',input],[...actual,'--palette','pico-8',input],[...actual,'--format','rgba',input],
+    [...actual,'-o',input,input],[...actual,'-o',output,input,bad],[...actual,input,input],
+    [...actual,'--output-dir',folder,'-o',output,input],[...actual,'https://example.invalid/a.png']
+  ]){const result=run(...args);assert.equal(result.status,1,args.join(' '));}
+  assert.ok(!(await readdir(folder)).includes('out.png'));
+  const noMatch=run(...pair,input);assert.equal(noMatch.status,1);assert.match(noMatch.stderr,/Select an exact RGB/);
+  const target=join(folder,'results');await import('node:fs/promises').then(fs=>fs.mkdir(target));
+  const mixed=run(...actual,'--output-dir',target,bad,linked,input);assert.equal(mixed.status,1);
+  assert.match(mixed.stderr,/Invalid PNG signature/);assert.match(mixed.stderr,/Not a regular file/);
+  assert.deepEqual(await readdir(target),['input.rgb-46280A-to-123456.png']);
+  assert.deepEqual(await readFile(input),before);
+  const explicit=run(...actual,'-o',output,input);assert.equal(explicit.status,0,explicit.stderr);
+  const bytes=await readFile(output),repeat=run(...actual,'-o',output,input);assert.equal(repeat.status,1);
+  assert.deepEqual(await readFile(output),bytes);
+});

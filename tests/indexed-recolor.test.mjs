@@ -54,3 +54,23 @@ test('cancel and stale full counts fail closed; do not loosen input RGBA limit e
   const fake={...report,width:257,height:1,total:257,rgbaCount:256,visibleColorCount:1,colors:[{hex:'#000000',count:257,partial:0}],opaque:257,partial:0,transparent:0};
   await assert.rejects(recolorAuditedCanvas(actual,fake,'#000000','#010000',{yieldControl:async()=>{}}),/now exceeds 256/);
 });
+
+import {recolorDecodedLocalPNG,validateRecolorPair} from '../src/export/indexed-recolor.mjs';
+import {auditDecodedLocalPNG} from '../src/editor/palette-audit.mjs';
+test('CLI raw decoded scope uses shared exact replacement without weakening processed-output audit authorization',async()=>{
+  const original=fixture(),image={width:original.width,height:original.height,data:original.data},before=image.data.slice();
+  const decodedAudit=auditDecodedLocalPNG(image);
+  assert.equal(decodedAudit.scope,'decoded-local-png');
+  assert.throws(()=>validateIndexedRecolorAudit(decodedAudit),/exact audit/);
+  assert.deepEqual(validateRecolorPair('#ff0000','#123456'),{from:'#FF0000',to:'#123456'});
+  const result=await recolorDecodedLocalPNG(image,'#ff0000','#123456');
+  assert.deepEqual(image.data,before);
+  const row=decodedAudit.colors.find(c=>c.hex==='#FF0000');assert.equal(result.plan.count,row.count);assert.equal(result.plan.partial,row.partial);
+  const base=await auditFullResolutionPalette(original,{yieldControl:async()=>{}});
+  const browser=await recolorAuditedCanvas(original,base,'#ff0000','#123456',{yieldControl:async()=>{}});
+  assert.deepEqual(result.image,browser.image);
+  await assert.rejects(recolorDecodedLocalPNG(image,'#FAFAFA','#123456'),/Select an exact RGB/);
+  await assert.rejects(recolorDecodedLocalPNG(image,'#FF0000','#ff0000'),/different replacement/);
+  const over={width:257,height:1,data:new Uint8ClampedArray(Array.from({length:257},(_,n)=>[n%256,Math.floor(n/256),0,255]).flat())};
+  await assert.rejects(recolorDecodedLocalPNG(over,'#000000','#010000'),/at most 256/);
+});
