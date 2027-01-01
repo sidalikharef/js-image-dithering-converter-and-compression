@@ -1,3 +1,4 @@
+import {spritePivotPreset,validateSpritePivot,spritePivotFromPointer,spritePivotNudge,spritePivotGridKey,spritePivotManifest} from './src/editor/sprite-pivots.mjs';
 import {buildMaskChannelExtraction,createMaskExtractZip} from './src/editor/mask-channel-extract.mjs';
 import {buildMaskChannelPack,MASK_PACK_FILE_BYTES} from './src/editor/mask-channel-pack.mjs';
 import {orderPalette,paletteOrderManifest} from './src/engine/color/palette-order.mjs';
@@ -2881,6 +2882,91 @@ const spriteDialog=$('spriteDialog');
 const spriteInputIds=['spriteWidth','spriteHeight','spriteOffsetX','spriteOffsetY','spriteSpacingX','spriteSpacingY'];
 let spriteSheet=null,spritePlan=null,spriteName='image',spriteRun=null;
 
+let spritePivotKey=null,spritePivotIndex=0,spritePivotOverrides=new Map(),spritePivotInputValid=true;
+function currentSpritePivot(){return spritePivotOverrides.get(spritePivotIndex)||spritePivotPreset(spritePlan.frameWidth,spritePlan.frameHeight,$('spritePivotPreset').value);}
+function updateSpritePivotAvailability(){
+  const valid=!!spritePlan&&!!spriteSheet&&!!spritePivotKey&&!spriteRun;
+  $('spritePivotControls').disabled=!valid;
+  $('spritePivotExport').disabled=!valid||!spritePivotInputValid;
+  $('spritePivotPrevious').disabled=!valid||spritePivotIndex<=0;
+  $('spritePivotNext').disabled=!valid||spritePivotIndex>=spritePlan.count-1;
+  $('spritePivotShared').disabled=!valid||!spritePivotOverrides.has(spritePivotIndex);
+  $('spritePivotReset').disabled=!valid||spritePivotOverrides.size===0;
+}
+function updateSpritePivotMarker(){
+  if(!spritePlan||!spritePivotKey)return;
+  const point=currentSpritePivot(),marker=$('spritePivotMarker'),frame=spritePlan.frames[spritePivotIndex];
+  marker.style.left=((point.x+.5)/frame.width*100)+'%';marker.style.top=((point.y+.5)/frame.height*100)+'%';marker.hidden=!spritePivotInputValid;
+  $('spritePivotPosition').textContent=`Frame ${frame.index} / ${spritePlan.count} · ${frame.width} × ${frame.height} px · pivot (${point.x}, ${point.y}) · sheet (${frame.x+point.x}, ${frame.y+point.y})`;
+  $('spritePivotSummary').textContent=`${spritePlan.count} complete frames · ${spritePivotOverrides.size} individual ${spritePivotOverrides.size===1?'override':'overrides'} · ${spritePlan.count-spritePivotOverrides.size} using shared ${$('spritePivotPreset').selectedOptions[0].textContent.toLowerCase()} anchor`;
+  $('spritePivotCanvas').setAttribute('aria-label',`Frame ${frame.index} pivot ${point.x}, ${point.y}; click, tap or use arrow keys`);
+  updateSpritePivotAvailability();
+}
+function renderSpritePivotFrame({resetInputs=true}={}){
+  if(!spritePlan||!spriteSheet||!spritePivotKey){updateSpritePivotAvailability();return;}
+  const frame=spritePlan.frames[spritePivotIndex];if(!frame)return;
+  if(resetInputs){const point=currentSpritePivot();$('spritePivotX').max=frame.width-1;$('spritePivotY').max=frame.height-1;$('spritePivotX').value=point.x;$('spritePivotY').value=point.y;$('spritePivotFrameSelect').value=String(spritePivotIndex);spritePivotInputValid=true;$('spritePivotError').textContent='';}
+  if($('spritePivotPanel').open){
+    const canvas=$('spritePivotCanvas'),size=animationPreviewSize(frame.width,frame.height);
+    canvas.width=size.width;canvas.height=size.height;
+    const context=canvas.getContext('2d');context.imageSmoothingEnabled=false;context.clearRect(0,0,canvas.width,canvas.height);
+    context.drawImage(spriteSheet,frame.x,frame.y,frame.width,frame.height,0,0,canvas.width,canvas.height);
+    const displayWidth=Math.max(1,Math.round(frame.width*256/Math.max(frame.width,frame.height)));
+    $('spritePivotFrame').style.width=`min(100%, ${displayWidth}px)`;
+  }
+  updateSpritePivotMarker();
+}
+function syncSpritePivotGrid(plan,{close=false}={}){
+  const key=plan?spritePivotGridKey(plan):null,changed=key!==spritePivotKey;
+  if(changed||close){
+    const hadOverrides=spritePivotOverrides.size>0;spritePivotOverrides.clear();spritePivotIndex=0;spritePivotKey=key;spritePivotInputValid=true;
+    $('spritePivotError').textContent='';$('spritePivotMarker').hidden=true;
+    $('spritePivotFrameSelect').replaceChildren(...(plan?plan.frames.map((frame,i)=>new Option(`Frame ${frame.index} · row ${frame.row+1}, col ${frame.column+1}`,String(i))):[]));
+    if(hadOverrides&&!close)$('spritePivotStatus').textContent='Frame grid changed; old individual pivot overrides were cleared.';
+    else if(close||!key)$('spritePivotStatus').textContent='Pivot edits stay only in this sprite tool. Changing the grid clears old overrides.';
+  }
+  if(close){$('spritePivotPanel').open=false;$('spritePivotPreset').value='center';$('spritePivotCanvas').width=$('spritePivotCanvas').height=1;}
+  if(plan)renderSpritePivotFrame();
+  else{$('spritePivotPosition').textContent='Choose a valid frame grid.';$('spritePivotSummary').textContent='Choose a valid complete-frame grid.';$('spritePivotCanvas').width=$('spritePivotCanvas').height=1;updateSpritePivotAvailability();}
+}
+function setSpritePivotPoint(point,{syncInputs=true}={}){
+  if(!spritePlan||!spritePivotKey||spriteRun)return;
+  try{
+    const validated=validateSpritePivot(spritePlan.frameWidth,spritePlan.frameHeight,point);spritePivotOverrides.set(spritePivotIndex,validated);spritePivotInputValid=true;$('spritePivotError').textContent='';
+    if(syncInputs){$('spritePivotX').value=validated.x;$('spritePivotY').value=validated.y;}
+    $('spritePivotStatus').textContent='Individual pivot updated. Export separate JSON when ready.';updateSpritePivotMarker();
+  }catch(error){spritePivotInputValid=false;$('spritePivotError').textContent=error.message;updateSpritePivotMarker();}
+}
+function selectSpritePivotFrame(index){
+  if(!spritePlan||!Number.isInteger(index)||index<0||index>=spritePlan.count||spriteRun)return;
+  spritePivotIndex=index;renderSpritePivotFrame();
+}
+$('spritePivotPanel').addEventListener('toggle',()=>{if($('spritePivotPanel').open){stopSpriteAnimation('Preview paused for frame pivots.');renderSpritePivotFrame();}});
+$('spritePivotPreset').addEventListener('change',()=>{if(spritePlan&&!spriteRun){$('spritePivotStatus').textContent='Shared anchor updated; individual frame overrides stay unchanged.';renderSpritePivotFrame();}});
+$('spritePivotFrameSelect').addEventListener('change',()=>selectSpritePivotFrame(Number($('spritePivotFrameSelect').value)));
+$('spritePivotPrevious').addEventListener('click',()=>selectSpritePivotFrame(spritePivotIndex-1));
+$('spritePivotNext').addEventListener('click',()=>selectSpritePivotFrame(spritePivotIndex+1));
+for(const id of ['spritePivotX','spritePivotY'])$(id).addEventListener('input',()=>setSpritePivotPoint({x:$('spritePivotX').value===''?NaN:Number($('spritePivotX').value),y:$('spritePivotY').value===''?NaN:Number($('spritePivotY').value)},{syncInputs:false}));
+$('spritePivotShared').addEventListener('click',()=>{if(spritePlan&&!spriteRun){spritePivotOverrides.delete(spritePivotIndex);$('spritePivotStatus').textContent='Selected frame now uses the shared anchor.';renderSpritePivotFrame();}});
+$('spritePivotReset').addEventListener('click',()=>{if(spritePlan&&!spriteRun){spritePivotOverrides.clear();$('spritePivotStatus').textContent='All individual overrides cleared; every frame uses the shared anchor.';renderSpritePivotFrame();}});
+$('spritePivotCanvas').addEventListener('pointerdown',event=>{
+  if(!spritePlan||spriteRun||event.button!==0)return;
+  event.preventDefault();$('spritePivotCanvas').focus({preventScroll:true});
+  setSpritePivotPoint(spritePivotFromPointer(spritePlan.frameWidth,spritePlan.frameHeight,event.clientX,event.clientY,$('spritePivotCanvas').getBoundingClientRect()));
+});
+$('spritePivotCanvas').addEventListener('keydown',event=>{
+  const offsets={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
+  if(!spritePlan||spriteRun||!offsets[event.key])return;event.preventDefault();setSpritePivotPoint(spritePivotNudge(spritePlan.frameWidth,spritePlan.frameHeight,currentSpritePivot(),...offsets[event.key]));
+});
+$('spritePivotExport').addEventListener('click',()=>{
+  if(!spritePlan||!spritePivotKey||spriteRun||!spritePivotInputValid)return;
+  try{
+    const report=spritePivotManifest(spritePlan,{preset:$('spritePivotPreset').value,overrides:[...spritePivotOverrides].map(([frameIndex,point])=>({frameIndex,...point}))});
+    const filename=safeOutputFilename(spriteName,'png').replace(/\.png$/i,'-sprite-pivots.json');
+    downloadBlob(new Blob([JSON.stringify(report,null,2)+'\n'],{type:'application/json'}),filename);
+    $('spritePivotStatus').textContent=`Exported separate pivots JSON for ${report.frames.length} complete frames. ZIP/APNG settings unchanged.`;
+  }catch(error){$('spritePivotStatus').textContent=error.message;}
+});
 let animationRange=null,animationFrame=1,animationRaf=null,animationTime=null;
 const animatedPngSupported=supportsAnimatedPNG();
 function getApngSettings(){
@@ -2977,6 +3063,7 @@ function updateAnimationButtons() {
   $('animationSeek').disabled=!ready||animationRange.start===animationRange.end;
   $('spriteTrimInspect').disabled=!ready;
   updateApngControls();
+  updateSpritePivotAvailability();
 }
 function stopSpriteAnimation(message) {
   if(animationRaf!==null)cancelAnimationFrame(animationRaf);
@@ -3078,7 +3165,7 @@ function resetSpritePreview() {
   resetSpriteAnimation();
   if(spriteSheet){spriteSheet.width=spriteSheet.height=1;spriteSheet=null;}
   $('spriteCanvas').width=$('spriteCanvas').height=1;
-  spritePlan=null;$('spriteExport').disabled=true;$('spriteControls').disabled=true;
+  spritePlan=null;syncSpritePivotGrid(null,{close:true});$('spriteExport').disabled=true;$('spriteControls').disabled=true;
   $('spriteProgress').hidden=true;$('spriteCancel').hidden=true;
 }
 function closeSpriteDialog() {
@@ -3114,8 +3201,9 @@ function refreshSpriteGrid() {
     $('spriteSummary').textContent=`${p.width} × ${p.height} sheet · ${p.columns} × ${p.rows} grid · ${p.count} frames of ${p.frameWidth} × ${p.frameHeight} px`;
     $('spriteStatus').textContent=`Trailing incomplete margins: ${p.remainderRight} px right, ${p.remainderBottom} px bottom. Only complete frames are exported.`;
     $('spriteExport').disabled=!!spriteRun;
-    readSpriteAnimationRange({reset:true});
+    readSpriteAnimationRange({reset:true});syncSpritePivotGrid(spritePlan);
   } catch(error) {
+    syncSpritePivotGrid(null);
     $('spriteSummary').textContent=`${spriteSheet.width} × ${spriteSheet.height} sheet · invalid grid`;
     $('spriteStatus').textContent=error.message;
   }

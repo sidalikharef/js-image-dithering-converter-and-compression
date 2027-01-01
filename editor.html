@@ -964,6 +964,27 @@
         <p class="tile-description">2–256 frames, at most 4,096 px per side / 1,048,576 pixels per frame, 20 MP total and 64 MiB encoded. APNG-capable viewers play the animation; others display its first frame. No audio.</p>
       </section>
     </fieldset>
+    <details class="sprite-pivot-panel" id="spritePivotPanel">
+      <summary><strong>Frame pivot markers</strong><span>Separate engine-neutral JSON</span></summary>
+      <p class="tile-description">Choose a shared anchor preset for all complete frames, or set explicit per-frame integer pixel-center indices inside the original untrimmed cell. Center uses the lower central index on even dimensions. Your pivots are separate metadata; PNG frame ZIPs, optional trim v2 and APNG exports are unchanged.</p>
+      <fieldset id="spritePivotControls" class="sprite-controls" disabled>
+        <legend>Complete-frame pivots</legend>
+        <div class="sprite-pivot-workspace"><div class="sprite-pivot-visual">
+          <div class="sprite-pivot-surface tile-surface"><div class="sprite-pivot-frame" id="spritePivotFrame"><canvas id="spritePivotCanvas" width="1" height="1" tabindex="0" aria-label="Selected sprite frame pivot preview; click, tap or use arrow keys" aria-describedby="spritePivotHelp"></canvas><span id="spritePivotMarker" class="sprite-pivot-marker" aria-hidden="true" hidden></span></div></div>
+          <p id="spritePivotHelp" class="tile-description">Click or tap a source cell, or focus the preview and use arrow keys to move one original pixel.</p>
+          <p id="spritePivotPosition" class="tile-description" aria-live="polite">Choose a valid frame grid.</p>
+        </div><div class="sprite-pivot-settings">
+          <div class="control"><label for="spritePivotPreset">Shared anchor preset</label><select id="spritePivotPreset"><option value="top-left">Top left</option><option value="top-center">Top center</option><option value="top-right">Top right</option><option value="center-left">Center left</option><option value="center" selected>Center</option><option value="center-right">Center right</option><option value="bottom-left">Bottom left</option><option value="bottom-center">Bottom center</option><option value="bottom-right">Bottom right</option></select></div>
+          <div class="control"><label for="spritePivotFrameSelect">Complete frame</label><select id="spritePivotFrameSelect"></select></div>
+          <div class="sprite-pivot-navigate"><button class="text-button" id="spritePivotPrevious" type="button">← Previous frame</button><button class="text-button" id="spritePivotNext" type="button">Next frame →</button></div>
+          <div class="sprite-pivot-coordinates"><div class="control"><label for="spritePivotX">Pivot X (0-based)</label><input id="spritePivotX" type="number" min="0" max="0" step="1" inputmode="numeric" value="0"/></div><div class="control"><label for="spritePivotY">Pivot Y (0-based)</label><input id="spritePivotY" type="number" min="0" max="0" step="1" inputmode="numeric" value="0"/></div></div>
+          <div class="sprite-pivot-navigate"><button class="text-button" id="spritePivotShared" type="button">Use shared anchor</button><button class="text-button" id="spritePivotReset" type="button">Clear frame overrides</button></div>
+          <p id="spritePivotError" class="tile-description" role="status" aria-live="polite"></p>
+        </div></div>
+        <p id="spritePivotSummary" class="tile-description" aria-live="polite">Choose a valid complete-frame grid.</p>
+        <div class="sprite-actions"><button class="export-button" id="spritePivotExport" type="button" disabled>↓ Frame pivots JSON</button></div><p id="spritePivotStatus" class="tile-description" role="status" aria-live="polite">Pivot edits stay only in this sprite tool. Changing the grid clears old overrides.</p>
+      </fieldset>
+    </details>
     <div class="sprite-actions">
       <progress id="spriteProgress" aria-label="Sprite export progress" max="1" value="0" hidden></progress>
       <button class="text-button" id="spriteCancel" type="button" hidden>Cancel export</button>
