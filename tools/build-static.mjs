@@ -2,9 +2,11 @@ import {cp, mkdir, readFile, rm, writeFile} from 'node:fs/promises';
 import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {buildPWA} from './build-pwa.mjs';
+import {cleanGitRevision,releaseMarker} from './release-marker.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const out = join(root, 'dist');
+const initialRevision = cleanGitRevision(root);
 const landingOrigin = 'https://ditherrune.sidalikharef.cc/';
 const playgroundOrigin = 'https://ditherrune-playground.sidalikharef.cc/';
 const shared = ['assets', 'src', 'core.mjs', 'main.js', 'styles.css'];
@@ -35,4 +37,8 @@ await writeFile(join(out,'pages','index.html'),landing);
 await writeFile(join(out,'pages','editor.html'),editor);
 await writeFile(join(out,'pages','.nojekyll'),'');
 for (const name of ['landing','playground','pages']) await buildPWA(join(out,name),{playground:name==='playground'});
+// Advertise only an exact clean checkout still at the same revision once
+// all copying and PWA generation completes. The marker is not cached offline.
+const revision = initialRevision && cleanGitRevision(root)===initialRevision ? initialRevision : null;
+for (const name of ['landing','playground','pages']) await writeFile(join(out,name,'release.json'),releaseMarker(revision));
 console.log('Built dist/landing, dist/playground, dist/pages. No deployment performed.');

@@ -88,9 +88,11 @@ checkout. It deliberately does not fetch, check out main, or pull a newer commit
 If HEAD or source changes while validation runs, the script fails before syncing
 or restarting any container. The default main-update workflow remains compatible.
 
+Every generated root includes an unsigned revision-only `release.json` containing the exact clean checkout Git SHA; a dirty checkout or source archive emits `{"revision":null}` rather than falsely claiming an exact commit. No paths, dates, credentials or signed provenance claims. The marker is not cached by the editor PWA. The deployment script checks all generated marker files before sync/restart, then reads the canonical landing and Playground marker back via their distinct Host routes; stale/mismatched readback fails verification and reports the existing backup. Check both public HTTPS `/release.json` URLs after deployment.
+
 This checks the entire unit suite, regenerates both landing and Playground from
 the same commit, backs up the existing static roots and config, and verifies
-both host-header routes, current studio library HTML, launcher module, manifest and offline worker. No Node CLI tooling is served to the browser; it remains
+both host-header routes, current studio library HTML, launcher module, manifest, offline worker and exact served release revision. No Node CLI tooling is served to the browser; it remains
 a local repository tool. Verify both public HTTPS origins afterward. The script
 does not update Cloudflare or unrelated services.
 

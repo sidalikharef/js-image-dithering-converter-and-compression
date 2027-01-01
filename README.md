@@ -346,7 +346,7 @@ Open:
 
 Because the application uses native JavaScript ES modules, it must be served over HTTP rather than opened directly through the `file://` protocol.
 
-No `npm install` or external runtime dependencies are required to run the source application. For deployment, run `npm run build` to generate the two independent production static roots and the same-origin GitHub Pages fallback. See [Deployment](docs/deployment.md) for host routing, testing, and rollback.
+No `npm install` or external runtime dependencies are required to run the source application. For deployment, run `npm run build` to generate the two independent production static roots and the same-origin GitHub Pages fallback. Each generated root contains an unsigned revision-only `release.json` marker for a clean Git checkout (null for a dirty checkout/archive). The pinned deploy guard checks exact generated and served revision before reporting success. See [Deployment](docs/deployment.md) for host routing, testing, and rollback.
 
 ## 🧠 How Dithering Works
 

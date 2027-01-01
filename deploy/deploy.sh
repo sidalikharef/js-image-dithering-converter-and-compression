@@ -64,6 +64,17 @@ if [ "$(git rev-parse HEAD)" != "$release_sha" ]; then
   exit 1
 fi
 
+# The generated revision-only marker must match the exact clean source before
+# any backup/sync/restart. A tarball, dirty build or stale artifact fails closed.
+expected_marker=$(printf '{"revision":"%s"}' "$release_sha")
+for root in landing playground pages; do
+  marker_path="$REPO_DIR/dist/$root/release.json"
+  if [ ! -f "$marker_path" ] || [ "$(cat "$marker_path")" != "$expected_marker" ]; then
+    echo "FAIL: built release marker for $root does not match $release_sha." >&2
+    exit 1
+  fi
+done
+
 ts=$(date +%Y%m%d-%H%M%S)
 backup="$HOME/ditherrune-backups/$ts"
 mkdir -p "$backup"
@@ -98,6 +109,14 @@ worker=$(curl -fsS -H "Host: ditherrune-playground.sidalikharef.cc" "http://127.
 grep -q 'export const TOOL_GROUPS' <<< "$launcher_module"
 grep -q 'DitherRune Studio' <<< "$manifest"
 grep -q 'src/editor/tool-launcher.mjs' <<< "$worker"
+for host in ditherrune.sidalikharef.cc ditherrune-playground.sidalikharef.cc; do
+  served_marker=$(curl -fsS -H 'Cache-Control: no-cache' -H "Host: $host" "http://127.0.0.1:${PORT}/release.json")
+  if [ "$served_marker" != "$expected_marker" ]; then
+    echo "FAIL: $host served a release marker other than $release_sha. Backup: $backup" >&2
+    exit 1
+  fi
+  echo "verified release $host => $release_sha"
+done
 echo "OK: local container verified"
 
 # Optional: sync legacy static dir only if it exists and is writable.
