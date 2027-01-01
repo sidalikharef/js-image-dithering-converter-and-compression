@@ -19,7 +19,8 @@ import {generatePaletteRamp,RAMP_METHODS} from './src/engine/color/palette-ramp.
 import {paletteTextContrast} from './src/engine/color/palette-contrast.mjs';
 import {generatePaletteHarmony,HARMONY_SCHEMES} from './src/engine/color/palette-harmony.mjs';
 import {JobScheduler} from './src/workers/job-scheduler.mjs';
-import {encodeAnimatedPNG,validateAnimatedPNG,supportsAnimatedPNG} from './src/export/animated-png.mjs';
+import {planNineSlice,buildNineSlicePixels,nineSliceManifest,NINE_SLICE_MAX_PIXELS} from './src/export/nine-slice.mjs';
+import {encodeStaticRGBA,encodeAnimatedPNG,validateAnimatedPNG,supportsAnimatedPNG} from './src/export/animated-png.mjs';
 import {planPixelUpscale,exportPixelUpscale} from './src/export/pixel-upscale.mjs';
 import {planSpriteOutline,buildSpriteOutline} from './src/export/sprite-outline.mjs';
 import {buildPaletteTexture,paletteTextureManifest,paintPaletteTexture,exportPaletteTexture} from './src/export/palette-texture.mjs';
@@ -1183,6 +1184,13 @@ async function render() {
 }
 
 function scheduleRender() {
+  // A debounced request invalidates the currently displayed pixels immediately.
+  // During the delay the old canvas may remain visible, but it is not ready
+  // for the newly selected settings and must not advertise readiness.
+  if (source) {
+    $('status').textContent = 'Preview updating…';
+    $('statusDot').className = 'processing';
+  }
   if ($('tileInspector').open) $('tileInspector').close();
   if ($('spriteDialog').open) closeSpriteDialog();
   $('tileInspectorOpen').disabled = true;
@@ -2879,6 +2887,106 @@ $('texturePaddingExport').addEventListener('click',()=>{
   downloadBlob(blob,safeOutputFilename(name,'png',new Set(),{suffix:`-pad-${plan.padding}px-${plan.mode}`}));
   $('texturePaddingStatus').textContent=`Downloaded ${plan.outputWidth} × ${plan.outputHeight} padded PNG.`;
 });
+const nineSliceDialog=$('nineSliceDialog'),nineSliceInputs=['nineSliceLeft','nineSliceRight','nineSliceTop','nineSliceBottom','nineSliceWidth','nineSliceHeight'];
+let nineSliceRun=null,nineSliceResult=null;
+function clearNineSlice(){
+  nineSliceResult=null;$('nineSliceExport').disabled=$('nineSliceJSON').disabled=true;
+  for(const id of ['nineSliceSourcePreview','nineSliceOutputPreview'])$(id).width=$(id).height=1;
+  $('nineSlicePreviews').hidden=true;$('nineSlicePlaceholder').hidden=false;$('nineSliceResultInfo').textContent='No separate result generated.';
+}
+function nineSliceBaseDimensions(settings=getSettings()){
+  if(!source||!previewReady)throw new Error('Wait for a valid image preview.');
+  const t=transformedDimensions(source.width,source.height,settings.geometry);
+  return outputDimensions(t.width,t.height,settings.width,settings.outputHeight);
+}
+function currentNineSlicePlan(settings=getSettings()){
+  const {width,height}=nineSliceBaseDimensions(settings);$('nineSliceBase').textContent=width+' × '+height+' px';
+  const [left,right,top,bottom,targetWidth,targetHeight]=nineSliceInputs.map(id=>$(id).valueAsNumber);
+  return planNineSlice(width,height,{left,right,top,bottom,targetWidth,targetHeight});
+}
+function updateNineSlicePlan(){
+  try{
+    const p=currentNineSlicePlan();$('nineSliceDimensions').textContent=p.targetWidth+' × '+p.targetHeight+' px';
+    $('nineSlicePlan').textContent='Fixed corners · center '+(p.width-p.left-p.right)+' × '+(p.height-p.top-p.bottom)+' → '+(p.targetWidth-p.left-p.right)+' × '+(p.targetHeight-p.top-p.bottom)+' px · '+p.pixels.toLocaleString('en-US')+' target pixels.';
+    $('nineSliceBuild').disabled=!!activeExportController||!supportsAnimatedPNG();
+    if(!supportsAnimatedPNG())$('nineSlicePlan').textContent+=' Local deflate support is unavailable; exact export is disabled.';
+  }catch(error){$('nineSliceDimensions').textContent='Unavailable';$('nineSlicePlan').textContent=error.message;$('nineSliceBuild').disabled=true;}
+  $('nineSliceControls').disabled=!!nineSliceRun;
+}
+function cancelNineSlice(message){nineSliceRun?.abort(message);nineSliceRun?.cancelProcessing?.(message);}
+function closeNineSlice(){cancelNineSlice('Nine-slice closed.');clearNineSlice();if(nineSliceDialog.open)nineSliceDialog.close();}
+$('nineSliceOpen').addEventListener('click',()=>{
+  if(!source||!previewReady)return;
+  if(activeExportController){$('status').textContent='Finish the current export before opening nine-slice.';return;}
+  clearNineSlice();const {width,height}=nineSliceBaseDimensions();
+  $('nineSliceLeft').value=$('nineSliceRight').value=String(Math.min(4,Math.floor((width-1)/2)));
+  $('nineSliceTop').value=$('nineSliceBottom').value=String(Math.min(4,Math.floor((height-1)/2)));
+  $('nineSliceWidth').value=String(Math.min(width*2,8192));$('nineSliceHeight').value=String(Math.min(height*2,8192));
+  if(Number($('nineSliceWidth').value)*Number($('nineSliceHeight').value)>NINE_SLICE_MAX_PIXELS){$('nineSliceWidth').value=String(width);$('nineSliceHeight').value=String(height);}
+  $('nineSliceStatus').textContent='Choose geometry and build the preview.';updateNineSlicePlan();nineSliceDialog.showModal();
+});
+$('nineSliceClose').addEventListener('click',closeNineSlice);nineSliceDialog.addEventListener('cancel',event=>{event.preventDefault();closeNineSlice();});
+nineSliceDialog.addEventListener('close',()=>{if(!nineSliceDialog.open){cancelNineSlice('Nine-slice closed.');clearNineSlice();}});
+for(const id of nineSliceInputs)$(id).addEventListener('input',()=>{clearNineSlice();$('nineSliceStatus').textContent='Geometry changed. Build a new preview.';updateNineSlicePlan();});
+$('nineSliceGuides').addEventListener('change',()=>$('nineSlicePreviews').classList.toggle('hide-slice-guides',!$('nineSliceGuides').checked));
+$('nineSliceCancel').addEventListener('click',()=>cancelNineSlice('Cancelled by user.'));
+function drawNineSlicePreview(canvas,image,p){
+  const ratio=Math.min(1,384/Math.max(image.width,image.height)),w=Math.max(1,Math.round(image.width*ratio)),h=Math.max(1,Math.round(image.height*ratio)),pixels=new Uint8ClampedArray(w*h*4);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const sy=Math.min(image.height-1,Math.floor((y+.5)*image.height/h)),sx=Math.min(image.width-1,Math.floor((x+.5)*image.width/w)),i=(sy*image.width+sx)*4;
+    pixels.set(image.data.subarray(i,i+4),(y*w+x)*4);
+  }
+  canvas.width=w;canvas.height=h;canvas.getContext('2d').putImageData(new ImageData(pixels,w,h),0,0);
+  const frame=canvas.parentElement;
+  frame.style.setProperty('--nine-ratio',String(image.width/image.height));
+  frame.style.setProperty('--nine-frame-width',Math.max(1,420*Math.min(1,image.width/image.height))+'px');
+  frame.style.setProperty('--slice-left',p.left/image.width*100+'%');frame.style.setProperty('--slice-right',p.right/image.width*100+'%');
+  frame.style.setProperty('--slice-top',p.top/image.height*100+'%');frame.style.setProperty('--slice-bottom',p.bottom/image.height*100+'%');
+}
+$('nineSliceBuild').addEventListener('click',async()=>{
+  if(activeExportController||!nineSliceDialog.open)return;
+  const settings=getSettings(),image=source,name=sourceName;let plan;
+  try{plan=currentNineSlicePlan(settings);}catch(error){$('nineSliceStatus').textContent=error.message;return;}
+  clearNineSlice();const controller=new AbortController();activeExportController=nineSliceRun=controller;++exportStatusRevision;
+  $('download').disabled=true;updateNineSlicePlan();$('nineSliceCancel').hidden=false;$('nineSliceProgress').hidden=false;$('nineSliceProgress').removeAttribute('value');
+  $('nineSliceStatus').textContent='Rendering the full-resolution processed base…';let base;
+  try{
+    const rendered=await renderExportCanvas(image,settings,{signal:controller.signal,onJob:job=>{controller.cancelProcessing=job.cancel;}});
+    base=rendered.output;
+    if(base.width!==plan.width||base.height!==plan.height)throw new Error('Processed dimensions changed. Reopen nine-slice.');
+    const original=base.getContext('2d').getImageData(0,0,base.width,base.height);
+    base.width=base.height=1;base=null;
+    const result=await buildNineSlicePixels(original,plan,{signal:controller.signal,onProgress:({completed,total})=>{
+      if(nineSliceRun!==controller||controller.signal.aborted)return;
+      $('nineSliceProgress').value=.85*completed/total;$('nineSliceStatus').textContent='Mapping exact RGBA pixel rows · '+completed+'/'+total;
+    }});
+    $('nineSliceStatus').textContent='Encoding exact lossless RGBA PNG…';
+    const blob=await encodeStaticRGBA(result.image,{signal:controller.signal});
+    if(controller.signal.aborted||!nineSliceDialog.open)return;
+    drawNineSlicePreview($('nineSliceSourcePreview'),original,plan);drawNineSlicePreview($('nineSliceOutputPreview'),result.image,plan);
+    $('nineSliceSourceLabel').textContent=plan.width+' × '+plan.height+' px';$('nineSliceOutputLabel').textContent=plan.targetWidth+' × '+plan.targetHeight+' px';
+    $('nineSlicePreviews').classList.toggle('hide-slice-guides',!$('nineSliceGuides').checked);$('nineSlicePreviews').hidden=false;$('nineSlicePlaceholder').hidden=true;
+    nineSliceResult={blob,plan,name,manifest:nineSliceManifest(plan)};$('nineSliceExport').disabled=$('nineSliceJSON').disabled=false;
+    $('nineSliceResultInfo').textContent=plan.targetWidth+' × '+plan.targetHeight+' px · '+formatBytes(blob.size)+' exact RGBA PNG. Display scale and guides are not exported.';
+    $('nineSliceStatus').textContent='Nine-slice result ready. Download PNG or geometry JSON separately.';
+  }catch(error){if(nineSliceRun===controller){clearNineSlice();$('nineSliceStatus').textContent=controller.signal.aborted?'Nine-slice cancelled.':error.message||'Nine-slice failed.';}}
+  finally{
+    if(base)base.width=base.height=1;if(activeExportController===controller)activeExportController=null;if(nineSliceRun===controller)nineSliceRun=null;
+    $('nineSliceCancel').hidden=true;$('nineSliceProgress').hidden=true;$('download').disabled=!source||!previewReady||!!activeExportController;updateNineSlicePlan();
+  }
+});
+$('nineSliceExport').addEventListener('click',()=>{
+  if(!nineSliceResult||nineSliceRun||!nineSliceDialog.open)return;
+  const {blob,plan,name}=nineSliceResult;
+  downloadBlob(blob,safeOutputFilename(name,'png',new Set(),{suffix:'-nine-slice-'+plan.targetWidth+'x'+plan.targetHeight}));
+  $('nineSliceStatus').textContent='Downloaded separate nine-slice PNG.';
+});
+$('nineSliceJSON').addEventListener('click',()=>{
+  if(!nineSliceResult||nineSliceRun||!nineSliceDialog.open)return;
+  const {manifest,plan,name}=nineSliceResult;
+  downloadBlob(new Blob([JSON.stringify(manifest,null,2)+'\n'],{type:'application/json'}),safeOutputFilename(name,'png',new Set(),{suffix:'-nine-slice-'+plan.targetWidth+'x'+plan.targetHeight}).replace(/\.png$/,'.json'));
+  $('nineSliceStatus').textContent='Downloaded separate nine-slice geometry JSON.';
+});
 const spriteDialog=$('spriteDialog');
 const spriteInputIds=['spriteWidth','spriteHeight','spriteOffsetX','spriteOffsetY','spriteSpacingX','spriteSpacingY'];
 let spriteSheet=null,spritePlan=null,spriteName='image',spriteRun=null;
@@ -4161,7 +4269,9 @@ function setPreviewReady(value) {
   $('upscaleOpen').disabled=!value;
   $('outlineOpen').disabled=!value;
   $('texturePaddingOpen').disabled=!value;
+  $('nineSliceOpen').disabled=!value;
   if(!value&&$('texturePaddingDialog').open)closeTexturePadding();
+  if(!value&&$('nineSliceDialog').open)closeNineSlice();
   if(!value&&$('outlineDialog').open)closeOutlineDialog();
   if(!value&&$('upscaleDialog').open)closeUpscaleDialog();
   if(!value&&$('paletteAudit').open)closePaletteAudit();

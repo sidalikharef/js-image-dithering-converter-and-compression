@@ -238,6 +238,7 @@
           <button class="text-button" type="button" id="upscaleOpen" aria-haspopup="dialog" disabled>Pixel-perfect upscale PNG ↗</button>
           <button class="text-button" type="button" id="outlineOpen" aria-haspopup="dialog" disabled>Outline sprite PNG ↗</button>
           <button class="text-button" type="button" id="texturePaddingOpen" aria-haspopup="dialog" disabled>Pad texture edges PNG ↗</button>
+          <button class="text-button" type="button" id="nineSliceOpen" aria-haspopup="dialog" disabled>Nine-slice UI texture ↗</button>
           <button class="text-button" type="button" id="maskPackOpen" aria-haspopup="dialog">Pack RGB mask channels ↗</button>
           <button class="text-button" type="button" id="maskExtractOpen" aria-haspopup="dialog">Extract PNG mask channels ↗</button>
           <button class="text-button" type="button" id="bayerPatternOpen" aria-haspopup="dialog">Build ordered pattern tile ↗</button>
@@ -767,6 +768,32 @@
     </div>
     <p id="texturePaddingStatus" class="tile-description" role="status" aria-live="polite">Choose padding and build the preview.</p>
     <div class="sprite-actions"><progress id="texturePaddingProgress" max="1" hidden aria-label="Texture padding progress"></progress><button class="text-button" id="texturePaddingCancel" type="button" hidden>Cancel</button><button class="text-button" id="texturePaddingBuild" type="button" disabled>Build padded preview</button><button class="export-button" id="texturePaddingExport" type="button" disabled>↓ Download padded PNG</button></div>
+  </dialog>
+  <dialog class="algorithm-compare-dialog atlas-dialog nine-slice-dialog" id="nineSliceDialog" aria-labelledby="nineSliceTitle">
+    <header class="compare-dialog-header"><div><span class="eyebrow">ASSET STUDIO · UI TEXTURES</span><h2 id="nineSliceTitle">Nine-slice UI texture</h2></div><button class="icon-button" id="nineSliceClose" type="button" aria-label="Close nine-slice UI texture">×</button></header>
+    <p class="tile-description">Make a separate scalable pixel-art button, card or window frame from the full processed image. Fixed margins keep corner pixels unchanged; the center axes stretch or shrink with nearest pixel-center sampling. Exact browser-read RGBA is preserved, with no new dithering or source mutation.</p>
+    <div class="atlas-workspace">
+      <div class="atlas-input-panel">
+        <fieldset class="sprite-controls" id="nineSliceControls"><legend>Fixed margins · pixels</legend>
+          <div class="nine-slice-fields"><div class="control"><label for="nineSliceLeft">Left</label><input id="nineSliceLeft" type="number" min="0" step="1" value="1"></div><div class="control"><label for="nineSliceRight">Right</label><input id="nineSliceRight" type="number" min="0" step="1" value="1"></div><div class="control"><label for="nineSliceTop">Top</label><input id="nineSliceTop" type="number" min="0" step="1" value="1"></div><div class="control"><label for="nineSliceBottom">Bottom</label><input id="nineSliceBottom" type="number" min="0" step="1" value="1"></div></div>
+          <p class="nine-target-label">Target dimensions · pixels</p><div class="nine-slice-fields"><div class="control"><label for="nineSliceWidth">Target width</label><input id="nineSliceWidth" type="number" min="1" max="8192" step="1" value="1"></div><div class="control"><label for="nineSliceHeight">Target height</label><input id="nineSliceHeight" type="number" min="1" max="8192" step="1" value="1"></div></div>
+        </fieldset>
+        <div class="tile-metrics upscale-metrics"><div><span>Full processed base</span><strong id="nineSliceBase">—</strong></div><div><span>Target PNG</span><strong id="nineSliceDimensions">—</strong></div></div>
+        <p class="tile-description" id="nineSlicePlan" role="status"></p>
+        <p class="tile-description">Zero margins are valid. Both source and target must retain at least one center pixel per axis, and fit 4 MP / 8,192 px per side. This is engine-neutral geometry, not a game-engine importer. Exact PNG requires local deflate support.</p>
+      </div>
+      <div class="atlas-output-panel">
+        <label class="atlas-guide-choice"><input type="checkbox" id="nineSliceGuides" checked> Show slice boundaries (display only)</label>
+        <div id="nineSlicePlaceholder" class="atlas-preview nine-slice-placeholder"><p class="tile-description">Build a preview to compare the full processed base and separately resized texture.</p></div>
+        <div class="nine-slice-previews" id="nineSlicePreviews" hidden>
+          <figure><figcaption>Processed base · <span id="nineSliceSourceLabel"></span></figcaption><div class="nine-slice-preview-frame"><canvas id="nineSliceSourcePreview" width="1" height="1" aria-label="Processed source UI texture"></canvas><div class="nine-slice-guide" aria-hidden="true"></div></div></figure>
+          <figure><figcaption>Target result · <span id="nineSliceOutputLabel"></span></figcaption><div class="nine-slice-preview-frame"><canvas id="nineSliceOutputPreview" width="1" height="1" aria-label="Nine-slice output UI texture"></canvas><div class="nine-slice-guide" aria-hidden="true"></div></div></figure>
+        </div>
+        <p id="nineSliceResultInfo" class="tile-description">No separate result generated.</p>
+      </div>
+    </div>
+    <p id="nineSliceStatus" class="tile-description" role="status" aria-live="polite">Choose geometry and build the preview.</p>
+    <div class="sprite-actions"><progress id="nineSliceProgress" max="1" hidden aria-label="Nine-slice progress"></progress><button class="text-button" id="nineSliceCancel" type="button" hidden>Cancel</button><button class="text-button" id="nineSliceBuild" type="button" disabled>Build nine-slice preview</button><button class="text-button" id="nineSliceJSON" type="button" disabled>↓ Geometry JSON</button><button class="export-button" id="nineSliceExport" type="button" disabled>↓ Download nine-slice PNG</button></div>
   </dialog>
   <dialog class="algorithm-compare-dialog atlas-dialog mask-pack-dialog" id="maskPackDialog" aria-labelledby="maskPackTitle">
     <header class="compare-dialog-header"><div><span class="eyebrow">ASSET STUDIO · CHANNEL PACKING</span><h2 id="maskPackTitle">RGB mask channel packer</h2></div><button type="button" class="icon-button" id="maskPackClose" aria-label="Close RGB mask channel packer">×</button></header>
