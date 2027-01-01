@@ -1,3 +1,4 @@
+import {validateSpriteHitbox,sharedSpriteHitbox,spriteHitboxFromCells,spriteHitboxNudge,spriteHitboxManifest} from './src/editor/sprite-hitboxes.mjs';
 import {spritePivotPreset,validateSpritePivot,spritePivotFromPointer,spritePivotNudge,spritePivotGridKey,spritePivotManifest} from './src/editor/sprite-pivots.mjs';
 import {buildMaskChannelExtraction,createMaskExtractZip} from './src/editor/mask-channel-extract.mjs';
 import {buildMaskChannelPack,MASK_PACK_FILE_BYTES} from './src/editor/mask-channel-pack.mjs';
@@ -2967,6 +2968,104 @@ $('spritePivotExport').addEventListener('click',()=>{
     $('spritePivotStatus').textContent=`Exported separate pivots JSON for ${report.frames.length} complete frames. ZIP/APNG settings unchanged.`;
   }catch(error){$('spritePivotStatus').textContent=error.message;}
 });
+let spriteHitboxKey=null,spriteHitboxIndex=0,spriteHitboxOverrides=new Map(),spriteHitboxInputValid=true,spriteHitboxDrag=null;
+function currentSpriteHitbox(){return spriteHitboxOverrides.has(spriteHitboxIndex)?spriteHitboxOverrides.get(spriteHitboxIndex):sharedSpriteHitbox(spritePlan.frameWidth,spritePlan.frameHeight,$('spriteHitboxPreset').value);}
+function updateSpriteHitboxAvailability(){
+  const valid=!!spritePlan&&!!spriteSheet&&!!spriteHitboxKey&&!spriteRun;
+  $('spriteHitboxControls').disabled=!valid;$('spriteHitboxExport').disabled=!valid||!spriteHitboxInputValid||!!spriteHitboxDrag;
+  $('spriteHitboxPrevious').disabled=!valid||spriteHitboxIndex<=0;$('spriteHitboxNext').disabled=!valid||spriteHitboxIndex>=spritePlan.count-1;
+  $('spriteHitboxShared').disabled=!valid||(!spriteHitboxOverrides.has(spriteHitboxIndex)&&spriteHitboxInputValid);$('spriteHitboxReset').disabled=!valid||spriteHitboxOverrides.size===0;
+}
+function updateSpriteHitboxOverlay(){
+  if(!spritePlan||!spriteHitboxKey)return;
+  const box=currentSpriteHitbox(),overlay=$('spriteHitboxOverlay'),frame=spritePlan.frames[spriteHitboxIndex];
+  overlay.hidden=!spriteHitboxInputValid||!box;
+  if(box){overlay.style.left=(box.x/frame.width*100)+'%';overlay.style.top=(box.y/frame.height*100)+'%';overlay.style.width=(box.width/frame.width*100)+'%';overlay.style.height=(box.height/frame.height*100)+'%';}
+  $('spriteHitboxPosition').textContent=`Frame ${frame.index} / ${spritePlan.count} · ${frame.width} × ${frame.height} px · ${box?`box (${box.x}, ${box.y}) ${box.width} × ${box.height} px · sheet (${frame.x+box.x}, ${frame.y+box.y})`:'no hitbox'}`;
+  const manuallyNone=[...spriteHitboxOverrides.values()].filter(v=>v===null).length,manualRects=spriteHitboxOverrides.size-manuallyNone;
+  $('spriteHitboxSummary').textContent=`${spritePlan.count} complete frames · ${manualRects} individual ${manualRects===1?'rectangle':'rectangles'} · ${manuallyNone} explicit no-hitbox · ${spritePlan.count-spriteHitboxOverrides.size} using shared ${$('spriteHitboxPreset').selectedOptions[0].textContent.toLowerCase()} default`;
+  $('spriteHitboxCanvas').setAttribute('aria-label',`Frame ${frame.index}, ${box?`hitbox x ${box.x}, y ${box.y}, width ${box.width}, height ${box.height}`:'no hitbox'}; drag, tap or use keyboard`);
+  updateSpriteHitboxAvailability();
+}
+function renderSpriteHitboxFrame({resetInputs=true}={}){
+  if(!spritePlan||!spriteSheet||!spriteHitboxKey){updateSpriteHitboxAvailability();return;}
+  const frame=spritePlan.frames[spriteHitboxIndex];if(!frame)return;
+  if(resetInputs){const box=currentSpriteHitbox()||{x:0,y:0,width:1,height:1};for(const [id,value,max] of [['X',box.x,frame.width-1],['Y',box.y,frame.height-1],['Width',box.width,frame.width],['Height',box.height,frame.height]]){$('spriteHitbox'+id).max=max;$('spriteHitbox'+id).value=value;}
+    $('spriteHitboxFrameSelect').value=String(spriteHitboxIndex);spriteHitboxInputValid=true;$('spriteHitboxError').textContent='';}
+  if($('spriteHitboxPanel').open){
+    const canvas=$('spriteHitboxCanvas'),size=animationPreviewSize(frame.width,frame.height);canvas.width=size.width;canvas.height=size.height;
+    const ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=false;ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(spriteSheet,frame.x,frame.y,frame.width,frame.height,0,0,canvas.width,canvas.height);
+    const displayWidth=Math.max(1,Math.round(frame.width*256/Math.max(frame.width,frame.height)));$('spriteHitboxFrame').style.width=`min(100%, ${displayWidth}px)`;
+  }
+  updateSpriteHitboxOverlay();
+}
+function syncSpriteHitboxGrid(plan,{close=false}={}){
+  const key=plan?spritePivotGridKey(plan):null,changed=key!==spriteHitboxKey;
+  if(changed||close){
+    const had=spriteHitboxOverrides.size>0;spriteHitboxOverrides.clear();spriteHitboxIndex=0;spriteHitboxKey=key;spriteHitboxInputValid=true;spriteHitboxDrag=null;
+    $('spriteHitboxError').textContent='';$('spriteHitboxOverlay').hidden=true;
+    $('spriteHitboxFrameSelect').replaceChildren(...(plan?plan.frames.map((frame,i)=>new Option(`Frame ${frame.index} · row ${frame.row+1}, col ${frame.column+1}`,String(i))):[]));
+    if(had&&!close)$('spriteHitboxStatus').textContent='Frame grid changed; old individual hitbox overrides were cleared.';
+    else if(close||!key)$('spriteHitboxStatus').textContent='Manual hitboxes are local to this sprite tool. Grid changes clear old overrides.';
+  }
+  if(close){$('spriteHitboxPanel').open=false;$('spriteHitboxPreset').value='none';$('spriteHitboxCanvas').width=$('spriteHitboxCanvas').height=1;}
+  if(plan)renderSpriteHitboxFrame();else{$('spriteHitboxPosition').textContent='Choose a valid frame grid.';$('spriteHitboxSummary').textContent='Choose a valid complete-frame grid.';$('spriteHitboxCanvas').width=$('spriteHitboxCanvas').height=1;updateSpriteHitboxAvailability();}
+}
+function setSpriteHitbox(rect,{syncInputs=true}={}){
+  if(!spritePlan||!spriteHitboxKey||spriteRun)return;
+  try{
+    const valid=validateSpriteHitbox(spritePlan.frameWidth,spritePlan.frameHeight,rect);spriteHitboxOverrides.set(spriteHitboxIndex,valid);spriteHitboxInputValid=true;$('spriteHitboxError').textContent='';
+    if(syncInputs){const box=valid||{x:0,y:0,width:1,height:1};for(const [id,value] of [['X',box.x],['Y',box.y],['Width',box.width],['Height',box.height]])$('spriteHitbox'+id).value=value;}
+    $('spriteHitboxStatus').textContent=valid?'Individual rectangle updated. Export separate JSON when ready.':'Selected frame explicitly has no hitbox.';updateSpriteHitboxOverlay();
+  }catch(error){spriteHitboxInputValid=false;$('spriteHitboxError').textContent=error.message;updateSpriteHitboxOverlay();}
+}
+function selectSpriteHitboxFrame(index){if(spritePlan&&Number.isInteger(index)&&index>=0&&index<spritePlan.count&&!spriteRun&&!spriteHitboxDrag){spriteHitboxIndex=index;renderSpriteHitboxFrame();}}
+$('spriteHitboxPanel').addEventListener('toggle',()=>{if($('spriteHitboxPanel').open){stopSpriteAnimation('Preview paused for frame hitboxes.');renderSpriteHitboxFrame();}});
+$('spriteHitboxPreset').addEventListener('change',()=>{if(spritePlan&&!spriteRun){$('spriteHitboxStatus').textContent='Shared default updated; individual rectangle and no-hitbox overrides remain unchanged.';renderSpriteHitboxFrame();}});
+$('spriteHitboxFrameSelect').addEventListener('change',()=>selectSpriteHitboxFrame(Number($('spriteHitboxFrameSelect').value)));
+$('spriteHitboxPrevious').addEventListener('click',()=>selectSpriteHitboxFrame(spriteHitboxIndex-1));$('spriteHitboxNext').addEventListener('click',()=>selectSpriteHitboxFrame(spriteHitboxIndex+1));
+for(const id of ['X','Y','Width','Height'])$('spriteHitbox'+id).addEventListener('input',()=>{
+  const number=id=>$('spriteHitbox'+id).value===''?NaN:Number($('spriteHitbox'+id).value);
+  setSpriteHitbox({x:number('X'),y:number('Y'),width:number('Width'),height:number('Height')},{syncInputs:false});
+});
+$('spriteHitboxFull').addEventListener('click',()=>{if(spritePlan)setSpriteHitbox({x:0,y:0,width:spritePlan.frameWidth,height:spritePlan.frameHeight});});
+$('spriteHitboxNone').addEventListener('click',()=>setSpriteHitbox(null));
+$('spriteHitboxShared').addEventListener('click',()=>{if(spritePlan&&!spriteRun){spriteHitboxOverrides.delete(spriteHitboxIndex);$('spriteHitboxStatus').textContent='Selected frame now uses the shared default.';renderSpriteHitboxFrame();}});
+$('spriteHitboxReset').addEventListener('click',()=>{if(spritePlan&&!spriteRun){spriteHitboxOverrides.clear();$('spriteHitboxStatus').textContent='All individual hitbox overrides cleared.';renderSpriteHitboxFrame();}});
+function hitboxPointerCell(event){return spritePivotFromPointer(spritePlan.frameWidth,spritePlan.frameHeight,event.clientX,event.clientY,$('spriteHitboxCanvas').getBoundingClientRect());}
+$('spriteHitboxCanvas').addEventListener('pointerdown',event=>{
+  if(!spritePlan||spriteRun||event.button!==0||spriteHitboxDrag)return;
+  event.preventDefault();const canvas=$('spriteHitboxCanvas');canvas.focus({preventScroll:true});
+  const start=hitboxPointerCell(event);spriteHitboxDrag={pointerId:event.pointerId,start,frameIndex:spriteHitboxIndex,had:spriteHitboxOverrides.has(spriteHitboxIndex),previous:spriteHitboxOverrides.get(spriteHitboxIndex)};
+  canvas.setPointerCapture(event.pointerId);setSpriteHitbox(spriteHitboxFromCells(spritePlan.frameWidth,spritePlan.frameHeight,start,start));
+});
+$('spriteHitboxCanvas').addEventListener('pointermove',event=>{
+  if(!spritePlan||spriteRun||spriteHitboxDrag?.pointerId!==event.pointerId)return;
+  event.preventDefault();setSpriteHitbox(spriteHitboxFromCells(spritePlan.frameWidth,spritePlan.frameHeight,spriteHitboxDrag.start,hitboxPointerCell(event)));
+});
+$('spriteHitboxCanvas').addEventListener('pointerup',event=>{
+  if(!spritePlan||spriteHitboxDrag?.pointerId!==event.pointerId)return;
+  const start=spriteHitboxDrag.start;spriteHitboxDrag=null;setSpriteHitbox(spriteHitboxFromCells(spritePlan.frameWidth,spritePlan.frameHeight,start,hitboxPointerCell(event)));
+  const canvas=$('spriteHitboxCanvas');if(canvas.hasPointerCapture(event.pointerId))canvas.releasePointerCapture(event.pointerId);
+});
+function cancelSpriteHitboxDrag(event){
+  if(spriteHitboxDrag?.pointerId!==event.pointerId)return;const drag=spriteHitboxDrag;spriteHitboxDrag=null;
+  if(drag.had)spriteHitboxOverrides.set(drag.frameIndex,drag.previous);else spriteHitboxOverrides.delete(drag.frameIndex);
+  $('spriteHitboxStatus').textContent='Rectangle drag cancelled; previous state restored.';renderSpriteHitboxFrame();
+}
+$('spriteHitboxCanvas').addEventListener('pointercancel',cancelSpriteHitboxDrag);$('spriteHitboxCanvas').addEventListener('lostpointercapture',cancelSpriteHitboxDrag);
+$('spriteHitboxCanvas').addEventListener('keydown',event=>{
+  const offsets={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
+  if(!spritePlan||spriteRun||!offsets[event.key]||!currentSpriteHitbox())return;
+  event.preventDefault();setSpriteHitbox(spriteHitboxNudge(spritePlan.frameWidth,spritePlan.frameHeight,currentSpriteHitbox(),...offsets[event.key],event.shiftKey?'resize':'move'));
+});
+$('spriteHitboxExport').addEventListener('click',()=>{
+  if(!spritePlan||!spriteHitboxKey||spriteRun||!spriteHitboxInputValid)return;
+  try{const report=spriteHitboxManifest(spritePlan,{preset:$('spriteHitboxPreset').value,overrides:[...spriteHitboxOverrides].map(([frameIndex,hitbox])=>({frameIndex,hitbox}))});
+    const filename=safeOutputFilename(spriteName,'png').replace(/\.png$/i,'-sprite-hitboxes.json');downloadBlob(new Blob([JSON.stringify(report,null,2)+'\n'],{type:'application/json'}),filename);
+    $('spriteHitboxStatus').textContent=`Exported separate hitboxes JSON for ${report.frames.length} complete frames. Sprite images and pivots unchanged.`;
+  }catch(error){$('spriteHitboxStatus').textContent=error.message;}
+});
 let animationRange=null,animationFrame=1,animationRaf=null,animationTime=null;
 const animatedPngSupported=supportsAnimatedPNG();
 function getApngSettings(){
@@ -3064,6 +3163,7 @@ function updateAnimationButtons() {
   $('spriteTrimInspect').disabled=!ready;
   updateApngControls();
   updateSpritePivotAvailability();
+  updateSpriteHitboxAvailability();
 }
 function stopSpriteAnimation(message) {
   if(animationRaf!==null)cancelAnimationFrame(animationRaf);
@@ -3165,7 +3265,7 @@ function resetSpritePreview() {
   resetSpriteAnimation();
   if(spriteSheet){spriteSheet.width=spriteSheet.height=1;spriteSheet=null;}
   $('spriteCanvas').width=$('spriteCanvas').height=1;
-  spritePlan=null;syncSpritePivotGrid(null,{close:true});$('spriteExport').disabled=true;$('spriteControls').disabled=true;
+  spritePlan=null;syncSpritePivotGrid(null,{close:true});syncSpriteHitboxGrid(null,{close:true});$('spriteExport').disabled=true;$('spriteControls').disabled=true;
   $('spriteProgress').hidden=true;$('spriteCancel').hidden=true;
 }
 function closeSpriteDialog() {
@@ -3201,9 +3301,9 @@ function refreshSpriteGrid() {
     $('spriteSummary').textContent=`${p.width} × ${p.height} sheet · ${p.columns} × ${p.rows} grid · ${p.count} frames of ${p.frameWidth} × ${p.frameHeight} px`;
     $('spriteStatus').textContent=`Trailing incomplete margins: ${p.remainderRight} px right, ${p.remainderBottom} px bottom. Only complete frames are exported.`;
     $('spriteExport').disabled=!!spriteRun;
-    readSpriteAnimationRange({reset:true});syncSpritePivotGrid(spritePlan);
+    readSpriteAnimationRange({reset:true});syncSpritePivotGrid(spritePlan);syncSpriteHitboxGrid(spritePlan);
   } catch(error) {
-    syncSpritePivotGrid(null);
+    syncSpritePivotGrid(null);syncSpriteHitboxGrid(null);
     $('spriteSummary').textContent=`${spriteSheet.width} × ${spriteSheet.height} sheet · invalid grid`;
     $('spriteStatus').textContent=error.message;
   }
