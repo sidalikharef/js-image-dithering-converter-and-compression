@@ -22,7 +22,7 @@ import {encodeAnimatedPNG,validateAnimatedPNG,supportsAnimatedPNG,MAX_APNG_PLAYS
 import {inspectAtlasPng,fitRawAtlasGrid,buildRawSpriteAtlas,createSpriteAtlasZip,MAX_ATLAS_FILE_BYTES,MAX_ATLAS_INPUT_BYTES,MAX_ATLAS_CELL_DIMENSION} from '../src/editor/sprite-atlas.mjs';
 import {replicateRgbaPixels} from '../src/export/pixel-upscale.mjs';
 import {planSpriteOutline,outlineDecodedLocalPNG} from '../src/export/sprite-outline.mjs';
-import {applyPaletteSwap,paletteSwapManifest,validatePaletteSwapRules} from '../src/export/palette-swap.mjs';
+import {applyPaletteSwap,paletteSwapManifest,parsePaletteSwapPreset,MAX_SWAP_PRESET_BYTES} from '../src/export/palette-swap.mjs';
 import {trimAlphaBounds,alphaTrimManifest} from '../src/export/alpha-trim.mjs';
 import {planNineSlice,buildNineSlicePixels,nineSliceManifest} from '../src/export/nine-slice.mjs';
 import {planTexturePadding,padDecodedLocalPNG} from '../src/export/texture-padding.mjs';
@@ -464,11 +464,9 @@ async function padTextureFiles(options,files){
 const outlineOptions=['--outline-color','--outline-shape','--outline-canvas'];
 async function readPaletteSwapRules(path){
   if(extname(path).toLowerCase()!=='.json')fail('Palette swap requires a local .json rules file.');
-  const bytes=await readBounded(path,64*1024);let value;
-  try{value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch{fail('Palette swap rules must be valid UTF-8 JSON.');}
-  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).sort().join(',')!=='rules,schemaVersion'||value.schemaVersion!==1)
-    fail('Palette swap requires exactly schemaVersion 1 and a rules array.');
-  return validatePaletteSwapRules(value.rules);
+  const bytes=await readBounded(path,MAX_SWAP_PRESET_BYTES);let text;
+  try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{fail('Palette swap rules must be valid UTF-8 JSON.');}
+  return parsePaletteSwapPreset(text);
 }
 async function paletteSwapFile(options,files){
   const map=options.has('--palette-swap-map'),flag=map?'--palette-swap-map':'--palette-swap';

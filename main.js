@@ -19,7 +19,7 @@ import {generatePaletteRamp,RAMP_METHODS} from './src/engine/color/palette-ramp.
 import {paletteTextContrast} from './src/engine/color/palette-contrast.mjs';
 import {generatePaletteHarmony,HARMONY_SCHEMES} from './src/engine/color/palette-harmony.mjs';
 import {JobScheduler} from './src/workers/job-scheduler.mjs';
-import {applyPaletteSwap,paletteSwapManifest,validatePaletteSwapDimensions,validatePaletteSwapRules,MAX_SWAP_RULES} from './src/export/palette-swap.mjs';
+import {applyPaletteSwap,paletteSwapManifest,validatePaletteSwapDimensions,validatePaletteSwapRules,MAX_SWAP_RULES,parsePaletteSwapPreset,serializePaletteSwapPreset,MAX_SWAP_PRESET_BYTES} from './src/export/palette-swap.mjs';
 import {trimAlphaBounds,alphaTrimManifest,validateAlphaTrimDimensions} from './src/export/alpha-trim.mjs';
 import {planNineSlice,buildNineSlicePixels,nineSliceManifest,NINE_SLICE_MAX_PIXELS} from './src/export/nine-slice.mjs';
 import {encodeStaticRGBA,encodeAnimatedPNG,validateAnimatedPNG,supportsAnimatedPNG} from './src/export/animated-png.mjs';
@@ -2890,7 +2890,7 @@ $('texturePaddingExport').addEventListener('click',()=>{
   $('texturePaddingStatus').textContent=`Downloaded ${plan.outputWidth} × ${plan.outputHeight} padded PNG.`;
 });
 const paletteSwapDialog=$('paletteSwapDialog');
-let paletteSwapRun=null,paletteSwapResult=null,paletteSwapRowSerial=0;
+let paletteSwapRun=null,paletteSwapResult=null,paletteSwapRowSerial=0,paletteSwapPresetEpoch=0,pendingPaletteSwapPreset=null;
 const swapRows=()=>[...$('paletteSwapRules').querySelectorAll('.palette-swap-rule')];
 function clearPaletteSwap(){
   paletteSwapResult=null;$('paletteSwapExport').disabled=$('paletteSwapJSON').disabled=true;
@@ -2913,14 +2913,14 @@ function updatePaletteSwapPlan(){
   try{
     const p=currentPaletteSwapPlan();
     $('paletteSwapPlan').textContent=p.rules.length+' unique '+(p.rules.length===1?'rule':'rules')+' · '+p.pixels.toLocaleString('en-US')+' full processed pixels to measure.'+(supportsAnimatedPNG()?'':' Exact PNG unavailable; match report remains available.');
-    $('paletteSwapBuild').disabled=!!activeExportController;
-  }catch(error){$('paletteSwapPlan').textContent=error.message;$('paletteSwapBuild').disabled=true;}
+    $('paletteSwapBuild').disabled=!!activeExportController;$('paletteSwapPresetExport').disabled=false;
+  }catch(error){$('paletteSwapPlan').textContent=error.message;$('paletteSwapBuild').disabled=true;$('paletteSwapPresetExport').disabled=true;}
 }
 function invalidatePaletteSwap(){
   if(paletteSwapRun){paletteSwapRun.abort('Palette swap rules changed.');paletteSwapRun.cancelProcessing?.('Palette swap rules changed.');}
   clearPaletteSwap();$('paletteSwapStatus').textContent='Rules changed. Build a new preview.';updatePaletteSwapPlan();
 }
-function addPaletteSwapRule({focus=false}={}){
+function addPaletteSwapRule({focus=false,rule=null}={}){
   if(swapRows().length>=MAX_SWAP_RULES||paletteSwapRun)return;
   const serial=++paletteSwapRowSerial,row=document.createElement('div');row.className='palette-swap-rule';
   const fields={};
@@ -2929,6 +2929,7 @@ function addPaletteSwapRule({focus=false}={}){
     label.textContent=type==='from'?'Original RGB':'Replacement RGB';text.id='paletteSwap-'+type+'-'+serial;text.type='text';text.maxLength=7;text.placeholder=type==='from'?'#123456':'#C7F31B';text.autocomplete='off';text.spellcheck=false;text.setAttribute('data-swap-'+type,'');label.htmlFor=text.id;
     if(type==='from')text.setAttribute('list','paletteSwapCandidates');
     picker.type='color';picker.value=type==='from'?'#000000':'#c7f31b';picker.setAttribute('aria-label',label.textContent+' color picker');
+    if(rule){text.value=rule[type];picker.value=rule[type].toLowerCase();}
     text.addEventListener('input',()=>{if(/^#[0-9a-f]{6}$/i.test(text.value))picker.value=text.value.toLowerCase();invalidatePaletteSwap();});
     picker.addEventListener('input',()=>{text.value=picker.value.toUpperCase();invalidatePaletteSwap();});
     box.className='palette-swap-color-entry';box.append(text,picker);control.append(label,box);row.append(control);fields[type]=text;
@@ -2940,12 +2941,58 @@ function addPaletteSwapRule({focus=false}={}){
 }
 function resetPaletteSwapRules(){
   if(paletteSwapRun)return;
-  $('paletteSwapRules').replaceChildren();paletteSwapRowSerial=0;addPaletteSwapRule();
+  clearPaletteSwapPresetReview();$('paletteSwapRules').replaceChildren();paletteSwapRowSerial=0;addPaletteSwapRule();
 }
 $('paletteSwapAdd').addEventListener('click',()=>addPaletteSwapRule({focus:true}));
 $('paletteSwapReset').addEventListener('click',resetPaletteSwapRules);
+function clearPaletteSwapPresetReview(){
+  ++paletteSwapPresetEpoch;pendingPaletteSwapPreset=null;$('paletteSwapPresetReview').hidden=true;
+  $('paletteSwapPresetList').replaceChildren();$('paletteSwapPresetInfo').textContent='';
+}
+$('paletteSwapPresetImport').addEventListener('click',()=>{if(!paletteSwapRun&&paletteSwapDialog.open)$('paletteSwapPresetFile').click();});
+$('paletteSwapPresetFile').addEventListener('change',async()=>{
+  const file=$('paletteSwapPresetFile').files?.[0];$('paletteSwapPresetFile').value='';
+  if(!file||paletteSwapRun||!paletteSwapDialog.open)return;
+  clearPaletteSwapPresetReview();const epoch=paletteSwapPresetEpoch;
+  try{
+    if(!/\.json$/i.test(file.name)||file.size>MAX_SWAP_PRESET_BYTES)throw new Error('Choose a local rules-only .json preset no larger than 64 KiB.');
+    const buffer=await file.arrayBuffer();if(epoch!==paletteSwapPresetEpoch||!paletteSwapDialog.open)return;
+    if(buffer.byteLength>MAX_SWAP_PRESET_BYTES)throw new Error('Palette swap preset exceeds 64 KiB.');
+    let text;try{text=new TextDecoder('utf-8',{fatal:true}).decode(buffer);}catch{throw new Error('Palette swap preset must be valid UTF-8.');}
+    const rules=parsePaletteSwapPreset(text);pendingPaletteSwapPreset=rules;
+    $('paletteSwapPresetInfo').textContent=file.name+' · '+rules.length+' exact '+(rules.length===1?'rule':'rules')+'. Review before replacing the current table. No preview is built automatically.';
+    const rows=rules.map(rule=>{
+      const li=document.createElement('li');
+      for(const [i,color] of [rule.from,rule.to].entries()){
+        if(i){const arrow=document.createElement('span');arrow.textContent='→';arrow.setAttribute('aria-hidden','true');li.append(arrow);}
+        const swatch=document.createElement('i');swatch.style.backgroundColor=color;swatch.setAttribute('aria-hidden','true');
+        const label=document.createElement('code');label.textContent=color;li.append(swatch,label);
+      }
+      return li;
+    });
+    $('paletteSwapPresetList').replaceChildren(...rows);$('paletteSwapPresetReview').hidden=false;
+    $('paletteSwapStatus').textContent='Preset ready for review. Current rules and result are unchanged.';
+  }catch(error){if(epoch===paletteSwapPresetEpoch&&paletteSwapDialog.open){clearPaletteSwapPresetReview();$('paletteSwapStatus').textContent=error.message||'Could not import swap preset.';}}
+});
+$('paletteSwapPresetCancel').addEventListener('click',()=>{
+  clearPaletteSwapPresetReview();$('paletteSwapStatus').textContent='Preset import dismissed. Current rules and result are unchanged.';
+});
+$('paletteSwapPresetLoad').addEventListener('click',()=>{
+  if(!pendingPaletteSwapPreset||paletteSwapRun||!paletteSwapDialog.open)return;
+  const rules=pendingPaletteSwapPreset;clearPaletteSwapPresetReview();$('paletteSwapRules').replaceChildren();paletteSwapRowSerial=0;
+  for(const rule of rules)addPaletteSwapRule({rule});
+  $('paletteSwapStatus').textContent='Loaded '+rules.length+' exact '+(rules.length===1?'rule':'rules')+'. Build a preview when ready.';
+});
+$('paletteSwapPresetExport').addEventListener('click',()=>{
+  if(paletteSwapRun||!paletteSwapDialog.open)return;
+  try{
+    const {rules}=currentPaletteSwapPlan();
+    downloadBlob(new Blob([serializePaletteSwapPreset(rules)],{type:'application/json'}),'palette-swap-rules.json');
+    $('paletteSwapStatus').textContent='Downloaded portable rules-only JSON. Compatible with the local CLI.';
+  }catch(error){$('paletteSwapStatus').textContent=error.message;}
+});
 function cancelPaletteSwap(message){paletteSwapRun?.abort(message);paletteSwapRun?.cancelProcessing?.(message);}
-function closePaletteSwap(){cancelPaletteSwap('Palette swap closed.');clearPaletteSwap();if(paletteSwapDialog.open)paletteSwapDialog.close();}
+function closePaletteSwap(){cancelPaletteSwap('Palette swap closed.');clearPaletteSwapPresetReview();clearPaletteSwap();if(paletteSwapDialog.open)paletteSwapDialog.close();}
 $('paletteSwapOpen').addEventListener('click',()=>{
   if(!source||!previewReady)return;
   if(activeExportController){$('status').textContent='Finish the current export before opening palette swap.';return;}
@@ -2954,7 +3001,7 @@ $('paletteSwapOpen').addEventListener('click',()=>{
   resetPaletteSwapRules();$('paletteSwapStatus').textContent='Add exact RGB rules, then build a preview.';updatePaletteSwapPlan();paletteSwapDialog.showModal();
 });
 $('paletteSwapClose').addEventListener('click',closePaletteSwap);paletteSwapDialog.addEventListener('cancel',event=>{event.preventDefault();closePaletteSwap();});
-paletteSwapDialog.addEventListener('close',()=>{if(!paletteSwapDialog.open){cancelPaletteSwap('Palette swap closed.');clearPaletteSwap();}});
+paletteSwapDialog.addEventListener('close',()=>{if(!paletteSwapDialog.open){cancelPaletteSwap('Palette swap closed.');clearPaletteSwapPresetReview();clearPaletteSwap();}});
 $('paletteSwapCancel').addEventListener('click',()=>cancelPaletteSwap('Cancelled by user.'));
 $('paletteSwapBuild').addEventListener('click',async()=>{
   if(activeExportController||!paletteSwapDialog.open)return;
