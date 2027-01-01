@@ -22,6 +22,7 @@ import {encodeAnimatedPNG,validateAnimatedPNG,supportsAnimatedPNG,MAX_APNG_PLAYS
 import {inspectAtlasPng,fitRawAtlasGrid,buildRawSpriteAtlas,createSpriteAtlasZip,MAX_ATLAS_FILE_BYTES,MAX_ATLAS_INPUT_BYTES,MAX_ATLAS_CELL_DIMENSION} from '../src/editor/sprite-atlas.mjs';
 import {replicateRgbaPixels} from '../src/export/pixel-upscale.mjs';
 import {planSpriteOutline,outlineDecodedLocalPNG} from '../src/export/sprite-outline.mjs';
+import {planNineSlice,buildNineSlicePixels,nineSliceManifest} from '../src/export/nine-slice.mjs';
 import {planTexturePadding,padDecodedLocalPNG} from '../src/export/texture-padding.mjs';
 import {buildPaletteTexture,paletteTextureManifest} from '../src/export/palette-texture.mjs';
 import {validateRecolorPair,recolorDecodedLocalPNG} from '../src/export/indexed-recolor.mjs';
@@ -43,6 +44,8 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  node tools/ditherrune-cli.mjs --extract-channels alpha -o opacity.png source.png\n'+
   '  node tools/ditherrune-cli.mjs --upscale N [-o FILE | --output-dir DIRECTORY] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --pad-texture N [--pad-mode clamp|wrap] input.png [more.png ...]\n'+
+  '  node tools/ditherrune-cli.mjs --nine-slice WIDTHxHEIGHT --slice-left N --slice-right N --slice-top N --slice-bottom N -o panel.png input.png\n'+
+  '  node tools/ditherrune-cli.mjs --nine-slice-map WIDTHxHEIGHT [same four explicit margins] input.png\n'+
   '  node tools/ditherrune-cli.mjs --outline N --outline-color HEX [outline options] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --recolor HEX --replace-with HEX input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --slice WIDTHxHEIGHT [grid options] input.png [more.png ...]\n'+
@@ -89,6 +92,9 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  --upscale N                Separate exact 2–8× raw RGBA PNG enlargement (no dither)\n'+
   '  --pad-texture N            Separate raw PNG copied border of 1–8 pixels per edge\n'+
   '  --pad-mode clamp|wrap      Nearest edge extrusion or periodic wrap (default clamp)\n'+
+  '  --nine-slice WIDTHxHEIGHT  Resize raw RGBA with fixed margins; explicit -o PNG required\n'+
+  '  --nine-slice-map WIDTHxHEIGHT Read-only exact source/target slice geometry JSON\n'+
+  '  --slice-left N --slice-right N --slice-top N --slice-bottom N  Four explicit nonnegative pixel margins\n'+
   '  --outline N                Separate 1–4 px raw RGBA silhouette outline\n'+
   '  --outline-color HEX        Required exact opaque six-digit RGB outline color\n'+
   '  --outline-shape diamond|square Neighbor geometry (default diamond)\n'+
@@ -122,7 +128,7 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   'No existing files are overwritten. Up to 64 local PNG files per invocation.\n';
 const packValueOptions=MASK_PACK_OUTPUTS.flatMap(channel=>['file','value','channel'].map(option=>`--${channel}-${option}`));
 const packInvertOptions=MASK_PACK_OUTPUTS.map(channel=>`--${channel}-invert`);
-const values=new Set([...packValueOptions,'--output','--output-dir','--palette','--palette-file','--algorithm','--format','--alpha','--background','--method','--strength','--ordered-strength','--matrix-size','--randomness','--seed','--upscale','--pad-texture','--pad-mode','--outline','--outline-color','--outline-shape','--outline-canvas','--texture-layout','--texture-cell','--texture-columns','--palette-order','--palette-order-map','--extract-channels','--invert-channels','--recolor','--replace-with','--slice','--sprite-pivots','--pivot-anchor','--pivot-overrides','--sprite-hitboxes','--hitbox-default','--hitbox-overrides','--offset-x','--offset-y','--spacing-x','--spacing-y','--columns','--cell-width','--cell-height','--gap','--padding','--alignment','--animate','--start','--end','--fps','--plays']);
+const values=new Set([...packValueOptions,'--output','--output-dir','--palette','--palette-file','--algorithm','--format','--alpha','--background','--method','--strength','--ordered-strength','--matrix-size','--randomness','--seed','--upscale','--pad-texture','--pad-mode','--nine-slice','--nine-slice-map','--slice-left','--slice-right','--slice-top','--slice-bottom','--outline','--outline-color','--outline-shape','--outline-canvas','--texture-layout','--texture-cell','--texture-columns','--palette-order','--palette-order-map','--extract-channels','--invert-channels','--recolor','--replace-with','--slice','--sprite-pivots','--pivot-anchor','--pivot-overrides','--sprite-hitboxes','--hitbox-default','--hitbox-overrides','--offset-x','--offset-y','--spacing-x','--spacing-y','--columns','--cell-width','--cell-height','--gap','--padding','--alignment','--animate','--start','--end','--fps','--plays']);
 function fail(message){throw new Error(message);}
 function localPath(value){
   if(/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(value)||value.includes('\0'))fail('Only local filesystem paths are supported.');
@@ -445,6 +451,30 @@ async function padTextureFiles(options,files){
   if(failures)process.exitCode=1;
 }
 const outlineOptions=['--outline-color','--outline-shape','--outline-canvas'];
+const nineMarginOptions=['--slice-left','--slice-right','--slice-top','--slice-bottom'];
+async function nineSliceFile(options,files){
+  const map=options.has('--nine-slice-map'),flag=map?'--nine-slice-map':'--nine-slice';
+  if([...options.keys()].some(key=>![flag,...nineMarginOptions,...(map?[]:['--output'])].includes(key)))
+    fail(flag+' is a separate exact raw PNG geometry operation; do not combine with other modes or output options.');
+  if(files.length!==1)fail(flag+' requires exactly one local PNG.');
+  if(nineMarginOptions.some(key=>!options.has(key)))fail(flag+' requires all four explicit nonnegative --slice-left/right/top/bottom margins.');
+  const dims=/^([1-9][0-9]{0,4})x([1-9][0-9]{0,4})$/i.exec(options.get(flag));
+  if(!dims||Number(dims[1])>MAX_PNG_DIMENSION||Number(dims[2])>MAX_PNG_DIMENSION)fail(flag+' requires positive whole WIDTHxHEIGHT up to 8,192 per side.');
+  const settings={targetWidth:Number(dims[1]),targetHeight:Number(dims[2])};
+  for(const key of nineMarginOptions)settings[key.slice(8)]=numberValue(options,key,0,MAX_PNG_DIMENSION-1,0,true);
+  const input=files[0];if(extname(input).toLowerCase()!=='.png')fail('Expected a local .png file: '+input);
+  let output;
+  if(!map){
+    if(!options.has('--output'))fail('--nine-slice requires an explicit -o .png output path.');
+    output=localPath(options.get('--output'));if(extname(output).toLowerCase()!=='.png')fail('Nine-slice output must end in .png.');
+    await ensureAbsent(output);if(!(await stat(dirname(output))).isDirectory())fail('Output directory must exist: '+dirname(output));
+  }
+  const image=decodePNG(await readBounded(input,MAX_PNG_BYTES)),plan=planNineSlice(image.width,image.height,settings);
+  if(map){const report={...nineSliceManifest(plan),scope:'nine-slice-raw-decoded-rgba'};process.stdout.write(JSON.stringify(report,null,2)+'\n');return;}
+  const result=await buildNineSlicePixels(image,plan),bytes=encodeRgbaPNG(result.image);
+  await publishExclusive(output,bytes);
+  console.log(input+' -> '+output+' ('+plan.targetWidth+'x'+plan.targetHeight+', '+bytes.length+' bytes)');
+}
 async function outlineFiles(options,files){
   if([...options.keys()].some(key=>!['--outline','--output','--output-dir',...outlineOptions].includes(key)))
     fail('--outline is a separate raw RGBA PNG operation; do not combine it with other processing, palette, format or audit options.');
@@ -657,6 +687,8 @@ async function main(){
   if(options.has('--upscale'))return upscaleFiles(options,files);
   if(options.has('--pad-texture'))return padTextureFiles(options,files);
   if(options.has('--pad-mode'))fail('--pad-mode requires --pad-texture.');
+  if(options.has('--nine-slice')||options.has('--nine-slice-map'))return nineSliceFile(options,files);
+  if(nineMarginOptions.some(key=>options.has(key)))fail('Nine-slice margin options require --nine-slice or --nine-slice-map.');
   if(options.has('--outline'))return outlineFiles(options,files);
   if(outlineOptions.some(key=>options.has(key)))fail('Outline color, shape and canvas options require --outline.');
   if(options.has('--recolor'))return recolorFiles(options,files);
