@@ -50,3 +50,25 @@ export async function exportPixelUpscale(source,factor,{signal,onProgress=()=>{}
     if(destination)destination.width=destination.height=1;
   }
 }
+
+// Pure integer RGBA replication for scripts with a decoded byte buffer. The
+// CLI supplies its stricter 4 MP limit before allocating the destination.
+// Unlike Canvas, this also retains hidden RGB at alpha zero byte-for-byte.
+export function replicateRgbaPixels(image,factor,{maxPixels=UPSCALE_MAX_PIXELS}={}){
+  if(!Number.isSafeInteger(maxPixels)||maxPixels<1||maxPixels>UPSCALE_MAX_PIXELS)throw new RangeError('Invalid pixel upscale allocation limit.');
+  const plan=planPixelUpscale(image?.width,image?.height,factor);
+  if(plan.pixels>maxPixels)throw new RangeError('Scaled output exceeds the '+maxPixels.toLocaleString('en-US')+'-pixel limit. Choose a smaller factor or source.');
+  const data=image?.data;
+  if(!(data instanceof Uint8Array||data instanceof Uint8ClampedArray)||data.length!==plan.width*plan.height*4)
+    throw new RangeError('Invalid decoded RGBA pixel buffer.');
+  const output=new Uint8ClampedArray(plan.pixels*4),stride=plan.outputWidth*4;
+  for(let y=0;y<plan.height;y++){
+    const row=y*factor*stride;
+    for(let x=0;x<plan.width;x++){
+      const pixel=(y*plan.width+x)*4,position=row+x*factor*4;
+      for(let dx=0;dx<factor;dx++){const at=position+dx*4;for(let c=0;c<4;c++)output[at+c]=data[pixel+c];}
+    }
+    for(let dy=1;dy<factor;dy++)output.copyWithin(row+dy*stride,row,row+stride);
+  }
+  return {width:plan.outputWidth,height:plan.outputHeight,data:output};
+}

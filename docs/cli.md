@@ -19,6 +19,19 @@ All editor color dithering algorithms and built-in palettes are available. Custo
 
 The default color palette is black-white; unlike the legacy browser monochrome stencil mode, the CLI always uses the color engine, which preserves input alpha by default. Fully transparent pixels become transparent black as defined by that engine. To flatten transparency onto a background, use --alpha composite --background '#FFFFFF'. Normal RGBA PNG output supports all resulting alpha values. True indexed PNG output requires at most 256 distinct RGBA entries; if partial alpha introduces too many entries, choose RGBA output or intentionally composite instead. Indexed export does not silently discard colors or alpha.
 
+## Exact integer PNG enlargement
+
+Use the standalone upscale operation when you need larger pixel-art assets, without re-dithering or changing the RGB or alpha samples:
+
+    node tools/ditherrune-cli.mjs --upscale 2 sprite.png
+    node tools/ditherrune-cli.mjs --upscale 4 -o sprite-large.png sprite.png
+    mkdir -p enlarged
+    node tools/ditherrune-cli.mjs --upscale 2 --output-dir enlarged sprite-*.png
+
+Every decoded local RGBA pixel becomes an exact N×N block, including low and zero alpha and hidden RGB. The result is always a separate lossless 8-bit RGBA PNG (type 6), even for an indexed or grayscale input. No palette, interpolation, re-dithering or color metadata processing is performed.
+
+Choose an integer factor 2 through 8. The enlarged output must fit the CLI's stricter 4 MP and 8,192 px-per-side limits **before** allocating the destination; the editor's separate browser upscale has a different limit. The default filename is input.upscaled-Nx.png; use the existing -o or --output-dir rules and exclusive publication to preserve existing files. Source regular-file/32 MiB/4 MP/8,192 px/64-file decoder limits still apply. Incompatible dithering, format, palette and audit options are rejected instead of silently changing the result. Independent failures return nonzero without preventing valid siblings.
+
 ## Read-only palette and indexed-PNG audit
 
 Measure exact decoded RGBA from one or several existing local PNGs without converting them:

@@ -47,3 +47,22 @@ test('limit, cancellation, allocation and encoder failures do not return an expo
   await assert.rejects(exportPixelUpscale({width:4,height:4},2,{createCanvas:()=>unavailable}),/allocate/);
   assert.deepEqual([unavailable.width,unavailable.height],[1,1]);
 });
+
+import {replicateRgbaPixels} from '../src/export/pixel-upscale.mjs';
+test('pure RGBA integer upscale replicates raw low and zero alpha including hidden RGB, with strict allocation bounds',()=>{
+  const image={width:2,height:2,data:new Uint8ClampedArray([12,34,56,0,255,0,0,1,1,2,3,128,240,220,200,255])};
+  const before=image.data.slice();
+  for(const factor of [2,3,8]){
+    const scaled=replicateRgbaPixels(image,factor,{maxPixels:1000});
+    assert.deepEqual([scaled.width,scaled.height],[2*factor,2*factor]);
+    for(let y=0;y<scaled.height;y++)for(let x=0;x<scaled.width;x++){
+      const from=(Math.floor(y/factor)*image.width+Math.floor(x/factor))*4,to=(y*scaled.width+x)*4;
+      assert.deepEqual(scaled.data.slice(to,to+4),before.slice(from,from+4));
+    }
+  }
+  assert.deepEqual(image.data,before);
+  assert.throws(()=>replicateRgbaPixels({width:1001,height:1001,data:new Uint8ClampedArray()},2,{maxPixels:4_000_000}),/4,000,000-pixel limit/);
+  assert.throws(()=>replicateRgbaPixels({width:4097,height:1,data:new Uint8ClampedArray()},2,{maxPixels:4_000_000}),/8,192 px/);
+  assert.throws(()=>replicateRgbaPixels({width:1,height:1,data:new Uint8ClampedArray(3)},2),/Invalid decoded/);
+  assert.throws(()=>replicateRgbaPixels(image,2,{maxPixels:0}),/Invalid pixel upscale allocation/);
+});
