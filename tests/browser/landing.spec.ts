@@ -98,6 +98,7 @@ test('built landing showcases genuine current workflows and fits desktop/mobile 
   await expect(page.locator('#cli')).toContainText('read-only JSON audit');
   await expect(page.locator('#cli')).toContainText('Generate exact ordered palette textures without image inputs');
   await expect(page.locator('#cli')).toContainText('Reorder exact palette colors with stable sort methods and a read-only index map.');
+  await expect(page.locator('#cli')).toContainText('Pack raw decoded PNG mask channels and constants into a separate opaque RGB texture or read-only channel map.');
   await expect(page.locator('#cli')).toContainText('read-only tile mismatch gate');
   await expect(page.locator('#cli')).toContainText('Enlarge raw PNG pixels exactly 2–8×');
   await expect(page.locator('#cli')).toContainText('Add a raw-RGBA silhouette outline');

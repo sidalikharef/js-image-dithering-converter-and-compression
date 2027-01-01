@@ -6,6 +6,7 @@ import {randomUUID} from 'node:crypto';
 import {TextDecoder} from 'node:util';
 import {ALGORITHMS, processColorImage, listPalettes, getPalette, parsePaletteJSON} from '../src/engine/index.mjs';
 import {detectPaletteFormat, importPaletteText, exportPaletteText, MAX_PALETTE_TEXT_BYTES} from '../src/engine/palettes/interchange.mjs';
+import {planMaskPack,allocateMaskPack,writeMaskPackLane,MASK_PACK_FILE_BYTES,MASK_PACK_OUTPUTS} from '../src/editor/mask-channel-pack.mjs';
 import {orderPalette,paletteOrderManifest,PALETTE_ORDER_METHODS} from '../src/engine/color/palette-order.mjs';
 import {serializePaletteJSON} from '../src/engine/color/palette-validation.mjs';
 import {encodeIndexedPNG} from '../src/export/indexed-png.mjs';
@@ -33,6 +34,8 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  node tools/ditherrune-cli.mjs --palette-texture-map --palette-file palette.gpl [texture options]\n'+
   '  node tools/ditherrune-cli.mjs --palette-order METHOD --palette ID -o ordered.hex\n'+
   '  node tools/ditherrune-cli.mjs --palette-order-map METHOD --palette-file palette.gpl\n'+
+  '  node tools/ditherrune-cli.mjs --pack-rgb --red-file ao.png --red-channel red --green-file rough.png --green-channel red --blue-value 0 -o orm.png\n'+
+  '  node tools/ditherrune-cli.mjs --pack-rgb-map [same explicit three lane settings, no output]\n'+
   '  node tools/ditherrune-cli.mjs --upscale N [-o FILE | --output-dir DIRECTORY] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --pad-texture N [--pad-mode clamp|wrap] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --outline N --outline-color HEX [outline options] input.png [more.png ...]\n'+
@@ -66,6 +69,11 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  --palette-order METHOD     Reorder exact RGB; explicit palette and -o .json/.gpl/.hex/.txt/.css\n'+
   '  --palette-order-map METHOD Read-only original-to-new zero-based palette index map JSON\n'+
   '  METHOD: luminance-asc | luminance-desc | hue | rgb | reverse\n'+
+  '  --pack-rgb                 Pack three explicit raw decoded PNG/constant lanes, opaque PNG -o required\n'+
+  '  --pack-rgb-map             Validate all lanes and emit read-only exact mapping JSON to stdout\n'+
+  '  --red-file FILE | --red-value N   Red lane PNG or constant byte (0–255)\n'+
+  '  --red-channel red|green|blue|alpha Required for a red PNG lane; --red-invert optional\n'+
+  '  --green-file/--green-value/--green-channel/--green-invert and equivalent --blue-* flags\n'+
   '  --texture-layout horizontal|vertical|grid Texture geometry (default grid)\n'+
   '  --texture-cell N           Square swatch size in pixels (1–32, default 16)\n'+
   '  --texture-columns N        Requested grid columns (2–16, grid only, default 4)\n'+
@@ -97,7 +105,9 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  --alignment center|top-left Atlas cell alignment (default center)\n'+
   '  --                         End option parsing (for paths starting with -)\n\n'+
   'No existing files are overwritten. Up to 64 local PNG files per invocation.\n';
-const values=new Set(['--output','--output-dir','--palette','--palette-file','--algorithm','--format','--alpha','--background','--method','--strength','--ordered-strength','--matrix-size','--randomness','--seed','--upscale','--pad-texture','--pad-mode','--outline','--outline-color','--outline-shape','--outline-canvas','--texture-layout','--texture-cell','--texture-columns','--palette-order','--palette-order-map','--recolor','--replace-with','--slice','--offset-x','--offset-y','--spacing-x','--spacing-y','--columns','--cell-width','--cell-height','--gap','--padding','--alignment','--animate','--start','--end','--fps','--plays']);
+const packValueOptions=MASK_PACK_OUTPUTS.flatMap(channel=>['file','value','channel'].map(option=>`--${channel}-${option}`));
+const packInvertOptions=MASK_PACK_OUTPUTS.map(channel=>`--${channel}-invert`);
+const values=new Set([...packValueOptions,'--output','--output-dir','--palette','--palette-file','--algorithm','--format','--alpha','--background','--method','--strength','--ordered-strength','--matrix-size','--randomness','--seed','--upscale','--pad-texture','--pad-mode','--outline','--outline-color','--outline-shape','--outline-canvas','--texture-layout','--texture-cell','--texture-columns','--palette-order','--palette-order-map','--recolor','--replace-with','--slice','--offset-x','--offset-y','--spacing-x','--spacing-y','--columns','--cell-width','--cell-height','--gap','--padding','--alignment','--animate','--start','--end','--fps','--plays']);
 function fail(message){throw new Error(message);}
 function localPath(value){
   if(/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(value)||value.includes('\0'))fail('Only local filesystem paths are supported.');
@@ -116,7 +126,7 @@ function parseArgs(args){
       const value=args[++i];
       if(value===undefined||value.startsWith('-'))fail('Missing value for '+key+'.');
       options.set(key,value);
-    }else if(['--help','--list-algorithms','--list-palettes','--serpentine','--audit','--require-indexed','--tile-audit','--require-matching-edges','--palette-texture','--palette-texture-map','--atlas'].includes(key))options.set(key,true);
+    }else if(['--help','--list-algorithms','--list-palettes','--serpentine','--audit','--require-indexed','--tile-audit','--require-matching-edges','--palette-texture','--palette-texture-map','--atlas','--pack-rgb','--pack-rgb-map',...packInvertOptions].includes(key))options.set(key,true);
     else fail('Unknown option: '+arg);
   }
   if(files.length>MAX_FILES)fail('At most 64 input files are allowed.');
@@ -281,6 +291,48 @@ async function paletteOrderFile(options,files){
   const content=format==='json'?serializePaletteJSON(palette):exportPaletteText(palette,format);
   await publishExclusive(output,Buffer.from(content,'utf8'));
   console.log(output+' ('+result.colors.length+' exact colors, '+result.moved+' indices moved, '+method+')');
+}
+async function packRgbFile(options,files){
+  const mapOnly=options.has('--pack-rgb-map'),mode=mapOnly?'--pack-rgb-map':'--pack-rgb';
+  if([...options.keys()].some(key=>![mode,...packValueOptions,...packInvertOptions,...(mapOnly?[]:['--output'])].includes(key)))
+    fail(mode+' is a separate exact channel operation; do not combine it with conversion, audit or other output modes.');
+  if(files.length)fail(mode+' accepts no positional PNG input; choose three explicit lanes.');
+  let output;
+  if(!mapOnly){
+    if(!options.has('--output'))fail('--pack-rgb requires an explicit -o .png output path.');
+    output=localPath(options.get('--output'));
+    if(extname(output).toLowerCase()!=='.png')fail('Output path must end in .png.');
+    await ensureAbsent(output);
+    if(!(await stat(dirname(output))).isDirectory())fail('Output directory must exist: '+dirname(output));
+  }
+  const lanes=[];
+  // Every file is checked as a local regular bounded PNG before any raw decode.
+  // The shared static PNG inspector rejects animated containers, large sides and
+  // invalid chunk structure; the independent CLI decoder validates CRC/format.
+  for(const channel of MASK_PACK_OUTPUTS){
+    const fileKey=`--${channel}-file`,valueKey=`--${channel}-value`,channelKey=`--${channel}-channel`,invert=options.has(`--${channel}-invert`);
+    if(options.has(fileKey)===options.has(valueKey))fail(`Choose exactly one of ${fileKey} or ${valueKey}.`);
+    if(options.has(valueKey)){
+      if(options.has(channelKey))fail(channelKey+' is only valid with '+fileKey+'.');
+      lanes.push({mode:'constant',value:numberValue(options,valueKey,0,255,undefined,true),invert});continue;
+    }
+    if(!options.has(channelKey))fail(channelKey+' is required with '+fileKey+'.');
+    const sourceChannel=enumValue(options,channelKey,['red','green','blue','alpha']),path=localPath(options.get(fileKey));
+    if(extname(path).toLowerCase()!=='.png')fail('Expected a local .png file: '+path);
+    if(output===path)fail('Input/output collision: '+path);
+    const bytes=await readBounded(path,MASK_PACK_FILE_BYTES);
+    let meta;try{meta=await inspectAtlasPng(new File([bytes],basename(path),{type:'image/png'}));}catch(error){fail(channel+' lane: '+error.message);}
+    lanes.push({mode:'image',sourceChannel,invert,name:meta.name,width:meta.width,height:meta.height,size:meta.size,bytes});
+  }
+  const plan=planMaskPack(lanes),image=allocateMaskPack(plan);
+  for(const [i,lane] of lanes.entries()){
+    const decoded=lane.mode==='image'?decodePNG(lane.bytes):null;
+    if(decoded&&(decoded.width!==plan.width||decoded.height!==plan.height))fail('Decoded PNG dimensions differ from the validated header.');
+    await writeMaskPackLane(image,plan,i,decoded?.data??null,{yieldControl:async()=>{}});
+  }
+  if(mapOnly){process.stdout.write(JSON.stringify({...plan,scope:'decoded-local-rgb-mask-pack'},null,2)+'\n');return;}
+  const bytes=encodeRgbaPNG(image);await publishExclusive(output,bytes);
+  console.log(output+' ('+image.width+'x'+image.height+', three exact RGB lanes, alpha 255, '+bytes.length+' bytes)');
 }
 async function tileAuditFiles(options,files){
   if([...options.keys()].some(key=>!['--tile-audit','--require-matching-edges'].includes(key)))
@@ -492,6 +544,8 @@ async function main(){
     else for(const item of listPalettes())console.log(item.id+'\t'+item.colorCount+' colors\t'+item.name);
     return;
   }
+  if(options.has('--pack-rgb')||options.has('--pack-rgb-map'))return packRgbFile(options,files);
+  if([...packValueOptions,...packInvertOptions].some(key=>options.has(key)))fail('Channel lane options require --pack-rgb or --pack-rgb-map.');
   if(options.has('--palette-order')||options.has('--palette-order-map'))return paletteOrderFile(options,files);
   if(options.has('--palette-texture')||options.has('--palette-texture-map'))return paletteTextureFile(options,files);
   if(paletteTextureOptions.some(key=>options.has(key)))fail('Texture geometry options require --palette-texture or --palette-texture-map.');
