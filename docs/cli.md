@@ -68,6 +68,23 @@ Select a comma-separated list of 1–4 unique `red,green,blue,alpha` names. Opti
 
 One raw decoded local PNG (same strict supported formats as the other commands), ≤2,048 px per side, 4 MP and 8 MiB, with regular-file/symlink/static preflight. Before any selected RGB mask is generated, every decoded source alpha must be 255; request alpha only for transparent input. Alpha bytes including 0, 1 and partial values are exact. Each selected byte is replicated to RGB and output alpha 255, without resize, dithering, color conversion or source mutation. The CLI uses raw decoded local PNG bytes, not browser-decoded/profiled pixels. You can repack the extracted opaque masks with `--pack-rgb` to reconstruct the original packed RGB bytes (undo any selected inversion explicitly).
 
+## Read-only sprite frame pivot metadata
+
+Generate the same versioned engine-neutral pivot JSON as the browser's complete-frame pivot panel, using the geometry of an explicitly selected **raw decoded local PNG**. No image export, no file writes, no dithering or mutation of ZIP/APNG formats.
+
+    node tools/ditherrune-cli.mjs --sprite-pivots 16x16 --pivot-anchor bottom-center sheet.png
+    node tools/ditherrune-cli.mjs --sprite-pivots 16x16 --offset-x 2 --offset-y 2 --spacing-x 1 --spacing-y 1 --pivot-overrides overrides.json sheet.png
+
+Provide one supported static local PNG, exact positive `WIDTHxHEIGHT` and optional zero-based left/top offsets and horizontal/vertical gaps, with up to 512 complete row-major frames (incomplete margins excluded). Strict CLI PNG limits apply (32 MiB, 4 MP, 8,192 px/side, supported raw formats, regular non-symlink file). Choose `--pivot-anchor` from `top-left`, `top-center`, `top-right`, `center-left`, `center`, `center-right`, `bottom-left`, `bottom-center`, `bottom-right` (default `center`). Even-sized center uses the lower central integer pixel index, matching the browser.
+
+Optional `--pivot-overrides` is one local regular `.json` file (≤64 KiB, valid UTF-8, strict schema). It must contain exactly `schemaVersion: 1` and `overrides`, with up to 512 entries, each exactly three integer fields `frameIndex`, `x`, `y`. Frame index is zero-based, unique and in the actual grid; x/y are zero-based pixel-center indices inside the original untrimmed complete frame. Example:
+
+```json
+{"schemaVersion":1,"overrides":[{"frameIndex":0,"x":7,"y":15},{"frameIndex":2,"x":4,"y":12}]}
+```
+
+The CLI emits deterministic JSON to stdout only, with the same browser schema (`scope: sprite-complete-frame-pivots`), frame number/index/filename/rect, shared anchor, per-frame pivot, absolute sheet pivot and override flag. Redirect stdout yourself if desired. Invalid geometry, invalid overrides, unsupported/animated PNGs or other mode/output flags exit nonzero without writing files. See [sprite frame and pivot metadata](./sprite-frames.md) for exact coordinate conventions and trim caveats.
+
 ## Exact opposite-edge tile audit
 
 Check existing raw decoded PNG assets before using them as repeating textures. The CLI only reads input files and writes a deterministic JSON report to stdout; use redirection yourself if a report file is desired.
