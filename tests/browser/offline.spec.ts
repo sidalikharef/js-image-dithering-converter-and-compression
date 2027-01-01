@@ -73,6 +73,17 @@ for (const [name, url] of [['playground','/dist/playground/?sample=1'],['pages',
       const paletteMap=await paletteMapEvent;const map=JSON.parse(readFileSync(await paletteMap.path(),'utf8'));
       expect(map.entries.map(e=>e.hex)).toEqual(['#000000','#FFFFFF']);
       await page.locator('#paletteTextureClose').click();
+      await page.locator('#bayerPatternOpen').click();
+      await page.locator('#bayerPatternMatrix').selectOption('2');await page.locator('#bayerPatternCoverage').fill('2');
+      await page.locator('#bayerPatternBackgroundMode').selectOption('transparent');
+      await expect(page.locator('#bayerPatternDimensions')).toHaveText('2 × 2 px');
+      const bayerEvent=page.waitForEvent('download');await page.locator('#bayerPatternPNG').click();
+      const bayer=await bayerEvent;expect(bayer.suggestedFilename()).toBe('ditherrune-bayer-2x2-2of4-p0-0-s1.png');
+      const bayerPNG=readFileSync(await bayer.path());expect(bayerPNG.readUInt32BE(16)).toBe(2);expect(bayerPNG.readUInt32BE(20)).toBe(2);
+      const bayerMapEvent=page.waitForEvent('download');await page.locator('#bayerPatternJSON').click();
+      const bayerMap=await bayerMapEvent;const bayerMetadata=JSON.parse(readFileSync(await bayerMap.path(),'utf8'));
+      expect(bayerMetadata.matrix).toEqual([[0,2],[3,1]]);expect(bayerMetadata.coverage).toBe(.5);expect(bayerMetadata.background).toBeNull();
+      await page.locator('#bayerPatternClose').click();
       await expect(page.locator('#mode')).toHaveValue(modeBefore);
       await expect(page.locator('#sourceName')).toContainText('private-local-test.png');
     }

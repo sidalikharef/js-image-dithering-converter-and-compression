@@ -237,6 +237,7 @@
           <button class="text-button" type="button" id="upscaleOpen" aria-haspopup="dialog" disabled>Pixel-perfect upscale PNG ↗</button>
           <button class="text-button" type="button" id="outlineOpen" aria-haspopup="dialog" disabled>Outline sprite PNG ↗</button>
           <button class="text-button" type="button" id="texturePaddingOpen" aria-haspopup="dialog" disabled>Pad texture edges PNG ↗</button>
+          <button class="text-button" type="button" id="bayerPatternOpen" aria-haspopup="dialog">Build ordered pattern tile ↗</button>
           <button class="text-button" type="button" id="paletteAuditOpen" aria-haspopup="dialog" disabled>Audit preview palette ↗</button>
           <p class="palette-message">Inspect repeating patterns, audit color usage, assemble static sprites, outline transparent silhouettes, extract animations or slice full-resolution frames.</p>
         </section>
@@ -516,6 +517,44 @@
       <div class="sprite-actions"><button class="text-button" id="rampCopy" type="button" disabled>Copy unique HEX</button><button class="text-button" id="rampExport" type="button" disabled>↓ Export palette</button><button class="export-button" id="rampApply" type="button" disabled>Apply palette</button></div>
     </div>
     <p id="rampStatus" class="tile-description" role="status" aria-live="polite">Apply is undoable; reusable palettes are not saved automatically.</p>
+  </dialog>
+  <dialog class="algorithm-compare-dialog atlas-dialog bayer-pattern-dialog" id="bayerPatternDialog" aria-labelledby="bayerPatternTitle">
+    <header class="compare-dialog-header">
+      <div><span class="eyebrow">PIXEL TOOLS · PROCEDURAL DITHER PATTERN</span><h2 id="bayerPatternTitle">Ordered Bayer pattern tile</h2></div>
+      <button class="icon-button" id="bayerPatternClose" type="button" aria-label="Close ordered Bayer pattern">×</button>
+    </header>
+    <p class="tile-description">Build a deterministic two-color or transparent-background pattern using the editor's actual 2×2, 4×4 or 8×8 Bayer rank matrix. Choose the exact number of foreground cells, shift the phase, and repeat the tile. No imported image or palette changes.</p>
+    <div class="atlas-workspace">
+      <div class="atlas-input-panel">
+        <fieldset class="sprite-controls bayer-pattern-controls" id="bayerPatternControls">
+          <legend>Rank / colors / phase</legend>
+          <div class="bayer-pattern-fields">
+            <div class="control"><label for="bayerPatternMatrix">Bayer matrix</label><select id="bayerPatternMatrix"><option value="2">2 × 2</option><option value="4" selected>4 × 4</option><option value="8">8 × 8</option></select></div>
+            <div class="control"><label for="bayerPatternScale">Square cell px</label><input id="bayerPatternScale" type="number" min="1" max="16" value="1" step="1" inputmode="numeric"/></div>
+          </div>
+          <div class="control"><label for="bayerPatternCoverage">Foreground cells <output id="bayerPatternCoverageLabel">8 / 16</output></label><div class="bayer-coverage-input"><input id="bayerPatternCoverageSlider" type="range" min="0" max="16" step="1" value="8" aria-label="Foreground cell count slider"/><input id="bayerPatternCoverage" type="number" min="0" max="16" step="1" value="8" inputmode="numeric"/></div></div>
+          <div class="control"><label for="bayerPatternForeground">Foreground RGB</label><div class="ramp-color-input"><input id="bayerPatternForeground" type="text" value="#C7F31B" maxlength="7" spellcheck="false" autocomplete="off"/><input id="bayerPatternForegroundPicker" type="color" value="#c7f31b" aria-label="Choose foreground RGB"/></div><select id="bayerPatternForegroundPalette" aria-label="Use selected palette foreground color"><option value="">Custom color</option></select></div>
+          <div class="control"><label for="bayerPatternBackgroundMode">Background</label><select id="bayerPatternBackgroundMode"><option value="opaque">Opaque RGB</option><option value="transparent">Transparent black</option></select></div>
+          <div class="control" id="bayerPatternBackgroundControl"><label for="bayerPatternBackground">Background RGB</label><div class="ramp-color-input"><input id="bayerPatternBackground" type="text" value="#111315" maxlength="7" spellcheck="false" autocomplete="off"/><input id="bayerPatternBackgroundPicker" type="color" value="#111315" aria-label="Choose background RGB"/></div><select id="bayerPatternBackgroundPalette" aria-label="Use selected palette background color"><option value="">Custom color</option></select></div>
+          <div class="bayer-pattern-fields">
+            <div class="control"><label for="bayerPatternPhaseX">Phase X (cells)</label><select id="bayerPatternPhaseX"><option value="0">0</option></select></div>
+            <div class="control"><label for="bayerPatternPhaseY">Phase Y (cells)</label><select id="bayerPatternPhaseY"><option value="0">0</option></select></div>
+          </div>
+        </fieldset>
+        <p id="bayerPatternPlan" class="tile-description" role="status"></p>
+      </div>
+      <div class="atlas-output-panel">
+        <div class="bayer-pattern-previews">
+          <div><span class="eyebrow">SINGLE TILE · PNG</span><div class="bayer-pattern-preview"><canvas id="bayerPatternTile" width="1" height="1" aria-label="Exact single ordered pattern tile"></canvas></div></div>
+          <div><span class="eyebrow">4 × 4 REPEAT · PREVIEW ONLY</span><div class="bayer-pattern-preview"><canvas id="bayerPatternRepeat" width="1" height="1" aria-label="Repeated ordered tile preview"></canvas></div></div>
+        </div>
+        <div class="tile-metrics"><div><span>Tile PNG size</span><strong id="bayerPatternDimensions">—</strong></div><div><span>Rank-selected coverage</span><strong id="bayerPatternPercent">—</strong></div></div>
+        <p class="tile-description">Foreground is selected where rank &lt; foreground cell count; phase shifts by whole matrix cells. Larger cell size replicates each cell exactly. Transparent background uses RGBA zero.</p>
+        <p class="tile-description">The pattern repeats with its matrix period. Adjacent opposite-edge pixel values may differ; this does not repair arbitrary image seams or guarantee an edge-match diagnostic.</p>
+      </div>
+    </div>
+    <p id="bayerPatternStatus" class="tile-description" role="status" aria-live="polite">Download the single tile PNG and/or its exact reconstruction JSON separately.</p>
+    <div class="sprite-actions"><button class="text-button" id="bayerPatternCancel" type="button" hidden>Cancel</button><button class="text-button" id="bayerPatternJSON" type="button" disabled>↓ Download pattern JSON</button><button class="export-button" id="bayerPatternPNG" type="button" disabled>↓ Download tile PNG</button></div>
   </dialog>
   <dialog class="algorithm-compare-dialog atlas-dialog palette-texture-dialog" id="paletteTextureDialog" aria-labelledby="paletteTextureTitle">
     <header class="compare-dialog-header">

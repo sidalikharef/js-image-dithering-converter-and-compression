@@ -909,3 +909,18 @@ button:disabled { cursor:not-allowed; }
 #texturePaddingGuide { position:absolute;inset:var(--padding-top,0%) var(--padding-left,0%);border:1px dashed #C7F31B;box-shadow:0 0 0 1px #1118;pointer-events:none; }
 .texture-padding-dialog .sprite-actions button { min-height:40px; }
 @media(max-width:640px){ .texture-padding-dialog .sprite-actions{justify-content:stretch;} .texture-padding-dialog .sprite-actions button{flex:1 1 auto;} .texture-padding-preview{min-height:150px;} }
+
+#bayerPatternOpen { display:block;margin-top:8px;color:var(--color-accent-foreground); }
+.bayer-pattern-dialog { width:min(980px,calc(100vw - 28px)); }
+.bayer-pattern-controls { margin:8px 0 12px; }
+.bayer-pattern-controls .control { min-width:0;margin:7px 0 9px; }
+.bayer-pattern-fields { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px; }
+.bayer-coverage-input { display:grid;grid-template-columns:minmax(0,1fr) 72px;gap:8px;align-items:center; }
+.bayer-coverage-input input { min-width:0; }
+.bayer-pattern-previews { display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:9px;margin-bottom:14px; }
+.bayer-pattern-previews>div { min-width:0; }
+.bayer-pattern-previews .eyebrow { display:block;min-height:28px; }
+.bayer-pattern-preview { display:flex;align-items:center;justify-content:center;min-height:190px;margin-top:7px;padding:7px;background:var(--color-surface-raised);border:1px solid var(--color-border);border-radius:7px; }
+.bayer-pattern-preview canvas { display:block;width:min(100%,175px);height:auto;image-rendering:pixelated;background:repeating-conic-gradient(#f3f1eb 0% 25%,#bdbdb5 0% 50%) 0 0/16px 16px;outline:1px solid var(--color-border-strong); }
+.bayer-pattern-dialog .sprite-actions button { min-height:40px; }
+@media(max-width:640px){.bayer-pattern-preview{min-height:112px;padding:5px;} .bayer-pattern-dialog .sprite-actions{justify-content:stretch;} .bayer-pattern-dialog .sprite-actions button{flex:1 1 auto;} }

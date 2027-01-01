@@ -18,6 +18,7 @@ import {planPixelUpscale,exportPixelUpscale} from './src/export/pixel-upscale.mj
 import {planSpriteOutline,buildSpriteOutline} from './src/export/sprite-outline.mjs';
 import {buildPaletteTexture,paletteTextureManifest,paintPaletteTexture,exportPaletteTexture} from './src/export/palette-texture.mjs';
 import {planTexturePadding,buildTexturePadding} from './src/export/texture-padding.mjs';
+import {buildBayerPattern,bayerPatternManifest,paintBayerPattern,paintBayerRepeats,exportBayerPattern} from './src/export/bayer-pattern.mjs';
 import {validateIndexedRecolorAudit,planIndexedRecolor,recolorAuditedCanvas} from './src/export/indexed-recolor.mjs';
 import {encodeIndexedPNG} from './src/export/indexed-png.mjs';
 import {encodeCanvas, detectExportCapabilities, EXPORT_FORMATS} from './src/export/formats.mjs';
@@ -2034,6 +2035,109 @@ $('rampApply').addEventListener('click',()=>{
     rampDialog.close();history.push(next);applySettings(next);
     showPaletteMessage('Ramp applied. Undo to restore the previous palette; save locally to keep it as a reusable palette.');
   }catch(error){$('rampStatus').textContent=error.message;}
+});
+const bayerPatternDialog=$('bayerPatternDialog');
+let patternPaletteColors=[],patternPlan=null,patternRun=null,patternLastSize=4;
+function patternOptions(){
+  return {matrixSize:Number($('bayerPatternMatrix').value),foregroundCells:Number($('bayerPatternCoverage').value),
+    phaseX:Number($('bayerPatternPhaseX').value),phaseY:Number($('bayerPatternPhaseY').value),scale:Number($('bayerPatternScale').value),
+    foreground:$('bayerPatternForeground').value,backgroundMode:$('bayerPatternBackgroundMode').value,background:$('bayerPatternBackground').value};
+}
+function populatePatternPhases(size){
+  for(const axis of ['X','Y']){
+    const select=$('bayerPatternPhase'+axis),previous=Number(select.value)||0;
+    select.replaceChildren(...Array.from({length:size},(_,i)=>new Option(String(i),String(i))));
+    select.value=String(Math.min(previous,size-1));
+  }
+  $('bayerPatternCoverage').max=String(size*size);$('bayerPatternCoverageSlider').max=String(size*size);
+}
+function updatePattern(){
+  patternPlan=null;const opts=patternOptions(),tile=$('bayerPatternTile'),repeat=$('bayerPatternRepeat');
+  tile.width=tile.height=1;repeat.width=repeat.height=1;
+  $('bayerPatternBackgroundControl').hidden=opts.backgroundMode==='transparent';
+  $('bayerPatternPNG').disabled=true;$('bayerPatternJSON').disabled=true;
+  const validCoverage=$('bayerPatternCoverage').value.length>0&&Number.isInteger(opts.foregroundCells)&&opts.foregroundCells>=0&&opts.foregroundCells<=opts.matrixSize*opts.matrixSize;
+  const validScale=$('bayerPatternScale').value.length>0&&Number.isInteger(opts.scale)&&opts.scale>=1&&opts.scale<=16;
+  $('bayerPatternCoverage').setAttribute('aria-invalid',String(!validCoverage));$('bayerPatternScale').setAttribute('aria-invalid',String(!validScale));
+  $('bayerPatternCoverageLabel').textContent=`${validCoverage?opts.foregroundCells:'—'} / ${opts.matrixSize*opts.matrixSize}`;
+  $('bayerPatternStatus').textContent='Download the single tile PNG and/or its exact reconstruction JSON separately.';
+  for(const [side,value] of [['Foreground',opts.foreground],['Background',opts.background]]){
+    const valid=/^#[a-f\d]{6}$/i.test(value);$('bayerPattern'+side).setAttribute('aria-invalid',String(!valid&&!(side==='Background'&&opts.backgroundMode==='transparent')));
+    if(valid)$('bayerPattern'+side+'Picker').value=value;
+    $('bayerPattern'+side+'Palette').value=patternPaletteColors.includes(value.toUpperCase())?value.toUpperCase():'';
+  }
+  try{
+    if(!$('bayerPatternCoverage').value.length||!$('bayerPatternScale').value.length)throw new Error('Enter an exact foreground count and cell size.');
+    const result=buildBayerPattern(opts);patternPlan=result.plan;
+    paintBayerPattern(tile,result.image);paintBayerRepeats(repeat,tile,4);
+    const p=result.plan;
+    $('bayerPatternCoverageSlider').value=String(p.foregroundCells);
+    $('bayerPatternDimensions').textContent=`${p.width} × ${p.height} px`;
+    $('bayerPatternPercent').textContent=`${(p.coverage*100).toFixed(2)}%`;
+    $('bayerPatternPlan').textContent=`${p.foregroundCells} foreground cells · ${p.totalCells-p.foregroundCells} background cells · ${p.scale}px per cell · phase ${p.phaseX}, ${p.phaseY}`;
+    if(p.backgroundMode==='opaque'&&p.foreground===p.background)$('bayerPatternStatus').textContent='Both RGB colors match, so the tile is uniformly colored even though rank selection is exact.';
+    $('bayerPatternPNG').disabled=!!patternRun;$('bayerPatternJSON').disabled=!!patternRun;
+  }catch(error){
+    patternPlan=null;$('bayerPatternDimensions').textContent='Unavailable';$('bayerPatternPercent').textContent='—';$('bayerPatternPlan').textContent=error.message;
+  }
+}
+function closePattern(){
+  patternRun?.abort('Ordered pattern closed.');patternPlan=null;
+  $('bayerPatternTile').width=$('bayerPatternTile').height=1;$('bayerPatternRepeat').width=$('bayerPatternRepeat').height=1;
+  if(bayerPatternDialog.open)bayerPatternDialog.close();
+}
+$('bayerPatternOpen').addEventListener('click',()=>{
+  if(patternRun)return;
+  patternPaletteColors=activePalette.colors.map(c=>c.toUpperCase());
+  for(const side of ['Foreground','Background']){
+    const select=$('bayerPattern'+side+'Palette');select.replaceChildren(new Option('Custom color',''));
+    for(const hex of patternPaletteColors)select.append(new Option(hex,hex));
+  }
+  patternLastSize=Number($('bayerPatternMatrix').value);populatePatternPhases(patternLastSize);updatePattern();bayerPatternDialog.showModal();
+});
+$('bayerPatternClose').addEventListener('click',closePattern);
+bayerPatternDialog.addEventListener('cancel',event=>{event.preventDefault();closePattern();});
+bayerPatternDialog.addEventListener('close',()=>{if(!bayerPatternDialog.open){patternRun?.abort('Ordered pattern closed.');patternPlan=null;$('bayerPatternTile').width=$('bayerPatternTile').height=1;$('bayerPatternRepeat').width=$('bayerPatternRepeat').height=1;}});
+$('bayerPatternMatrix').addEventListener('change',()=>{
+  const size=Number($('bayerPatternMatrix').value),previous=Number($('bayerPatternCoverage').value);
+  const fraction=$('bayerPatternCoverage').value.length&&Number.isFinite(previous)?Math.min(1,Math.max(0,previous/(patternLastSize*patternLastSize))):.5;
+  const count=Math.round(fraction*size*size);
+  patternLastSize=size;populatePatternPhases(size);$('bayerPatternCoverage').value=String(count);$('bayerPatternCoverageSlider').value=String(count);updatePattern();
+});
+$('bayerPatternCoverageSlider').addEventListener('input',()=>{$('bayerPatternCoverage').value=$('bayerPatternCoverageSlider').value;updatePattern();});
+for(const id of ['bayerPatternCoverage','bayerPatternScale'])$(id).addEventListener('input',updatePattern);
+for(const id of ['bayerPatternPhaseX','bayerPatternPhaseY','bayerPatternBackgroundMode'])$(id).addEventListener('change',updatePattern);
+for(const side of ['Foreground','Background']){
+  $('bayerPattern'+side).addEventListener('input',updatePattern);
+  $('bayerPattern'+side+'Picker').addEventListener('input',()=>{$('bayerPattern'+side).value=$('bayerPattern'+side+'Picker').value.toUpperCase();updatePattern();});
+  $('bayerPattern'+side+'Palette').addEventListener('change',()=>{const value=$('bayerPattern'+side+'Palette').value;if(value){$('bayerPattern'+side).value=value;updatePattern();}});
+}
+function patternStem(p){return `ditherrune-bayer-${p.matrixSize}x${p.matrixSize}-${p.foregroundCells}of${p.totalCells}-p${p.phaseX}-${p.phaseY}-s${p.scale}`;}
+$('bayerPatternCancel').addEventListener('click',()=>patternRun?.abort('Cancelled by user.'));
+$('bayerPatternPNG').addEventListener('click',async()=>{
+  if(patternRun||!patternPlan||!bayerPatternDialog.open)return;
+  const opts=patternOptions(),controller=new AbortController();patternRun=controller;
+  $('bayerPatternOpen').disabled=true;$('bayerPatternControls').disabled=true;$('bayerPatternPNG').disabled=true;$('bayerPatternJSON').disabled=true;
+  $('bayerPatternCancel').hidden=false;$('bayerPatternStatus').textContent='Encoding exact ordered tile PNG…';
+  try{
+    const result=await exportBayerPattern(opts,{signal:controller.signal});
+    if(controller.signal.aborted||!bayerPatternDialog.open)return;
+    downloadBlob(result.blob,patternStem(result.plan)+'.png');
+    $('bayerPatternStatus').textContent=`Downloaded ${result.plan.width} × ${result.plan.height} tile PNG.`;
+  }catch(error){$('bayerPatternStatus').textContent=controller.signal.aborted?'Ordered tile cancelled.':error.message||'Pattern export failed.';}
+  finally{
+    if(patternRun===controller)patternRun=null;
+    $('bayerPatternOpen').disabled=false;$('bayerPatternControls').disabled=false;$('bayerPatternCancel').hidden=true;
+    if(bayerPatternDialog.open&&patternPlan){$('bayerPatternPNG').disabled=false;$('bayerPatternJSON').disabled=false;}
+  }
+});
+$('bayerPatternJSON').addEventListener('click',()=>{
+  if(patternRun||!patternPlan)return;
+  try{
+    const manifest=bayerPatternManifest(patternOptions());
+    downloadBlob(new Blob([JSON.stringify(manifest,null,2)+'\n'],{type:'application/json'}),patternStem(patternPlan)+'.json');
+    $('bayerPatternStatus').textContent='Exported the exact matrix, colors, coverage, phase and scale.';
+  }catch(error){$('bayerPatternStatus').textContent=error.message;}
 });
 const paletteTextureDialog=$('paletteTextureDialog');
 let textureSnapshot=null,texturePlan=null,textureRun=null;
