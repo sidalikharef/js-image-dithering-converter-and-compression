@@ -26,6 +26,7 @@ import {importPaletteText,exportPaletteText,detectPaletteFormat,PALETTE_TEXT_FOR
 import {encodeProject,decodeProject} from './src/editor/project-file.mjs';
 import {drawTiles,inspectTileSeams,seamMarks} from './src/editor/tile-inspector.mjs';
 import {validateAnimationRange,advanceAnimationFrame,animationPreviewSize} from './src/editor/sprite-animation.mjs';
+import {inspectAtlasFiles,atlasFitSettings,planSpriteAtlas,buildSpriteAtlas,createSpriteAtlasZip} from './src/editor/sprite-atlas.mjs';
 import {planSpriteSheet,createSpriteArchive,spriteContentBounds} from './src/editor/sprite-sheet.mjs';
 import {auditPreviewPalette} from './src/editor/palette-audit.mjs';
 import {previewPixelAt,describePreviewPixel} from './src/editor/pixel-inspector.mjs';
@@ -2131,6 +2132,162 @@ $('spriteExport').addEventListener('click',async()=>{
     }
   }
 });
+
+const atlasDialog=$('atlasDialog');
+const atlasInputIds=['atlasCellWidth','atlasCellHeight','atlasColumns','atlasGap','atlasPadding','atlasAlignment'];
+let atlasEntries=[],atlasPlan=null,atlasResult=null,atlasRun=null;
+function clearAtlasResult(){
+  atlasResult=null;$('atlasCanvas').width=$('atlasCanvas').height=1;
+  $('atlasGuides').width=$('atlasGuides').height=1;$('atlasGuides').hidden=true;
+  $('atlasPreviewFrame').hidden=true;$('atlasPlaceholder').hidden=false;
+}
+function paintAtlasCellGuides(){
+  const guides=$('atlasGuides'),preview=$('atlasCanvas');
+  guides.hidden=!atlasResult||!$('atlasGuideToggle').checked;
+  if(guides.hidden){guides.width=guides.height=1;return;}
+  const {atlas,grid,sprites}=atlasResult.manifest;
+  guides.width=preview.width;guides.height=preview.height;
+  const ctx=guides.getContext('2d'),sx=guides.width/atlas.width,sy=guides.height/atlas.height;
+  if(!ctx)return;
+  for(let row=0;row<grid.rows;row++)for(let column=0;column<grid.columns;column++){
+    const x=(grid.padding+column*(grid.cellWidth+grid.gap))*sx,y=(grid.padding+row*(grid.cellHeight+grid.gap))*sy;
+    const w=grid.cellWidth*sx,h=grid.cellHeight*sy;
+    ctx.setLineDash(row*grid.columns+column<sprites.length?[]:[4,3]);
+    ctx.strokeStyle='#111315';ctx.lineWidth=3;ctx.strokeRect(x+.5,y+.5,Math.max(0,w-1),Math.max(0,h-1));
+    ctx.strokeStyle='#C7F31B';ctx.lineWidth=1;ctx.strokeRect(x+.5,y+.5,Math.max(0,w-1),Math.max(0,h-1));
+  }
+}
+$('atlasGuideToggle').addEventListener('change',paintAtlasCellGuides);
+function atlasSettings(){
+  if(atlasInputIds.some(id=>!$(id).value.trim()))throw new Error('Enter every fixed-grid value.');
+  return {cellWidth:Number($('atlasCellWidth').value),cellHeight:Number($('atlasCellHeight').value),columns:Number($('atlasColumns').value),
+    gap:Number($('atlasGap').value),padding:Number($('atlasPadding').value),alignment:$('atlasAlignment').value};
+}
+function fitAtlas(){
+  const settings=atlasFitSettings(atlasEntries);
+  $('atlasCellWidth').value=settings.cellWidth;$('atlasCellHeight').value=settings.cellHeight;$('atlasColumns').value=settings.columns;
+}
+function renderAtlasList(){
+  const host=$('atlasList'),usedNames=new Set();
+  host.replaceChildren(...atlasEntries.map((entry,index)=>{
+    const row=document.createElement('div');row.className='atlas-list-row';row.setAttribute('role','listitem');row.tabIndex=-1;row.dataset.index=index;
+    const info=document.createElement('div'),name=document.createElement('strong'),details=document.createElement('small');
+    name.textContent=(index+1)+' · '+safeOutputFilename(entry.name,'png',usedNames);
+    details.textContent=`${entry.width} × ${entry.height} px · ${formatBytes(entry.size)}`;
+    info.append(name,details);
+    const actions=document.createElement('div');actions.className='atlas-row-actions';
+    for(const [action,text,label,disabled] of [['up','↑','Move sprite '+(index+1)+' up',index===0],['down','↓','Move sprite '+(index+1)+' down',index===atlasEntries.length-1],['remove','Remove','Remove sprite '+(index+1),false]]){
+      const button=document.createElement('button');button.className='text-button';button.type='button';button.textContent=text;
+      button.setAttribute('aria-label',label);button.dataset.action=action;button.disabled=!!atlasRun||disabled;
+      button.addEventListener('click',()=>changeAtlasEntry(index,action));actions.append(button);
+    }
+    row.append(info,actions);return row;
+  }));
+}
+function refreshAtlasUI(){
+  const busy=!!atlasRun,count=atlasEntries.length;
+  $('atlasInputSummary').textContent=count?`${count} / 64 PNGs · ${formatBytes(atlasEntries.reduce((sum,e)=>sum+e.size,0))} · ${atlasEntries.reduce((sum,e)=>sum+e.width*e.height,0).toLocaleString('en-US')} input pixels.`:'No sprites added. Maximum 64 PNGs, 8 MiB each / 32 MiB total, 16 MP input pixels.';
+  $('atlasAdd').disabled=busy||count>=64;$('atlasClear').disabled=busy||!count;
+  $('atlasControls').disabled=busy||!count;$('atlasColumns').max=Math.max(1,count);
+  $('atlasCancel').hidden=!busy;$('atlasProgress').hidden=!busy;
+  atlasPlan=null;
+  if(count){
+    try{
+      atlasPlan=planSpriteAtlas(atlasEntries,atlasSettings());
+      const p=atlasPlan;
+      $('atlasLayout').textContent=`${p.atlas.width} × ${p.atlas.height} px sheet · ${p.grid.columns} × ${p.grid.rows} cells · ${p.sprites.length} sprites · ${p.grid.unusedCells} unused cell${p.grid.unusedCells===1?'':'s'}.`;
+    }catch(error){$('atlasLayout').textContent=error.message;}
+  }else $('atlasLayout').textContent='Add static PNG images to plan a sheet.';
+  $('atlasBuild').disabled=busy||!atlasPlan;
+  $('atlasDownload').disabled=busy||!atlasResult;$('atlasZip').disabled=busy||!atlasResult;
+  renderAtlasList();
+}
+function changeAtlasEntry(index,action){
+  if(atlasRun)return;
+  const next=index+(action==='up'?-1:1);
+  if(action==='remove'){
+    atlasEntries.splice(index,1);
+    if(Number($('atlasColumns').value)>atlasEntries.length)$('atlasColumns').value=Math.max(1,atlasEntries.length);
+  }else if(next>=0&&next<atlasEntries.length)[atlasEntries[index],atlasEntries[next]]=[atlasEntries[next],atlasEntries[index]];
+  clearAtlasResult();refreshAtlasUI();
+  $('atlasStatus').textContent='List updated. Build again to assemble the current order.';
+  const target=$('atlasList').querySelector(`[data-index="${Math.max(0,Math.min(action==='remove'?index:next,atlasEntries.length-1))}"]`);
+  const button=target?.querySelector(`[data-action="${action}"]:not(:disabled)`);
+  (button||target||$('atlasAdd')).focus({preventScroll:true});
+}
+async function addAtlasFiles(files){
+  if(atlasRun||!files?.length)return;
+  const controller=new AbortController(),wasEmpty=!atlasEntries.length;atlasRun=controller;
+  $('atlasProgress').value=0;$('atlasStatus').textContent='Checking local PNG headers before decoding…';refreshAtlasUI();
+  try{
+    const added=await inspectAtlasFiles(Array.from(files),{existing:atlasEntries,signal:controller.signal});
+    if(atlasRun!==controller||controller.signal.aborted)return;
+    atlasEntries.push(...added);clearAtlasResult();if(wasEmpty)fitAtlas();
+    $('atlasStatus').textContent=`Added ${added.length} static PNG sprite${added.length===1?'':'s'}. No bitmap decoded yet.`;
+  }catch(error){
+    if(atlasRun===controller)$('atlasStatus').textContent=controller.signal.aborted?'PNG check cancelled. Existing list retained.':`Files not added: ${error.message}`;
+  }finally{if(atlasRun===controller){atlasRun=null;refreshAtlasUI();}}
+}
+$('atlasOpen').addEventListener('click',()=>{if(!atlasDialog.open){refreshAtlasUI();atlasDialog.showModal();}});
+$('atlasClose').addEventListener('click',()=>atlasDialog.close());
+atlasDialog.addEventListener('close',()=>{
+  if(atlasDialog.open)return;
+  if(atlasRun){atlasRun.abort('Atlas dialog closed.');atlasRun=null;$('atlasStatus').textContent='Work cancelled. Previously accepted files retained.';refreshAtlasUI();}
+});
+$('atlasAdd').addEventListener('click',()=>$('atlasFiles').click());
+$('atlasFiles').addEventListener('change',event=>{const files=Array.from(event.target.files);event.target.value='';addAtlasFiles(files);});
+atlasDialog.addEventListener('dragover',event=>event.preventDefault());
+atlasDialog.addEventListener('drop',event=>{event.preventDefault();if(event.dataTransfer?.files?.length)addAtlasFiles(event.dataTransfer.files);});
+$('atlasClear').addEventListener('click',()=>{
+  if(atlasRun)return;atlasEntries=[];clearAtlasResult();fitAtlas();refreshAtlasUI();
+  $('atlasStatus').textContent='List and local atlas result cleared.';
+});
+$('atlasFit').addEventListener('click',()=>{if(!atlasRun){fitAtlas();clearAtlasResult();refreshAtlasUI();$('atlasStatus').textContent='Cells fitted to largest sprite. No rescaling.';}});
+for(const id of atlasInputIds)$(id).addEventListener('input',()=>{if(!atlasRun){clearAtlasResult();refreshAtlasUI();$('atlasStatus').textContent='Grid updated. Build to preview the atlas.';}});
+$('atlasCancel').addEventListener('click',()=>atlasRun?.abort('Cancelled by user.'));
+$('atlasBuild').addEventListener('click',async()=>{
+  if(atlasRun||!atlasPlan)return;
+  const entries=atlasEntries.slice(),settings=atlasSettings(),controller=new AbortController();atlasRun=controller;
+  clearAtlasResult();$('atlasProgress').value=0;$('atlasStatus').textContent='Building the transparent atlas…';refreshAtlasUI();
+  let built;
+  try{
+    built=await buildSpriteAtlas(entries,settings,{signal:controller.signal,decodeImage:file=>typeof createImageBitmap==='function'?createImageBitmap(file,{imageOrientation:'none'}):loadImage(file),
+      onProgress:({stage,completed,total})=>{
+        if(atlasRun!==controller||controller.signal.aborted)return;
+        $('atlasProgress').value=completed/total;
+        $('atlasStatus').textContent=stage==='drawing'?`Placing sprite ${completed} / ${total}…`:'Encoding transparent PNG…';
+      }});
+    if(atlasRun!==controller||controller.signal.aborted)return;
+    const preview=$('atlasCanvas'),scale=Math.min(16,512/built.canvas.width,512/built.canvas.height);
+    preview.width=Math.max(1,Math.round(built.canvas.width*scale));preview.height=Math.max(1,Math.round(built.canvas.height*scale));
+    const context=preview.getContext('2d');context.imageSmoothingEnabled=false;context.drawImage(built.canvas,0,0,preview.width,preview.height);
+    $('atlasPreviewFrame').style.setProperty('--preview-width',preview.width+'px');
+    $('atlasPreviewFrame').style.setProperty('--preview-ratio',String(preview.width/preview.height));
+    $('atlasPreviewFrame').hidden=false;$('atlasPlaceholder').hidden=true;
+    atlasResult={blob:built.blob,manifest:built.manifest};paintAtlasCellGuides();
+    $('atlasStatus').textContent=`Atlas ready · ${formatBytes(built.blob.size)} PNG · ${scale<1?'reduced display preview':'exact pixel placement'}.`;
+  }catch(error){
+    if(atlasRun===controller)$('atlasStatus').textContent=controller.signal.aborted?'Atlas build cancelled.':error.message;
+  }finally{
+    if(built?.canvas)built.canvas.width=built.canvas.height=1;
+    if(atlasRun===controller){atlasRun=null;refreshAtlasUI();}
+  }
+});
+$('atlasDownload').addEventListener('click',()=>{if(!atlasRun&&atlasResult)downloadBlob(atlasResult.blob,'atlas.png');});
+$('atlasZip').addEventListener('click',async()=>{
+  if(atlasRun||!atlasResult)return;
+  const result=atlasResult,controller=new AbortController();atlasRun=controller;
+  $('atlasProgress').value=0;$('atlasStatus').textContent='Creating atlas ZIP…';refreshAtlasUI();
+  try{
+    const zip=await createSpriteAtlasZip(result.blob,result.manifest,{signal:controller.signal,onProgress:({completed,total})=>{
+      if(atlasRun===controller&&!controller.signal.aborted)$('atlasProgress').value=completed/total;
+    }});
+    if(atlasRun!==controller||controller.signal.aborted)return;
+    downloadBlob(zip,'ditherrune-atlas.zip');$('atlasStatus').textContent=`Atlas ZIP ready · ${formatBytes(zip.size)} · atlas.png + atlas.json.`;
+  }catch(error){if(atlasRun===controller)$('atlasStatus').textContent=controller.signal.aborted?'Atlas ZIP cancelled. PNG remains ready.':error.message;}
+  finally{if(atlasRun===controller){atlasRun=null;refreshAtlasUI();}}
+});
+window.addEventListener('pagehide',()=>{atlasRun?.abort('Page closing.');atlasRun=null;atlasEntries=[];clearAtlasResult();});
 
 const paletteAudit=$('paletteAudit');
 let paletteAuditResult=null;
