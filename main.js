@@ -17,6 +17,7 @@ import {encodeAnimatedPNG,validateAnimatedPNG,supportsAnimatedPNG} from './src/e
 import {planPixelUpscale,exportPixelUpscale} from './src/export/pixel-upscale.mjs';
 import {planSpriteOutline,buildSpriteOutline} from './src/export/sprite-outline.mjs';
 import {buildPaletteTexture,paletteTextureManifest,paintPaletteTexture,exportPaletteTexture} from './src/export/palette-texture.mjs';
+import {planTexturePadding,buildTexturePadding} from './src/export/texture-padding.mjs';
 import {validateIndexedRecolorAudit,planIndexedRecolor,recolorAuditedCanvas} from './src/export/indexed-recolor.mjs';
 import {encodeIndexedPNG} from './src/export/indexed-png.mjs';
 import {encodeCanvas, detectExportCapabilities, EXPORT_FORMATS} from './src/export/formats.mjs';
@@ -2477,6 +2478,101 @@ $('outlineExport').addEventListener('click',()=>{
   downloadBlob(blob,safeOutputFilename(name,'png',new Set(),{suffix:`-outline-${plan.thickness}px-${plan.shape}-${plan.padded?'pad':'in'}`}));
   $('outlineStatus').textContent=`Downloaded ${plan.outputWidth} × ${plan.outputHeight} outline PNG.`;
 });
+const texturePaddingDialog=$('texturePaddingDialog');
+let texturePaddingRun=null,texturePaddingResult=null;
+function clearTexturePadding(){
+  texturePaddingResult=null;$('texturePaddingExport').disabled=true;
+  $('texturePaddingPreview').width=$('texturePaddingPreview').height=1;
+  $('texturePaddingFrame').hidden=true;$('texturePaddingPlaceholder').hidden=false;
+  $('texturePaddingResultInfo').textContent='No padded output generated.';
+}
+function currentTexturePaddingPlan(settings=getSettings()){
+  if(!source||!previewReady)throw new Error('Wait for a valid image preview.');
+  const transformed=transformedDimensions(source.width,source.height,settings.geometry);
+  const {width,height}=outputDimensions(transformed.width,transformed.height,settings.width,settings.outputHeight);
+  $('texturePaddingBase').textContent=`${width} × ${height} px`;
+  return planTexturePadding(width,height,{padding:Number($('texturePaddingSize').value),mode:$('texturePaddingMode').value});
+}
+function updateTexturePaddingPlan(){
+  $('texturePaddingModeHelp').textContent=$('texturePaddingMode').value==='clamp'?'Repeat the nearest source edge pixel, including all corners.':'Repeat source pixels periodically, including images smaller than the padding.';
+  try{
+    const p=currentTexturePaddingPlan();$('texturePaddingDimensions').textContent=`${p.outputWidth} × ${p.outputHeight} px`;
+    $('texturePaddingPlan').textContent=`${p.padding} px per edge · ${p.paddingPixels.toLocaleString('en-US')} copied border pixels · ${p.pixels.toLocaleString('en-US')} total pixels`;
+    $('texturePaddingBuild').disabled=!!activeExportController;
+  }catch(error){$('texturePaddingDimensions').textContent='Unavailable';$('texturePaddingPlan').textContent=error.message;$('texturePaddingBuild').disabled=true;}
+  $('texturePaddingControls').disabled=!!texturePaddingRun;
+}
+function cancelTexturePadding(message){
+  texturePaddingRun?.abort(message);texturePaddingRun?.cancelProcessing?.(message);
+}
+function closeTexturePadding(){
+  cancelTexturePadding('Texture padding closed.');clearTexturePadding();
+  if(texturePaddingDialog.open)texturePaddingDialog.close();
+}
+$('texturePaddingOpen').addEventListener('click',()=>{
+  if(!source||!previewReady)return;
+  if(activeExportController){$('status').textContent='Finish the current export before opening texture padding.';return;}
+  clearTexturePadding();$('texturePaddingStatus').textContent='Choose padding and build the preview.';
+  updateTexturePaddingPlan();texturePaddingDialog.showModal();
+});
+$('texturePaddingClose').addEventListener('click',closeTexturePadding);
+texturePaddingDialog.addEventListener('cancel',event=>{event.preventDefault();closeTexturePadding();});
+texturePaddingDialog.addEventListener('close',()=>{if(!texturePaddingDialog.open){cancelTexturePadding('Texture padding closed.');clearTexturePadding();}});
+for(const id of ['texturePaddingSize','texturePaddingMode'])$(id).addEventListener('change',()=>{
+  clearTexturePadding();$('texturePaddingStatus').textContent='Settings changed. Build a new padded preview.';updateTexturePaddingPlan();
+});
+$('texturePaddingGuideToggle').addEventListener('change',()=>$('texturePaddingGuide').hidden=!$('texturePaddingGuideToggle').checked);
+$('texturePaddingCancel').addEventListener('click',()=>cancelTexturePadding('Cancelled by user.'));
+$('texturePaddingBuild').addEventListener('click',async()=>{
+  if(activeExportController||!texturePaddingDialog.open)return;
+  const settings=getSettings(),image=source,name=sourceName;let plan;
+  try{plan=currentTexturePaddingPlan(settings);}catch(error){$('texturePaddingStatus').textContent=error.message;return;}
+  clearTexturePadding();
+  const controller=new AbortController();activeExportController=texturePaddingRun=controller;++exportStatusRevision;
+  $('download').disabled=true;updateTexturePaddingPlan();
+  $('texturePaddingCancel').hidden=false;$('texturePaddingProgress').hidden=false;$('texturePaddingProgress').removeAttribute('value');
+  $('texturePaddingStatus').textContent='Rendering the full-resolution processed base…';
+  let base;
+  try{
+    const rendered=await renderExportCanvas(image,settings,{signal:controller.signal,onJob:job=>{controller.cancelProcessing=job.cancel;}});
+    base=rendered.output;
+    if(base.width!==plan.width||base.height!==plan.height)throw new Error('Processed dimensions changed. Reopen texture padding.');
+    const result=await buildTexturePadding(base,plan,{signal:controller.signal,onProgress:({stage,completed,total})=>{
+      if(texturePaddingRun!==controller||controller.signal.aborted)return;
+      $('texturePaddingProgress').value=stage==='copy'?completed/total*.9:.9+completed/total*.1;
+      $('texturePaddingStatus').textContent=stage==='copy'?`Copying exact regions · ${completed}/${total}`:'Encoding lossless PNG…';
+    },onPreview:(canvas,p)=>{
+      if(controller.signal.aborted||!texturePaddingDialog.open)return;
+      const ratio=Math.min(1,512/Math.max(p.outputWidth,p.outputHeight)),preview=$('texturePaddingPreview');
+      preview.width=Math.max(1,Math.round(p.outputWidth*ratio));preview.height=Math.max(1,Math.round(p.outputHeight*ratio));
+      const ctx=preview.getContext('2d');ctx.imageSmoothingEnabled=false;ctx.drawImage(canvas,0,0,preview.width,preview.height);
+      const frame=$('texturePaddingFrame');
+      frame.style.setProperty('--preview-width',`${Math.max(216,preview.width)}px`);
+      frame.style.setProperty('--preview-ratio',preview.width/preview.height);
+      frame.style.setProperty('--padding-top',p.padding/p.outputHeight*100+'%');frame.style.setProperty('--padding-left',p.padding/p.outputWidth*100+'%');
+      $('texturePaddingGuide').hidden=!$('texturePaddingGuideToggle').checked;
+      frame.hidden=false;$('texturePaddingPlaceholder').hidden=true;
+    }});
+    if(controller.signal.aborted||!texturePaddingDialog.open)return;
+    texturePaddingResult={...result,name};$('texturePaddingExport').disabled=false;
+    $('texturePaddingResultInfo').textContent=`${plan.outputWidth} × ${plan.outputHeight} px · ${plan.paddingPixels.toLocaleString('en-US')} copied border pixels · ${formatBytes(result.blob.size)}. Guide and display scale are not exported.`;
+    $('texturePaddingStatus').textContent='Padded texture ready. Download the separate PNG when you want.';
+  }catch(error){
+    if(texturePaddingRun===controller){clearTexturePadding();$('texturePaddingStatus').textContent=controller.signal.aborted?'Texture padding cancelled.':error.message||'Texture padding failed.';}
+  }finally{
+    if(base)base.width=base.height=1;
+    if(activeExportController===controller)activeExportController=null;
+    if(texturePaddingRun===controller)texturePaddingRun=null;
+    $('texturePaddingCancel').hidden=true;$('texturePaddingProgress').hidden=true;
+    $('download').disabled=!source||!previewReady||!!activeExportController;updateTexturePaddingPlan();
+  }
+});
+$('texturePaddingExport').addEventListener('click',()=>{
+  if(!texturePaddingResult||texturePaddingRun||!texturePaddingDialog.open)return;
+  const {blob,plan,name}=texturePaddingResult;
+  downloadBlob(blob,safeOutputFilename(name,'png',new Set(),{suffix:`-pad-${plan.padding}px-${plan.mode}`}));
+  $('texturePaddingStatus').textContent=`Downloaded ${plan.outputWidth} × ${plan.outputHeight} padded PNG.`;
+});
 const spriteDialog=$('spriteDialog');
 const spriteInputIds=['spriteWidth','spriteHeight','spriteOffsetX','spriteOffsetY','spriteSpacingX','spriteSpacingY'];
 let spriteSheet=null,spritePlan=null,spriteName='image',spriteRun=null;
@@ -3572,6 +3668,8 @@ function setPreviewReady(value) {
   $('paletteAuditOpen').disabled=!value;
   $('upscaleOpen').disabled=!value;
   $('outlineOpen').disabled=!value;
+  $('texturePaddingOpen').disabled=!value;
+  if(!value&&$('texturePaddingDialog').open)closeTexturePadding();
   if(!value&&$('outlineDialog').open)closeOutlineDialog();
   if(!value&&$('upscaleDialog').open)closeUpscaleDialog();
   if(!value&&$('paletteAudit').open)closePaletteAudit();

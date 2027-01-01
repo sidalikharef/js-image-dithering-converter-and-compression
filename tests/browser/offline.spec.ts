@@ -126,6 +126,14 @@ for (const [name, url] of [['playground','/dist/playground/?sample=1'],['pages',
       expect(outlineFile.suggestedFilename()).toBe('private-local-test-outline-2px-diamond-pad.png');
       const outlined=readFileSync(await outlineFile.path());expect(outlined.readUInt32BE(16)).toBe(1204);expect(outlined.readUInt32BE(20)).toBe(804);
       await page.locator('#outlineClose').click();
+      await page.locator('#texturePaddingOpen').click();
+      await page.locator('#texturePaddingMode').selectOption('wrap');
+      await expect(page.locator('#texturePaddingDimensions')).toHaveText('1204 × 804 px');
+      await page.locator('#texturePaddingBuild').click();await expect(page.locator('#texturePaddingExport')).toBeEnabled();
+      const paddingEvent=page.waitForEvent('download');await page.locator('#texturePaddingExport').click();
+      const padding=await paddingEvent;expect(padding.suggestedFilename()).toBe('private-local-test-pad-2px-wrap.png');
+      const padded=readFileSync(await padding.path());expect(padded.readUInt32BE(16)).toBe(1204);expect(padded.readUInt32BE(20)).toBe(804);
+      await page.locator('#texturePaddingClose').click();
     }
     await page.locator('#spriteOpen').click();
     await expect(page.locator('#animationNext')).toBeEnabled();
