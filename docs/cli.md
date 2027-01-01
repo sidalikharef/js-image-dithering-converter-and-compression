@@ -56,6 +56,18 @@ Specify each output lane explicitly: exactly one of `--red-file FILE` and `--red
 
 The PNG operation requires one new local `-o .png` output with existing parent directory. It publishes a complete lossless RGBA PNG atomically, with no overwrite, implicit output, positional inputs or conversion flags. The map-only operation reads and validates all lanes, including actual decoded opacity eligibility, and emits deterministic JSON to stdout with `scope: decoded-local-rgb-mask-pack`, dimensions, alpha, exact lane sources/constants/inversion and safe names. No writes or output flags in map mode; redirect stdout yourself if desired. A single PNG can supply multiple output lanes using repeated explicit file/channel flags.
 
+## Extract grayscale PNG mask channels
+
+The inverse of RGB channel packing: select exact R/G/B/A bytes from one strict local decoded PNG, optionally invert individual bytes, and export opaque grayscale masks at the original full dimensions.
+
+    node tools/ditherrune-cli.mjs --extract-channels red,green,blue --invert-channels blue -o masks.zip packed.png
+    node tools/ditherrune-cli.mjs --extract-channels alpha -o opacity.png source.png
+    node tools/ditherrune-cli.mjs --extract-channels red,alpha -o red-and-alpha.zip opaque-source.png
+
+Select a comma-separated list of 1–4 unique `red,green,blue,alpha` names. Optional `--invert-channels` is a unique subset of selected channels; inversion is precisely 255 − byte. Provide one local static `.png` and a new explicit local `-o .png` for a single selected channel or `-o .zip` for one or multiple selected channels and `channels.json`. No defaults, output-dir, conversion/audit flags or overwrites. The complete output publishes atomically with no source writes. Archive order is always red, green, blue, alpha among selected channels, regardless of argument order; output names are sanitized source-name plus channel and optional `-inverted`. The versioned manifest uses `scope: decoded-local-rgba-mask-extract` and records full dimensions, source filename, output alpha 255, chosen channel/inversion/files. Combined archive ≤64 MiB.
+
+One raw decoded local PNG (same strict supported formats as the other commands), ≤2,048 px per side, 4 MP and 8 MiB, with regular-file/symlink/static preflight. Before any selected RGB mask is generated, every decoded source alpha must be 255; request alpha only for transparent input. Alpha bytes including 0, 1 and partial values are exact. Each selected byte is replicated to RGB and output alpha 255, without resize, dithering, color conversion or source mutation. The CLI uses raw decoded local PNG bytes, not browser-decoded/profiled pixels. You can repack the extracted opaque masks with `--pack-rgb` to reconstruct the original packed RGB bytes (undo any selected inversion explicitly).
+
 ## Exact opposite-edge tile audit
 
 Check existing raw decoded PNG assets before using them as repeating textures. The CLI only reads input files and writes a deterministic JSON report to stdout; use redirection yourself if a report file is desired.
