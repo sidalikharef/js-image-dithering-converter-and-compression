@@ -238,6 +238,7 @@
           <button class="text-button" type="button" id="upscaleOpen" aria-haspopup="dialog" disabled>Pixel-perfect upscale PNG ↗</button>
           <button class="text-button" type="button" id="outlineOpen" aria-haspopup="dialog" disabled>Outline sprite PNG ↗</button>
           <button class="text-button" type="button" id="texturePaddingOpen" aria-haspopup="dialog" disabled>Pad texture edges PNG ↗</button>
+          <button class="text-button" type="button" id="maskPackOpen" aria-haspopup="dialog">Pack RGB mask channels ↗</button>
           <button class="text-button" type="button" id="bayerPatternOpen" aria-haspopup="dialog">Build ordered pattern tile ↗</button>
           <button class="text-button" type="button" id="paletteAuditOpen" aria-haspopup="dialog" disabled>Audit preview palette ↗</button>
           <p class="palette-message">Inspect repeating patterns, audit color usage, assemble static sprites, outline transparent silhouettes, extract animations or slice full-resolution frames.</p>
@@ -765,6 +766,37 @@
     </div>
     <p id="texturePaddingStatus" class="tile-description" role="status" aria-live="polite">Choose padding and build the preview.</p>
     <div class="sprite-actions"><progress id="texturePaddingProgress" max="1" hidden aria-label="Texture padding progress"></progress><button class="text-button" id="texturePaddingCancel" type="button" hidden>Cancel</button><button class="text-button" id="texturePaddingBuild" type="button" disabled>Build padded preview</button><button class="export-button" id="texturePaddingExport" type="button" disabled>↓ Download padded PNG</button></div>
+  </dialog>
+  <dialog class="algorithm-compare-dialog atlas-dialog mask-pack-dialog" id="maskPackDialog" aria-labelledby="maskPackTitle">
+    <header class="compare-dialog-header"><div><span class="eyebrow">ASSET STUDIO · CHANNEL PACKING</span><h2 id="maskPackTitle">RGB mask channel packer</h2></div><button type="button" class="icon-button" id="maskPackClose" aria-label="Close RGB mask channel packer">×</button></header>
+    <p class="tile-description">Pack same-size local static PNG masks into one opaque RGB texture, useful for ambient occlusion, roughness and metallic maps. Each output lane is a constant byte or one selected browser-decoded red, green, blue or alpha byte, optionally inverted. RGB sampling requires a fully opaque source PNG; alpha sampling accepts transparency. No resizing, color grading or source replacement.</p>
+    <div class="mask-pack-workspace"><div class="mask-pack-lanes">
+      <fieldset class="sprite-controls mask-pack-lane"><legend><span class="mask-pack-dot mask-pack-r" aria-hidden="true"></span>Red · e.g. ambient occlusion</legend>
+        <div class="mask-pack-fields"><div class="control"><label for="maskPackRMode">Red source</label><select id="maskPackRMode"><option value="constant">Constant byte</option><option value="image">Local PNG</option></select></div>
+        <div class="control" id="maskPackRConstantField"><label for="maskPackRValue">Red byte (0–255)</label><input id="maskPackRValue" type="number" min="0" max="255" step="1" value="255" /></div>
+        <div class="control" id="maskPackRImageField" hidden><label for="maskPackRChannel">Red source channel</label><select id="maskPackRChannel"><option value="red">Red</option><option value="green">Green</option><option value="blue">Blue</option><option value="alpha">Alpha</option></select><button type="button" class="text-button" id="maskPackRChoose">Choose PNG ↗</button><input id="maskPackRFile" type="file" accept="image/png,.png" hidden aria-label="Choose red lane PNG" /><small id="maskPackRFilename">No PNG selected.</small></div></div>
+        <label class="toggle-row"><input type="checkbox" id="maskPackRInvert" /> Invert red byte (255 − value)</label>
+      </fieldset>
+      <fieldset class="sprite-controls mask-pack-lane"><legend><span class="mask-pack-dot mask-pack-g" aria-hidden="true"></span>Green · e.g. roughness</legend>
+        <div class="mask-pack-fields"><div class="control"><label for="maskPackGMode">Green source</label><select id="maskPackGMode"><option value="constant">Constant byte</option><option value="image">Local PNG</option></select></div>
+        <div class="control" id="maskPackGConstantField"><label for="maskPackGValue">Green byte (0–255)</label><input id="maskPackGValue" type="number" min="0" max="255" step="1" value="255" /></div>
+        <div class="control" id="maskPackGImageField" hidden><label for="maskPackGChannel">Green source channel</label><select id="maskPackGChannel"><option value="red">Red</option><option value="green">Green</option><option value="blue">Blue</option><option value="alpha">Alpha</option></select><button type="button" class="text-button" id="maskPackGChoose">Choose PNG ↗</button><input id="maskPackGFile" type="file" accept="image/png,.png" hidden aria-label="Choose green lane PNG" /><small id="maskPackGFilename">No PNG selected.</small></div></div>
+        <label class="toggle-row"><input type="checkbox" id="maskPackGInvert" /> Invert green byte (255 − value)</label>
+      </fieldset>
+      <fieldset class="sprite-controls mask-pack-lane"><legend><span class="mask-pack-dot mask-pack-b" aria-hidden="true"></span>Blue · e.g. metallic</legend>
+        <div class="mask-pack-fields"><div class="control"><label for="maskPackBMode">Blue source</label><select id="maskPackBMode"><option value="constant">Constant byte</option><option value="image">Local PNG</option></select></div>
+        <div class="control" id="maskPackBConstantField"><label for="maskPackBValue">Blue byte (0–255)</label><input id="maskPackBValue" type="number" min="0" max="255" step="1" value="0" /></div>
+        <div class="control" id="maskPackBImageField" hidden><label for="maskPackBChannel">Blue source channel</label><select id="maskPackBChannel"><option value="red">Red</option><option value="green">Green</option><option value="blue">Blue</option><option value="alpha">Alpha</option></select><button type="button" class="text-button" id="maskPackBChoose">Choose PNG ↗</button><input id="maskPackBFile" type="file" accept="image/png,.png" hidden aria-label="Choose blue lane PNG" /><small id="maskPackBFilename">No PNG selected.</small></div></div>
+        <label class="toggle-row"><input type="checkbox" id="maskPackBInvert" /> Invert blue byte (255 − value)</label>
+      </fieldset>
+      </div><div class="mask-pack-output"><div class="mask-pack-preview-head"><span class="eyebrow">PACKED RGB / OPAQUE 255</span><strong id="maskPackDimensions">No packed texture yet</strong></div>
+        <div class="mask-pack-preview" id="maskPackPreviewArea"><canvas id="maskPackRGBPreview" width="1" height="1" aria-label="Actual packed RGB preview" hidden></canvas><p id="maskPackEmpty" class="tile-description">Choose at least one PNG and build the texture to see the result.</p></div>
+        <div class="mask-pack-channel-previews" id="maskPackChannels" hidden><figure><canvas id="maskPackRedPreview" width="1" height="1" aria-label="Actual red mask preview"></canvas><figcaption>R · red</figcaption></figure><figure><canvas id="maskPackGreenPreview" width="1" height="1" aria-label="Actual green mask preview"></canvas><figcaption>G · green</figcaption></figure><figure><canvas id="maskPackBluePreview" width="1" height="1" aria-label="Actual blue mask preview"></canvas><figcaption>B · blue</figcaption></figure></div>
+        <p class="tile-description" id="maskPackPreviewInfo">Previews are bounded nearest-cell display samples, not resized export files.</p>
+      </div></div>
+    <p class="tile-description">Static PNG only, up to 2,048 px per side, 4 million pixels, 8 MiB per file and 24 MiB total. At least one PNG defines the dimensions. Output alpha is always 255; source bytes refer to browser-decoded pixels, not raw encoded/profiled PNG bytes. Build locally, then explicitly download the PNG or separate channel JSON.</p>
+    <div class="sprite-actions"><button type="button" class="text-button" id="maskPackCancel" hidden>Cancel build</button><button type="button" class="text-button" id="maskPackMap" disabled>↓ Channel map JSON</button><button type="button" class="text-button" id="maskPackDownload" disabled>↓ Packed PNG</button><button type="button" class="export-button" id="maskPackBuild" disabled>Build RGB texture</button></div>
+    <p id="maskPackStatus" class="tile-description" role="status" aria-live="polite">Choose a local static PNG to start.</p>
   </dialog>
   <dialog class="algorithm-compare-dialog atlas-dialog animation-import-dialog" id="animationImportDialog" aria-labelledby="animationImportTitle">
     <header class="compare-dialog-header">

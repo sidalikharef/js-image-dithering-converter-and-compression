@@ -24,6 +24,7 @@ export const TOOL_ACTIONS=Object.freeze([
   action('bayerPatternOpen','Pixel & asset tools','Build ordered Bayer pattern tile','Design exact rank/phase patterns with optional transparent background.','pattern dithering bayer coverage generate repeat'),
   action('upscaleOpen','Pixel & asset tools','Pixel-perfect upscale PNG','Replicate full processed RGBA pixels into exact integer blocks.','upscale enlarge 2x 8x pixel art','idle-preview'),
   action('outlineOpen','Pixel & asset tools','Outline sprite PNG','Add an exact silhouette outline to transparent pixels.','outline border sprite alpha','idle-preview'),
+  action('maskPackOpen','Pixel & asset tools','Pack RGB mask channels','Combine static PNG masks and constants into an opaque exact channel texture.','ORM AO roughness metallic mask RGB alpha texture pack'),
   action('texturePaddingOpen','Pixel & asset tools','Pad texture edges PNG','Copy clamp or periodic wrap borders from full processed output.','padding extrusion wrap tile texture','idle-preview'),
   action('openBatch','Batch & help','Batch workspace','Convert local images, download individual files or ZIP, and build a contact sheet from completed pairs.','batch queue zip contact sheet thumbnail proof'),
   action('shortcutsOpen','Batch & help','Keyboard shortcuts','Open the editor shortcut reference.','help keyboard commands')
