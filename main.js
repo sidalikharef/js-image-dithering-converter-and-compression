@@ -26,6 +26,7 @@ import {importPaletteText,exportPaletteText,detectPaletteFormat,PALETTE_TEXT_FOR
 import {encodeProject,decodeProject} from './src/editor/project-file.mjs';
 import {drawTiles,inspectTileSeams,seamMarks} from './src/editor/tile-inspector.mjs';
 import {validateAnimationRange,advanceAnimationFrame,animationPreviewSize} from './src/editor/sprite-animation.mjs';
+import {animationSheetCapabilities,inspectAnimationFile,planAnimationSheet,chooseAnimationColumns,buildAnimationSheet,createAnimationSheetZip} from './src/editor/animation-sheet.mjs';
 import {inspectAtlasFiles,atlasFitSettings,planSpriteAtlas,buildSpriteAtlas,createSpriteAtlasZip} from './src/editor/sprite-atlas.mjs';
 import {planSpriteSheet,createSpriteArchive,spriteContentBounds} from './src/editor/sprite-sheet.mjs';
 import {auditPreviewPalette} from './src/editor/palette-audit.mjs';
@@ -2132,6 +2133,114 @@ $('spriteExport').addEventListener('click',async()=>{
     }
   }
 });
+
+const animationImportDialog=$('animationImportDialog');
+let animationImportCapability=null,animationImportInput=null,animationImportPlan=null,animationImportResult=null,animationImportRun=null;
+function clearAnimationImportResult(){
+  animationImportResult=null;$('animationImportCanvas').width=$('animationImportCanvas').height=1;
+  $('animationImportPreviewFrame').hidden=true;$('animationImportPlaceholder').hidden=false;$('animationImportTiming').textContent='';
+}
+function animationLoopLabel(loop){
+  if(!loop?.loopKnown)return 'repeat count unknown';
+  if(loop.infinite)return 'loops forever';
+  return loop.plays+' total play'+(loop.plays===1?'':'s');
+}
+function refreshAnimationImportUI(){
+  const busy=!!animationImportRun,input=animationImportInput,capability=animationImportCapability;
+  $('animationImportCapability').textContent=capability?
+    capability.apng||capability.gif?`Browser decoder available: ${[capability.apng?'PNG/APNG':null,capability.gif?'GIF':null].filter(Boolean).join(' and ')}. Animation confirmed for each file.`:'This browser does not support APNG/GIF ImageDecoder conversion. Normal image import and other tools remain available.':
+    'Checking browser ImageDecoder support…';
+  $('animationImportAdd').disabled=busy||!capability||(!capability.apng&&!capability.gif);
+  $('animationImportClear').disabled=busy||!input;$('animationImportControls').disabled=busy||!input;
+  $('animationImportCancel').hidden=!busy;$('animationImportProgress').hidden=!busy;
+  $('animationImportSource').textContent=input?`${input.filename} · ${input.format} · ${input.width} × ${input.height} px · ${input.frameCount} frames · ${animationLoopLabel(input.loop)} · ${formatBytes(input.size)}.`:'No animation selected.';
+  animationImportPlan=null;
+  if(input){
+    try{
+      animationImportPlan=planAnimationSheet(input,Number($('animationImportColumns').value));
+      const p=animationImportPlan;
+      $('animationImportLayout').textContent=`${p.sheet.width} × ${p.sheet.height} px sheet · ${p.grid.columns} × ${p.grid.rows} cells · ${p.frames.length} frames · ${p.grid.unusedCells} unused cell${p.grid.unusedCells===1?'':'s'}.`;
+    }catch(error){$('animationImportLayout').textContent=error.message;}
+  }else $('animationImportLayout').textContent='Choose an animation to plan the sheet.';
+  $('animationImportBuild').disabled=busy||!animationImportPlan;
+  $('animationImportDownload').disabled=busy||!animationImportResult;$('animationImportZip').disabled=busy||!animationImportResult;
+}
+$('animationImportOpen').addEventListener('click',async()=>{
+  if(animationImportDialog.open)return;
+  refreshAnimationImportUI();animationImportDialog.showModal();
+  if(!animationImportCapability){animationImportCapability=await animationSheetCapabilities();refreshAnimationImportUI();}
+});
+$('animationImportClose').addEventListener('click',()=>animationImportDialog.close());
+animationImportDialog.addEventListener('close',()=>{
+  if(animationImportDialog.open)return;
+  if(animationImportRun){animationImportRun.abort('Animation converter closed.');animationImportRun=null;$('animationImportStatus').textContent='Work cancelled. Previously accepted animation retained.';refreshAnimationImportUI();}
+});
+$('animationImportAdd').addEventListener('click',()=>$('animationImportFile').click());
+$('animationImportClear').addEventListener('click',()=>{
+  if(animationImportRun)return;animationImportInput=null;clearAnimationImportResult();
+  $('animationImportStatus').textContent='Local animation and sheet result cleared.';refreshAnimationImportUI();
+});
+$('animationImportFile').addEventListener('change',async event=>{
+  const file=event.target.files[0];event.target.value='';if(!file||animationImportRun)return;
+  const controller=new AbortController();animationImportRun=controller;
+  $('animationImportProgress').value=0;$('animationImportStatus').textContent='Checking local animation structure and browser frame metadata…';refreshAnimationImportUI();
+  try{
+    const input=await inspectAnimationFile(file,{signal:controller.signal});
+    const columns=chooseAnimationColumns(input);
+    if(animationImportRun!==controller||controller.signal.aborted)return;
+    animationImportInput=input;clearAnimationImportResult();$('animationImportColumns').value=columns;$('animationImportColumns').max=input.frameCount;
+    $('animationImportStatus').textContent=`${input.format} animation confirmed. Build the sheet to extract every frame.`;
+  }catch(error){if(animationImportRun===controller)$('animationImportStatus').textContent=controller.signal.aborted?'Animation check cancelled.':error.message;}
+  finally{if(animationImportRun===controller){animationImportRun=null;refreshAnimationImportUI();}}
+});
+$('animationImportColumns').addEventListener('input',()=>{if(!animationImportRun){clearAnimationImportResult();refreshAnimationImportUI();$('animationImportStatus').textContent='Layout updated. Build the sheet to preview it.';}});
+$('animationImportFit').addEventListener('click',()=>{
+  if(animationImportRun||!animationImportInput)return;
+  $('animationImportColumns').value=chooseAnimationColumns(animationImportInput);clearAnimationImportResult();refreshAnimationImportUI();
+});
+$('animationImportCancel').addEventListener('click',()=>animationImportRun?.abort('Cancelled by user.'));
+$('animationImportBuild').addEventListener('click',async()=>{
+  if(animationImportRun||!animationImportPlan||!animationImportInput)return;
+  const input=animationImportInput,columns=animationImportPlan.grid.columns,controller=new AbortController();animationImportRun=controller;
+  clearAnimationImportResult();$('animationImportProgress').value=0;$('animationImportStatus').textContent='Decoding the animation frames locally…';refreshAnimationImportUI();
+  let built;
+  try{
+    built=await buildAnimationSheet(input,columns,{signal:controller.signal,onProgress:({stage,completed,total})=>{
+      if(animationImportRun!==controller||controller.signal.aborted)return;
+      $('animationImportProgress').value=completed/total;
+      $('animationImportStatus').textContent=stage==='drawing'?`Extracting full frame ${completed} / ${total}…`:'Encoding transparent PNG sheet…';
+    }});
+    if(animationImportRun!==controller||controller.signal.aborted)return;
+    const preview=$('animationImportCanvas'),scale=Math.min(16,512/built.canvas.width,512/built.canvas.height);
+    preview.width=Math.max(1,Math.round(built.canvas.width*scale));preview.height=Math.max(1,Math.round(built.canvas.height*scale));
+    const context=preview.getContext('2d');context.imageSmoothingEnabled=false;context.drawImage(built.canvas,0,0,preview.width,preview.height);
+    $('animationImportPreviewFrame').style.setProperty('--preview-width',preview.width+'px');
+    $('animationImportPreviewFrame').style.setProperty('--preview-ratio',String(preview.width/preview.height));
+    $('animationImportPreviewFrame').hidden=false;$('animationImportPlaceholder').hidden=true;
+    animationImportResult={blob:built.blob,manifest:built.manifest};
+    const durations=built.manifest.frames.map(frame=>frame.durationMicroseconds),known=durations.filter(v=>v!==null);
+    const millis=value=>new Intl.NumberFormat('en-US',{maximumFractionDigits:3}).format(value/1000)+' ms';
+    $('animationImportTiming').textContent=known.length===durations.length?`Browser timing: ${millis(Math.min(...known))}–${millis(Math.max(...known))} per frame · ${millis(known.reduce((sum,v)=>sum+v,0))} total · ${animationLoopLabel(built.manifest.timing)}.`:
+      `Browser timing: ${known.length}/${durations.length} frame durations reported; missing durations are null in JSON · ${animationLoopLabel(built.manifest.timing)}.`;
+    $('animationImportStatus').textContent=`Sheet ready · ${formatBytes(built.blob.size)} PNG · exact full-frame placement.`;
+  }catch(error){if(animationImportRun===controller)$('animationImportStatus').textContent=controller.signal.aborted?'Animation sheet cancelled.':error.message;}
+  finally{if(built?.canvas)built.canvas.width=built.canvas.height=1;if(animationImportRun===controller){animationImportRun=null;refreshAnimationImportUI();}}
+});
+$('animationImportDownload').addEventListener('click',()=>{if(!animationImportRun&&animationImportResult)downloadBlob(animationImportResult.blob,'animation-sheet.png');});
+$('animationImportZip').addEventListener('click',async()=>{
+  if(animationImportRun||!animationImportResult)return;
+  const result=animationImportResult,controller=new AbortController();animationImportRun=controller;
+  $('animationImportProgress').value=0;$('animationImportStatus').textContent='Creating animation sheet ZIP…';refreshAnimationImportUI();
+  try{
+    const zip=await createAnimationSheetZip(result.blob,result.manifest,{signal:controller.signal,onProgress:({completed,total})=>{
+      if(animationImportRun===controller&&!controller.signal.aborted)$('animationImportProgress').value=completed/total;
+    }});
+    if(animationImportRun!==controller||controller.signal.aborted)return;
+    downloadBlob(zip,'ditherrune-animation-sheet.zip');$('animationImportStatus').textContent=`Animation ZIP ready · ${formatBytes(zip.size)} · animation-sheet.png + animation.json.`;
+  }catch(error){if(animationImportRun===controller)$('animationImportStatus').textContent=controller.signal.aborted?'Animation ZIP cancelled. PNG remains ready.':error.message;}
+  finally{if(animationImportRun===controller){animationImportRun=null;refreshAnimationImportUI();}}
+});
+window.addEventListener('pagehide',()=>{animationImportRun?.abort('Page closing.');animationImportRun=null;animationImportInput=null;clearAnimationImportResult();});
 
 const atlasDialog=$('atlasDialog');
 const atlasInputIds=['atlasCellWidth','atlasCellHeight','atlasColumns','atlasGap','atlasPadding','atlasAlignment'];

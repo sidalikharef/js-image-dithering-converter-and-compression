@@ -15,6 +15,7 @@ for (const [name, url] of [['playground','/dist/playground/?sample=1'],['pages',
     expect(cached.some(url=>url.endsWith('/src/editor/sprite-animation.mjs'))).toBeTruthy();
     expect(cached.some(url=>url.endsWith('/src/export/animated-png.mjs'))).toBeTruthy();
     expect(cached.some(url=>url.endsWith('/src/editor/sprite-atlas.mjs'))).toBeTruthy();
+    expect(cached.some(url=>url.endsWith('/src/editor/animation-sheet.mjs'))).toBeTruthy();
     expect(cached.some(url=>url.includes('/screenshots/'))).toBeFalsy();
     await context.setOffline(true);
     await page.reload();
@@ -73,6 +74,24 @@ for (const [name, url] of [['playground','/dist/playground/?sample=1'],['pages',
         if(zip.subarray(offset+30,offset+30+n).toString()==='atlas.json')manifest=JSON.parse(zip.subarray(start,start+size).toString());offset=start+size;}
       expect(manifest.type).toBe('ditherrune-fixed-cell-atlas');expect(manifest.sprites).toHaveLength(2);expect(manifest.atlas).toEqual({filename:'atlas.png',width:16,height:8});
       await page.locator('#atlasClose').click();
+      await page.locator('#animationImportOpen').click();
+      await page.locator('#animationImportFile').setInputFiles('tests/fixtures/animations/original-alpha.apng');
+      await expect(page.locator('#animationImportStatus')).toContainText('APNG animation confirmed');
+      await page.locator('#animationImportBuild').click();
+      await expect(page.locator('#animationImportStatus')).toContainText('Sheet ready');
+      const animationEvent=page.waitForEvent('download');await page.locator('#animationImportZip').click();
+      const animationFile=await animationEvent;
+      expect(animationFile.suggestedFilename()).toBe('ditherrune-animation-sheet.zip');
+      const animationZip=readFileSync(await animationFile.path());let animationOffset=0,animationManifest;
+      while(animationZip.readUInt32LE(animationOffset)===0x04034b50){
+        const size=animationZip.readUInt32LE(animationOffset+18),n=animationZip.readUInt16LE(animationOffset+26),extra=animationZip.readUInt16LE(animationOffset+28),start=animationOffset+30+n+extra;
+        if(animationZip.subarray(animationOffset+30,animationOffset+30+n).toString()==='animation.json')animationManifest=JSON.parse(animationZip.subarray(start,start+size).toString());
+        animationOffset=start+size;
+      }
+      expect(animationManifest.type).toBe('ditherrune-animation-sheet');
+      expect(animationManifest.sheet).toEqual({filename:'animation-sheet.png',width:16,height:12});
+      expect(animationManifest.frames.map(frame=>frame.durationMicroseconds)).toEqual([125000,250000,500000]);
+      await page.locator('#animationImportClose').click();
       await expect(page.locator('#sourceName')).toContainText('private-local-test.png');
     }
     await page.locator('#tileInspectorOpen').click();
