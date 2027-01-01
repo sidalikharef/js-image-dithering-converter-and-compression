@@ -1,3 +1,4 @@
+import {execFileSync} from 'node:child_process';
 import {expect,test,type BrowserContext} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {resolve,extname} from 'node:path';
@@ -6,7 +7,7 @@ const landingOrigin='https://ditherrune.sidalikharef.cc';
 const playgroundOrigin='https://ditherrune-playground.sidalikharef.cc';
 const oldLanding='https://ditterlab.sidalikharef.cc';
 const oldPlayground='https://ditterlab-playground.sidalikharef.cc';
-const types:Record<string,string>={'.html':'text/html','.css':'text/css','.js':'application/javascript','.mjs':'application/javascript','.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml'};
+const types:Record<string,string>={'.html':'text/html','.css':'text/css','.js':'application/javascript','.mjs':'application/javascript','.json':'application/json','.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml'};
 // Serve the two production fixture hostnames from the built roots. No live DNS/TLS access.
 async function serveBuiltHosts(context:BrowserContext){
  await context.route('https://*.sidalik*ref.cc/**',async route=>{
@@ -70,4 +71,19 @@ test('Pages built fallback supports a nested repository path',async({page})=>{
  await expect(page.locator('#status')).toContainText('Preview ready');
  await page.getByRole('link',{name:'DitherRune home'}).click();
  await expect(page).toHaveURL(/\/dist\/pages\/$/);
+});
+
+test('built roots serve the exact clean checkout revision-only marker and do not cache it offline',async({request,page,context})=>{
+  const git=(args:string[])=>execFileSync('git',args,{encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim();
+  let revision:string|null=null;
+  try{if(!git(['status','--porcelain','--untracked-files=all']))revision=git(['rev-parse','--verify','HEAD']);}catch{}
+  const expected=JSON.stringify({revision})+'\n';
+  for(const root of ['landing','playground','pages']){
+    const response=await request.get('/dist/'+root+'/release.json');expect(response.ok()).toBe(true);expect(await response.text()).toBe(expected);expect(response.headers()['content-type']).toContain('application/json');
+    const worker=await request.get('/dist/'+root+'/service-worker.js');expect(worker.ok()).toBe(true);expect(await worker.text()).not.toContain('"path":"release.json"');
+  }
+  await serveBuiltHosts(context);
+  for(const host of [landingOrigin,playgroundOrigin]){
+    const response=await page.goto(host+'/release.json');expect(response?.ok()).toBe(true);expect(await response!.text()).toBe(expected);
+  }
 });
