@@ -960,9 +960,10 @@
             <div class="control"><label for="animationStart">First frame</label><input id="animationStart" type="number" min="1" step="1" value="1" inputmode="numeric" /></div>
             <div class="control"><label for="animationEnd">Last frame</label><input id="animationEnd" type="number" min="1" step="1" value="1" inputmode="numeric" /></div>
             <div class="control"><label for="animationFps">Speed <output id="animationFpsLabel">8 fps</output></label><input id="animationFps" type="range" min="1" max="24" step="1" value="8" /></div>
+            <div class="control"><label for="animationOrder">Playback order</label><select id="animationOrder"><option value="forward">Forward</option><option value="reverse">Reverse</option><option value="ping-pong">Ping-pong</option></select></div>
             <label class="animation-loop"><input id="animationLoop" type="checkbox" checked /> Loop range</label>
           </div>
-          <div class="control animation-seek"><label for="animationSeek">Frame position</label><input id="animationSeek" type="range" min="1" max="1" value="1" step="1" /></div>
+          <div class="control animation-seek"><label for="animationSeek" id="animationSeekLabel">Frame position</label><input id="animationSeek" type="range" min="1" max="1" value="1" step="1" /></div>
           <div class="animation-buttons">
             <button class="text-button" id="animationPrevious" type="button" aria-label="Previous frame">← Previous</button>
             <button class="export-button" id="animationPlay" type="button" aria-pressed="false">▶ Play</button>
@@ -981,7 +982,7 @@
       </div>
       <section class="sprite-apng-options" aria-labelledby="apngTitle">
         <h3 id="apngTitle">Animated PNG</h3>
-        <p class="tile-description">Export the selected full-resolution frame range at its current FPS with exact RGBA transparency. This is a separate file; the PNG frame ZIP and trim choice are unchanged.</p>
+        <p class="tile-description">Export the selected full-resolution playback sequence at its current FPS with exact RGBA transparency. Ping-pong runs forward then backward through interior frames, without duplicating endpoints. This is a separate file; the PNG frame ZIP and trim choice are unchanged.</p>
         <div class="apng-controls">
           <div class="control"><label for="apngPlays">Number of plays (0 = forever)</label><input id="apngPlays" type="number" min="0" max="99" step="1" value="1" inputmode="numeric" /></div>
           <button class="export-button" id="apngExport" type="button" disabled>↓ Animated PNG (APNG)</button>

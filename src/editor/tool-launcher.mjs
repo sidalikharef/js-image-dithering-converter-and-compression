@@ -18,7 +18,7 @@ export const TOOL_ACTIONS=Object.freeze([
   action('paletteTextureOpen','Color studio','Export palette texture PNG','Make an exact ordered color strip/grid with coordinate JSON.','palette lookup swatch texture'),
   action('paletteAuditOpen','Color studio','Audit palette usage','Measure preview or full output RGB/alpha and indexed eligibility.','colors counts rgba recolor indexed audit','preview'),
   action('tileInspectorOpen','Pixel & asset tools','Inspect repeating tile','Review exact preview opposite-edge mismatches and repeated tiles.','seam diagnostic tile texture repeat','preview'),
-  action('spriteOpen','Pixel & asset tools','Slice sprite sheet','Extract complete frames, preview playback, export ZIP or APNG, and set separate frame pivots and collision rectangles.','sprite animation trim frame fps pivot anchor coordinates metadata hitbox collision rectangle','idle-preview'),
+  action('spriteOpen','Pixel & asset tools','Slice sprite sheet','Extract complete frames, preview playback, export ZIP or APNG, and set separate frame pivots and collision rectangles.','sprite animation reverse ping-pong trim frame fps pivot anchor coordinates metadata hitbox collision rectangle','idle-preview'),
   action('animationImportOpen','Pixel & asset tools','Animation to sprite sheet','Extract local APNG/GIF frames where browser decoding is supported.','gif apng animation import'),
   action('atlasOpen','Pixel & asset tools','Build sprite atlas','Assemble local PNGs into a fixed-cell atlas and layout manifest.','pack sprites png atlas'),
   action('bayerPatternOpen','Pixel & asset tools','Build ordered Bayer pattern tile','Design exact rank/phase patterns with optional transparent background.','pattern dithering bayer coverage generate repeat'),

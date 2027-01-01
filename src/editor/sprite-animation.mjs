@@ -29,3 +29,22 @@ export function animationPreviewSize(width,height,maxEdge=256) {
   const scale=Math.min(1,maxEdge/width,maxEdge/height);
   return {width:Math.max(1,Math.round(width*scale)),height:Math.max(1,Math.round(height*scale)),reduced:scale<1};
 }
+// Explicit playback order over the original complete row-major range.
+// Ping-pong uses forward then the interior backwards; turnaround and cycle
+// endpoints are not duplicated. A finite cycle ends at its last interior
+// frame, and returning to the first occurs only with the next cycle.
+export const SPRITE_PLAYBACK_ORDERS=Object.freeze(['forward','reverse','ping-pong']);
+export function spritePlaybackSequence(count,{start=1,end=count,order='forward'}={}){
+  const range=validateAnimationRange(count,{start,end});
+  if(!SPRITE_PLAYBACK_ORDERS.includes(order))throw new RangeError('Choose forward, reverse, or ping-pong playback.');
+  const frames=Array.from({length:range.end-range.start+1},(_,i)=>range.start+i);
+  if(order==='reverse')frames.reverse();
+  else if(order==='ping-pong')frames.push(...frames.slice(1,-1).reverse());
+  return frames;
+}
+export function advancePlaybackPosition(position,length,loop,steps=1){
+  if(!Number.isSafeInteger(length)||length<1||length>1022||!Number.isSafeInteger(position)||position<0||position>=length||
+    typeof loop!=='boolean'||!Number.isSafeInteger(steps)||steps<0)throw new RangeError('Invalid playback sequence position.');
+  if(loop)return {position:(position+(steps%length))%length,finished:false};
+  return {position:position+Math.min(steps,length-1-position),finished:steps>=length-1-position};
+}

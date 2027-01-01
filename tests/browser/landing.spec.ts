@@ -71,7 +71,7 @@ test('built landing showcases genuine current workflows and fits desktop/mobile 
     await expect(image).toHaveCount(1);await image.scrollIntoViewIfNeeded();
     await expect.poll(()=>image.evaluate((el:HTMLImageElement)=>el.complete&&el.naturalWidth>0)).toBe(true);
   }
-  for(const name of ['sprite-trim.webp','palette-audit-mobile.webp','batch-showcase-mobile.webp']){
+  for(const name of ['sprite-trim.webp','sprite-order.webp','palette-audit-mobile.webp','batch-showcase-mobile.webp']){
     const link=page.locator('a[href="assets/screenshots/'+name+'"]');
     await expect(link).toHaveCount(1);
     const response=await request.get(new URL((await link.getAttribute('href'))!,page.url()).href);
@@ -87,7 +87,7 @@ test('built landing showcases genuine current workflows and fits desktop/mobile 
   await expect(page.locator('.studio-library-grid figure')).toHaveCount(14);
   await expect(page.locator('.studio-library-grid')).toContainText('not whole-artwork accessibility');
   await expect(page.locator('.studio-library-grid')).toContainText('not final encoded images');
-  await expect(page.locator('#features')).toContainText('1–24 fps');
+  await expect(page.locator('#features')).toContainText('1–24 fps');await expect(page.locator('#features')).toContainText('forward, reverse or ping-pong');
   await expect(page.locator('#features')).toContainText('reconstructable offsets');
   await expect(page.locator('#features')).toContainText('lossless animated PNG');
   await expect(page.locator('#features')).toContainText('Assemble static PNGs');

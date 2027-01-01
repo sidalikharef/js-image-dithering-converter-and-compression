@@ -72,7 +72,7 @@ option for consumers that expect full-size frame PNGs.
 
 ## Optional: animated PNG (APNG)
 
-Choose a valid contiguous range in **Animation preview** and select 1–24 fps.
+Choose a valid contiguous range and explicit forward/reverse/ping-pong playback order in **Animation preview**, then select 1–24 fps.
 Choose the separate **Number of plays** (1 plays once, 2 plays twice, 0 loops
 forever, maximum 99 finite plays). Press **Animated PNG (APNG)** to export a
 separate `-animation.png` file. This does not autoplay the editor or modify the
@@ -113,3 +113,10 @@ Open **Frame collision rectangles** in the Sprite sheet tool after selecting a v
 Coordinates use **zero-based integer pixel edges** in the original untrimmed complete frame with top-left origin. A hitbox `(x, y, width, height)` covers pixel columns `x` through `x + width − 1` and rows `y` through `y + height − 1`; right/bottom edges are exclusive, width/height ≥ 1, x/y ≥ 0 and rectangle fully inside the cell. `null` denotes no hitbox, and an explicit null override remains distinct from shared None or full-frame default.
 
 Explicitly download `*-sprite-hitboxes.json`. The engine-neutral file has `schemaVersion: 1`, `scope: sprite-complete-frame-hitboxes`, coordinate/order descriptions, original sheet and grid geometry, `sharedPreset`, `sharedHitbox` (rectangle or null), `overrideCount`, and an entry for each complete row-major frame (max 512). Frame indices are zero-based and display numbers one-based. Each frame has its filename, row/column and original sheet `rect`, the frame-relative `hitbox` or null, absolute `sheetHitbox` or null (add frame rectangle origin; width/height unchanged), and an `overridden` flag. These coordinates do not refer to a trimmed crop. If using trim v2, use its separate original-content offset to translate rectangles for your own engine. The existing complete-frame PNG ZIP v1, optional trim v2, APNG and separate pivot JSON are unchanged by hitbox edits.
+
+
+## Explicit playback order
+
+The selected complete-frame range defaults to forward, with the original APNG filename and byte mapping unchanged. Reverse starts at the last selected frame and walks backwards. Ping-pong emits the full forward range then the interior in reverse (for frames 1–4: 1, 2, 3, 4, 3, 2). Endpoints are not duplicated: the next loop begins at frame 1; a finite one-cycle preview ends at frame 2. One- and two-frame ranges naturally have no repeated interior. The visible sequence position identifies duplicated original frames; previous/next/scrub navigate that sequence. Playback remains silent, explicit, and pauses on export/close/invalidation.
+
+APNG uses the selected sequence and actual encoded count (2–256, including repeated interior frames, existing pixel/byte bounds), selected FPS and explicit number of plays. Forward retains the existing `-animation.png` filename; reverse and ping-pong use distinct suffixes. The complete-frame PNG ZIP, trim v2 offsets, pivot JSON and collision rectangles continue to use original row-major complete-frame geometry; playback order does not mutate those exports.

@@ -43,7 +43,7 @@ import {createSessionStore} from './src/editor/session.mjs';
 import {importPaletteText,exportPaletteText,detectPaletteFormat,PALETTE_TEXT_FORMATS,MAX_PALETTE_TEXT_BYTES} from './src/engine/palettes/interchange.mjs';
 import {encodeProject,decodeProject} from './src/editor/project-file.mjs';
 import {drawTiles,inspectTileSeams,seamMarks} from './src/editor/tile-inspector.mjs';
-import {validateAnimationRange,advanceAnimationFrame,animationPreviewSize} from './src/editor/sprite-animation.mjs';
+import {validateAnimationRange,spritePlaybackSequence,advancePlaybackPosition,animationPreviewSize} from './src/editor/sprite-animation.mjs';
 import {animationSheetCapabilities,inspectAnimationFile,planAnimationSheet,chooseAnimationColumns,buildAnimationSheet,createAnimationSheetZip} from './src/editor/animation-sheet.mjs';
 import {inspectAtlasFiles,atlasFitSettings,planSpriteAtlas,buildSpriteAtlas,createSpriteAtlasZip} from './src/editor/sprite-atlas.mjs';
 import {planSpriteSheet,createSpriteArchive,spriteContentBounds} from './src/editor/sprite-sheet.mjs';
@@ -3174,7 +3174,7 @@ $('spriteHitboxExport').addEventListener('click',()=>{
     $('spriteHitboxStatus').textContent=`Exported separate hitboxes JSON for ${report.frames.length} complete frames. Sprite images and pivots unchanged.`;
   }catch(error){$('spriteHitboxStatus').textContent=error.message;}
 });
-let animationRange=null,animationFrame=1,animationRaf=null,animationTime=null;
+let animationRange=null,animationFrame=1,animationRaf=null,animationTime=null,animationSequence=[],animationSequenceIndex=0;
 const animatedPngSupported=supportsAnimatedPNG();
 function getApngSettings(){
   if(!animatedPngSupported)throw new Error('Animated PNG export is unavailable in this browser. Use PNG frames + JSON instead.');
@@ -3182,13 +3182,13 @@ function getApngSettings(){
   const plays=$('apngPlays').value.trim();
   if(!plays)throw new Error('Enter 0 for forever or 1–99 plays.');
   return validateAnimatedPNG({width:spritePlan.frameWidth,height:spritePlan.frameHeight,
-    frameCount:animationRange.end-animationRange.start+1,fps:animationRange.fps,plays:Number(plays)});
+    frameCount:animationSequence.length,fps:animationRange.fps,plays:Number(plays)});
 }
 function updateApngControls(){
   let message,enabled=false;
   try{
     const settings=getApngSettings();
-    message=`Frames ${animationRange.start}–${animationRange.end} · ${settings.frameCount} frames · ${settings.width} × ${settings.height} px · ${settings.fps} fps · ${settings.plays===0?'plays forever':settings.plays+' play'+(settings.plays===1?'':'s')}.`;
+    message=`Frames ${animationRange.start}–${animationRange.end} · ${animationRange.order==='forward'?'':animationRange.order+' · ' }${settings.frameCount} frames · ${settings.width} × ${settings.height} px · ${settings.fps} fps · ${settings.plays===0?'plays forever':settings.plays+' play'+(settings.plays===1?'':'s')}.`;
     enabled=!spriteRun;
   }catch(error){message=error.message;}
   if($('apngSummary').textContent!==message)$('apngSummary').textContent=message;
@@ -3199,7 +3199,7 @@ $('apngExport').addEventListener('click',async()=>{
   if(spriteRun)return;
   let settings;
   try{settings=getApngSettings();}catch(error){$('apngStatus').textContent=error.message;return;}
-  const sheet=spriteSheet,plan=spritePlan,start=animationRange.start,controller=new AbortController();
+  const sheet=spriteSheet,plan=spritePlan,sequence=[...animationSequence],order=animationRange.order,controller=new AbortController();
   stopSpriteAnimation('Preview paused for animated PNG export.');
   spriteRun=controller;
   $('spriteControls').disabled=true;$('spriteAnimationControls').disabled=true;$('spriteExport').disabled=true;
@@ -3211,7 +3211,7 @@ $('apngExport').addEventListener('click',async()=>{
     const context=sheet.getContext('2d');
     if(!context)throw new Error('Could not read full-resolution sprite pixels.');
     const blob=await encodeAnimatedPNG(settings,{signal:controller.signal,readFrame:index=>{
-      const frame=plan.frames[start-1+index];
+      const frame=plan.frames[sequence[index]-1];
       return context.getImageData(frame.x,frame.y,frame.width,frame.height);
     },onProgress:({completed,total})=>{
       if(spriteRun!==controller||controller.signal.aborted)return;
@@ -3219,7 +3219,7 @@ $('apngExport').addEventListener('click',async()=>{
       $('spriteStatus').textContent=`Encoding animated PNG · ${completed}/${total}`;
     }});
     if(spriteRun!==controller||controller.signal.aborted)return;
-    downloadBlob(blob,safeOutputFilename(spriteName,'png',new Set(),{suffix:'-animation'}));
+    downloadBlob(blob,safeOutputFilename(spriteName,'png',new Set(),{suffix:order==='forward'?'-animation':'-animation-'+order}));
     $('apngStatus').textContent=`Last APNG export: ${settings.frameCount} frames · ${settings.fps} fps · ${formatBytes(blob.size)}.`;
     $('spriteStatus').textContent='Animated PNG exported.';
   }catch(error){
@@ -3258,16 +3258,16 @@ $('spriteTrimInspect').addEventListener('click',()=>{
   }catch(error){clearSpriteTrimInfo();$('spriteTrimInfo').textContent=error.message;}
 });
 
-const animationInputIds=['animationStart','animationEnd','animationFps','animationLoop'];
+const animationInputIds=['animationStart','animationEnd','animationFps','animationLoop','animationOrder'];
 
 function updateAnimationButtons() {
-  const playing=animationRaf!==null,ready=!!animationRange&&!!spritePlan&&!!spriteSheet&&!spriteRun;
+  const playing=animationRaf!==null,ready=!!animationRange&&animationSequence.length>0&&!!spritePlan&&!!spriteSheet&&!spriteRun;
   $('animationPlay').textContent=playing?'Ⅱ Pause':'▶ Play';
   $('animationPlay').setAttribute('aria-pressed',String(playing));
-  $('animationPlay').disabled=!ready||animationRange.start===animationRange.end;
-  $('animationPrevious').disabled=!ready||animationFrame<=animationRange.start;
-  $('animationNext').disabled=!ready||animationFrame>=animationRange.end;
-  $('animationSeek').disabled=!ready||animationRange.start===animationRange.end;
+  $('animationPlay').disabled=!ready||animationSequence.length<=1;
+  $('animationPrevious').disabled=!ready||animationSequenceIndex<=0;
+  $('animationNext').disabled=!ready||animationSequenceIndex>=animationSequence.length-1;
+  $('animationSeek').disabled=!ready||animationSequence.length<=1;
   $('spriteTrimInspect').disabled=!ready;
   updateApngControls();
   updateSpritePivotAvailability();
@@ -3281,7 +3281,7 @@ function stopSpriteAnimation(message) {
 }
 function resetSpriteAnimation() {
   stopSpriteAnimation();
-  animationRange=null;animationFrame=1;clearSpriteTrimInfo();
+  animationRange=null;animationFrame=1;animationSequence=[];animationSequenceIndex=0;clearSpriteTrimInfo();
   $('spriteAnimationControls').disabled=true;
   $('animationCanvas').width=$('animationCanvas').height=1;
   $('animationPosition').textContent='Frame —';
@@ -3290,7 +3290,8 @@ function resetSpriteAnimation() {
   updateAnimationButtons();
 }
 function drawAnimationFrame() {
-  if(!spritePlan||!spriteSheet||!animationRange)return;
+  if(!spritePlan||!spriteSheet||!animationRange||!animationSequence.length)return;
+  animationFrame=animationSequence[animationSequenceIndex];
   const frame=spritePlan.frames[animationFrame-1];
   if(!frame)return;
   const canvas=$('animationCanvas'),size=animationPreviewSize(frame.width,frame.height);
@@ -3300,35 +3301,42 @@ function drawAnimationFrame() {
   context.imageSmoothingEnabled=false;
   context.clearRect(0,0,canvas.width,canvas.height);
   context.drawImage(spriteSheet,frame.x,frame.y,frame.width,frame.height,0,0,canvas.width,canvas.height);
-  $('animationPosition').textContent=`Frame ${animationFrame} / ${spritePlan.count} · row ${frame.row+1}, column ${frame.column+1}`;
+  $('animationPosition').textContent=`Frame ${animationFrame} / ${spritePlan.count} · row ${frame.row+1}, column ${frame.column+1}${animationRange.order==='forward'?'':' · sequence '+(animationSequenceIndex+1)+'/'+animationSequence.length}`;
   $('animationDimensions').textContent=`${frame.width} × ${frame.height} px${size.reduced?' · reduced for preview':''}`;
-  $('animationSeek').value=animationFrame;
+  $('animationSeek').value=animationRange.order==='forward'?animationFrame:animationSequenceIndex+1;
   if($('spriteTrimInfo').dataset.frame&&Number($('spriteTrimInfo').dataset.frame)!==animationFrame)clearSpriteTrimInfo();
   $('animationCanvas').setAttribute('aria-label',`Sprite frame ${animationFrame} of ${spritePlan.count}`);
   updateAnimationButtons();
 }
-function readSpriteAnimationRange({reset=false}={}) {
+function readSpriteAnimationRange({reset=false,resetOrder=false}={}) {
   stopSpriteAnimation();
   if(!spritePlan||!spriteSheet){resetSpriteAnimation();return;}
   const count=spritePlan.count;
   if(reset){
     $('animationStart').value=1;$('animationEnd').value=count;
     for(const id of ['animationStart','animationEnd','animationSeek'])$(id).max=count;
-    animationFrame=1;
+    animationFrame=1;animationSequenceIndex=0;
   }
   $('spriteAnimationControls').disabled=!!spriteRun;
   $('animationFpsLabel').textContent=$('animationFps').value+' fps';
   try {
-    animationRange=validateAnimationRange(count,{
+    const previous=animationSequence,previousIndex=animationSequenceIndex,previousFrame=animationFrame;
+    animationRange={...validateAnimationRange(count,{
       start:Number($('animationStart').value),end:Number($('animationEnd').value),
       fps:Number($('animationFps').value),loop:$('animationLoop').checked
-    });
-    animationFrame=Math.max(animationRange.start,Math.min(animationRange.end,animationFrame));
-    $('animationSeek').min=animationRange.start;$('animationSeek').max=animationRange.end;
-    $('animationStatus').textContent=animationRange.start===animationRange.end?'Single frame selected.':'Ready. Play a silent preview or step through frames.';
+    }),order:$('animationOrder').value};
+    animationSequence=spritePlaybackSequence(count,animationRange);
+    if(reset||resetOrder)animationSequenceIndex=0;
+    else if(previous.length===animationSequence.length&&previous.every((v,i)=>v===animationSequence[i]))animationSequenceIndex=Math.min(previousIndex,animationSequence.length-1);
+    else if(animationSequence.includes(previousFrame))animationSequenceIndex=animationSequence.indexOf(previousFrame);
+    else animationSequenceIndex=animationRange.order==='forward'?Math.max(0,Math.min(animationSequence.length-1,previousFrame-animationRange.start)):0;
+    const forward=animationRange.order==='forward';
+    $('animationSeekLabel').textContent=forward?'Frame position':'Sequence position';
+    $('animationSeek').min=forward?animationRange.start:1;$('animationSeek').max=forward?animationRange.end:animationSequence.length;
+    $('animationStatus').textContent=animationSequence.length===1?'Single frame selected.':animationRange.order==='ping-pong'?'Ready. Play forward then backward through interior frames; endpoints occur once per cycle.':'Ready. Play a silent preview or step through frames.';
     drawAnimationFrame();
   }catch(error){
-    animationRange=null;clearSpriteTrimInfo();
+    animationRange=null;animationSequence=[];animationSequenceIndex=0;clearSpriteTrimInfo();
     $('animationCanvas').width=$('animationCanvas').height=1;
     $('animationPosition').textContent='Frame —';$('animationDimensions').textContent='';
     $('animationStatus').textContent=error.message;updateAnimationButtons();
@@ -3343,28 +3351,28 @@ function stepSpriteAnimation(timestamp) {
   const steps=Math.floor((timestamp-animationTime)/interval);
   if(steps>0){
     animationTime+=steps*interval;
-    const next=advanceAnimationFrame(animationFrame,animationRange,steps);
-    animationFrame=next.frame;drawAnimationFrame();
+    const next=advancePlaybackPosition(animationSequenceIndex,animationSequence.length,animationRange.loop,steps);
+    animationSequenceIndex=next.position;drawAnimationFrame();
     if(next.finished){stopSpriteAnimation('Playback finished.');return;}
   }
   animationRaf=requestAnimationFrame(stepSpriteAnimation);
 }
 $('animationPlay').addEventListener('click',()=>{
   if(animationRaf!==null){stopSpriteAnimation('Preview paused.');return;}
-  if(!animationRange||!spritePlan||!spriteSheet||spriteRun||animationRange.start===animationRange.end)return;
-  if(!animationRange.loop&&animationFrame===animationRange.end)animationFrame=animationRange.start;
+  if(!animationRange||!spritePlan||!spriteSheet||spriteRun||animationSequence.length<=1)return;
+  if(!animationRange.loop&&animationSequenceIndex===animationSequence.length-1)animationSequenceIndex=0;
   animationTime=null;animationRaf=requestAnimationFrame(stepSpriteAnimation);
   $('animationStatus').textContent='Playing silent preview.';drawAnimationFrame();
 });
-function seekSpriteAnimation(frame) {
+function seekSpriteAnimation(position) {
   if(!animationRange||spriteRun)return;
   stopSpriteAnimation('Preview paused.');
-  animationFrame=Math.max(animationRange.start,Math.min(animationRange.end,frame));drawAnimationFrame();
+  animationSequenceIndex=Math.max(0,Math.min(animationSequence.length-1,position));drawAnimationFrame();
 }
-$('animationPrevious').addEventListener('click',()=>seekSpriteAnimation(animationFrame-1));
-$('animationNext').addEventListener('click',()=>seekSpriteAnimation(animationFrame+1));
-$('animationSeek').addEventListener('input',()=>seekSpriteAnimation(Number($('animationSeek').value)));
-for(const id of animationInputIds)$(id).addEventListener('input',()=>readSpriteAnimationRange());
+$('animationPrevious').addEventListener('click',()=>seekSpriteAnimation(animationSequenceIndex-1));
+$('animationNext').addEventListener('click',()=>seekSpriteAnimation(animationSequenceIndex+1));
+$('animationSeek').addEventListener('input',()=>{if(animationRange)seekSpriteAnimation(Number($('animationSeek').value)-(animationRange.order==='forward'?animationRange.start:1));});
+for(const id of animationInputIds)$(id).addEventListener('input',()=>readSpriteAnimationRange({resetOrder:id==='animationOrder'}));
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&animationRaf!==null)stopSpriteAnimation('Preview paused.');});
 window.addEventListener('pagehide',()=>stopSpriteAnimation());
 
@@ -3421,7 +3429,7 @@ $('spriteOpen').addEventListener('click',async()=>{
   if(!source||spriteDialog.open||spriteRun)return;
   if(activeExportController){$('status').textContent='Finish the current image export before opening the sprite sheet.';return;}
   resetSpritePreview();
-  $('animationFps').value=8;$('animationFpsLabel').textContent='8 fps';$('animationLoop').checked=true;
+  $('animationFps').value=8;$('animationFpsLabel').textContent='8 fps';$('animationLoop').checked=true;$('animationOrder').value='forward';
   $('spriteTrim').checked=false;updateSpriteTrimChoice();
   $('apngPlays').value=1;$('apngStatus').textContent='';updateApngControls();
   spriteName=sourceName;
