@@ -32,6 +32,19 @@ Every decoded local RGBA pixel becomes an exact N×N block, including low and ze
 
 Choose an integer factor 2 through 8. The enlarged output must fit the CLI's stricter 4 MP and 8,192 px-per-side limits **before** allocating the destination; the editor's separate browser upscale has a different limit. The default filename is input.upscaled-Nx.png; use the existing -o or --output-dir rules and exclusive publication to preserve existing files. Source regular-file/32 MiB/4 MP/8,192 px/64-file decoder limits still apply. Incompatible dithering, format, palette and audit options are rejected instead of silently changing the result. Independent failures return nonzero without preventing valid siblings.
 
+## Exact selective indexed color replacement
+
+For an existing indexed-compatible asset, replace one exact, visible RGB value without re-dithering or changing any alpha/nonmatching bytes:
+
+    node tools/ditherrune-cli.mjs --recolor '#FF0000' --replace-with '#123456' sprite.png
+    node tools/ditherrune-cli.mjs --recolor '#FF0000' --replace-with '#123456' -o sprite-blue.png sprite.png
+
+Quote six-digit hex values, and choose different source and target colors. The CLI measures the original decoded local PNG itself and requires that the exact selected RGB exists on at least one visible pixel. The original must already have at most 256 distinct RGBA entries and 4 MP, even when the replacement might merge colors. A fully transparent match is not replaced. Every alpha byte, unmatched RGB and hidden RGB under alpha zero is retained exactly, including very low alpha. Output is always a separate lossless indexed PNG (type 3), not a Canvas recolor, original edit or palette/dither workflow.
+
+Default name: input.rgb-FF0000-to-123456.png. Existing -o/--output-dir selection, exclusive publication/no overwrite and strict local PNG limits apply. No match, eligibility failure, invalid input or malformed hex writes no output for that image; independent siblings continue. Logs report exact matching pixel count. The operation rejects other conversion, upscale, audit, format and palette flags; `--replace-with` requires `--recolor`.
+
+Use the read-only audit below to choose a measured original RGB if unsure.
+
 ## Read-only palette and indexed-PNG audit
 
 Measure exact decoded RGBA from one or several existing local PNGs without converting them:

@@ -1,7 +1,7 @@
 // Exact selective RGB replacement on a verified full-output palette audit.
 // No canvas compositing of the replacement: preserve straight RGBA bytes
 // even at very low alpha before handing them to the existing indexed encoder.
-import {MAX_AUDIT_STRIPE_PIXELS} from '../editor/palette-audit.mjs';
+import {MAX_AUDIT_STRIPE_PIXELS,auditDecodedLocalPNG} from '../editor/palette-audit.mjs';
 
 export const MAX_RECOLOR_PIXELS=4_000_000;
 const RGB_LIMIT=256;
@@ -13,8 +13,8 @@ const normalizeHex=value=>{
 };
 const colorKey=(r,g,b)=>(r<<16)|(g<<8)|b;
 
-export function validateIndexedRecolorAudit(audit){
-  if(audit?.scope!=='processed-full-resolution')throw new Error('Measure full output first. Preview counts cannot authorize exact replacement.');
+function validateRecolorAudit(audit,scope){
+  if(audit?.scope!==scope)throw new Error('An exact audit of the requested input is required. Preview counts cannot authorize exact replacement.');
   const {width,height,total,rgbaCount,colors}=audit;
   if(!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<1||height<1||width>32767||height>32767||
     width*height!==total||total>MAX_RECOLOR_PIXELS)
@@ -36,13 +36,23 @@ export function validateIndexedRecolorAudit(audit){
   if(colorTotal!==audit.opaque+audit.partial||partialTotal!==audit.partial)throw new Error('Full-output audit color totals do not match.');
   return audit;
 }
-export function planIndexedRecolor(audit,from,to){
-  validateIndexedRecolorAudit(audit);
+export function validateIndexedRecolorAudit(audit){
+  return validateRecolorAudit(audit,'processed-full-resolution');
+}
+export function validateRecolorPair(from,to){
   const source=normalizeHex(from),replacement=normalizeHex(to);
-  const row=audit.colors.find(c=>normalizeHex(c.hex)===source);
-  if(!row)throw new Error('Select an exact RGB color from the full-output audit.');
   if(source===replacement)throw new Error('Choose a different replacement RGB color.');
-  return {width:audit.width,height:audit.height,from:source,to:replacement,count:row.count,partial:row.partial};
+  return {from:source,to:replacement};
+}
+function planForScope(audit,from,to,scope){
+  validateRecolorAudit(audit,scope);
+  const pair=validateRecolorPair(from,to);
+  const row=audit.colors.find(c=>normalizeHex(c.hex)===pair.from);
+  if(!row)throw new Error('Select an exact RGB color from the audited visible colors.');
+  return {width:audit.width,height:audit.height,...pair,count:row.count,partial:row.partial};
+}
+export function planIndexedRecolor(audit,from,to){
+  return planForScope(audit,from,to,'processed-full-resolution');
 }
 
 // Revalidate original counts, visible RGB groups and RGBA eligibility against
@@ -55,6 +65,20 @@ export async function recolorAuditedCanvas(canvas,audit,from,to,{signal,onProgre
   if(canvas?.width!==width||canvas?.height!==height)throw new Error('Full processed dimensions changed. Measure full output again.');
   const context=canvas.getContext('2d');
   if(!context)throw new Error('Could not read full-resolution processed pixels.');
+  return recolorRows((x,y,w,h)=>context.getImageData(x,y,w,h),audit,plan,{signal,onProgress,yieldControl});
+}
+
+// CLI input is a raw decoded local PNG, not a browser processed image.
+// Audit it independently, then feed bounded copies of its row stripes through
+// the identical exact-match verifier. The input typed buffer is never mutated.
+export async function recolorDecodedLocalPNG(image,from,to,{signal,onProgress=()=>{},yieldControl=async()=>{}}={}){
+  cancelled(signal);
+  const audit=auditDecodedLocalPNG(image),plan=planForScope(audit,from,to,'decoded-local-png');
+  return recolorRows((_x,y,w,h)=>({width:w,height:h,data:image.data.slice(y*w*4,(y+h)*w*4)}),audit,plan,{signal,onProgress,yieldControl});
+}
+async function recolorRows(readStripe,audit,plan,{signal,onProgress,yieldControl}){
+  cancelled(signal);
+  const {width,height}=plan;
   const data=new Uint8Array(width*height*4),originalRGBA=new Set(),visible=new Map();
   const sourceKey=parseInt(plan.from.slice(1),16),replacementKey=parseInt(plan.to.slice(1),16);
   const replacement=[replacementKey>>>16,(replacementKey>>>8)&255,replacementKey&255];
@@ -62,7 +86,7 @@ export async function recolorAuditedCanvas(canvas,audit,from,to,{signal,onProgre
   const rows=Math.max(1,Math.floor(MAX_AUDIT_STRIPE_PIXELS/width));
   for(let y=0;y<height;y+=rows){
     cancelled(signal);
-    const h=Math.min(rows,height-y),stripe=context.getImageData(0,y,width,h);
+    const h=Math.min(rows,height-y),stripe=readStripe(0,y,width,h);
     if(stripe?.width!==width||stripe?.height!==h||!(stripe.data instanceof Uint8ClampedArray)||stripe.data.length!==width*h*4)
       throw new Error('Malformed full-resolution recolor stripe.');
     for(let i=0;i<stripe.data.length;i+=4){

@@ -86,6 +86,7 @@ test('built landing showcases genuine current workflows and fits desktop/mobile 
   await expect(page.locator('#cli')).toContainText('--audit --require-indexed');
   await expect(page.locator('#cli')).toContainText('read-only JSON audit');
   await expect(page.locator('#cli')).toContainText('Enlarge raw PNG pixels exactly 2–8×');
+  await expect(page.locator('#cli')).toContainText('Replace one exact visible RGB');
   await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:testInfo.outputPath('landing-current-desktop.png')});
   await page.locator('#features').screenshot({path:testInfo.outputPath('landing-current-features.png')});
   await page.locator('.gallery-extra').screenshot({path:testInfo.outputPath('landing-current-extra.png')});
