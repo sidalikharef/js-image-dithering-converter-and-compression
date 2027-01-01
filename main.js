@@ -1,3 +1,4 @@
+import {TOOL_GROUPS,TOOL_ACTIONS,findToolActions} from './src/editor/tool-launcher.mjs';
 import {outputDimensions, processingDimensions, formatBytes} from './core.mjs';
 import {ALGORITHMS, getAlgorithm, processImage} from './src/engine/registry.mjs';
 import {PRESETS, getPreset} from './src/engine/presets.mjs';
@@ -3913,6 +3914,77 @@ function isEditableKeyboardTarget(target) {
   const tag = target.tagName?.toLowerCase();
   return tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable;
 }
+const toolLauncher=$('toolLauncherDialog');
+const launcherSearch=$('toolLauncherSearch');
+const launcherList=$('toolLauncherList');
+function launcherUnavailable(action){
+  const target=$(action.id);
+  if(!target||target.closest('[hidden]'))return 'Not available in this workspace.';
+  if(action.requires!=='none'&&!source)return 'Import an image first.';
+  if(['preview','idle-preview'].includes(action.requires)&&!previewReady)return 'Wait for the preview.';
+  if(action.requires==='idle-preview'&&activeExportController)return 'Finish the current export.';
+  if(target.disabled||target.getAttribute('aria-disabled')==='true')return 'Unavailable while the current task completes.';
+  return '';
+}
+function activateLauncherAction(action){
+  if(launcherUnavailable(action)){renderToolLauncher();return;}
+  toolLauncher.close();
+  $(action.id).click();
+}
+function renderToolLauncher(){
+  const focused=document.activeElement?.dataset?.toolId;
+  const scroll=launcherList.scrollTop;
+  const actions=findToolActions(launcherSearch.value);
+  let ready=0;
+  const fragment=document.createDocumentFragment();
+  for(const group of TOOL_GROUPS){
+    const items=actions.filter(action=>action.group===group);
+    if(!items.length)continue;
+    const section=document.createElement('section');section.className='tool-launcher-group';
+    const heading=document.createElement('h3');heading.textContent=group;section.append(heading);
+    for(const action of items){
+      const reason=launcherUnavailable(action);
+      if(!reason)ready++;
+      const button=document.createElement('button');button.type='button';button.className='tool-launcher-row';button.dataset.toolId=action.id;button.disabled=!!reason;
+      const copy=document.createElement('span');copy.className='tool-launcher-copy';
+      const label=document.createElement('strong');label.textContent=action.label;
+      const description=document.createElement('small');description.textContent=action.description;
+      copy.append(label,description);
+      const badge=document.createElement('span');badge.className='tool-launcher-badge';
+      const pressed=$(action.id)?.getAttribute('aria-pressed');
+      badge.textContent=reason|| (pressed===null||pressed===undefined?'Ready':pressed==='true'?'On':'Off');
+      button.append(copy,badge);button.addEventListener('click',()=>activateLauncherAction(action));section.append(button);
+    }
+    fragment.append(section);
+  }
+  if(!actions.length){const empty=document.createElement('p');empty.className='tool-launcher-empty';empty.textContent='No tools match. Try sprite, palette or export.';fragment.append(empty);}
+  launcherList.replaceChildren(fragment);
+  $('toolLauncherSummary').textContent=`${actions.length} ${actions.length===1?'tool':'tools'} · ${ready} ready`;
+  launcherList.scrollTop=scroll;
+  if(focused){const row=Array.from(launcherList.querySelectorAll('button:not(:disabled)')).find(item=>item.dataset.toolId===focused);(row||launcherSearch).focus({preventScroll:true});}
+}
+function openToolLauncher(){
+  if(toolLauncher.open)return;
+  launcherSearch.value='';renderToolLauncher();launcherList.scrollTop=0;toolLauncher.showModal();launcherSearch.focus();
+}
+$('toolLauncherOpen').addEventListener('click',openToolLauncher);
+$('toolLauncherClose').addEventListener('click',()=>toolLauncher.close());
+launcherSearch.addEventListener('input',()=>{renderToolLauncher();launcherList.scrollTop=0;});
+toolLauncher.addEventListener('keydown',event=>{
+  if(event.key==='Escape'){event.preventDefault();toolLauncher.close();return;}
+  const rows=[...launcherList.querySelectorAll('button:not(:disabled)')];
+  const index=rows.indexOf(document.activeElement);
+  if(event.key==='Enter'&&event.target===launcherSearch){event.preventDefault();rows[0]?.click();return;}
+  if(!rows.length)return;
+  let next=-1;
+  if(event.key==='ArrowDown')next=(index+1)%rows.length;
+  else if(event.key==='ArrowUp')next=index<0?rows.length-1:(index+rows.length-1)%rows.length;
+  else if(index>=0&&event.key==='Home')next=0;
+  else if(index>=0&&event.key==='End')next=rows.length-1;
+  if(next>=0){event.preventDefault();rows[next].focus();}
+});
+const launcherAvailabilityObserver=new MutationObserver(()=>{if(toolLauncher.open)renderToolLauncher();});
+for(const action of TOOL_ACTIONS){const target=$(action.id);if(target)launcherAvailabilityObserver.observe(target,{attributes:true,attributeFilter:['disabled','aria-disabled','aria-pressed','hidden']});}
 function openShortcutsDialog() {
   $('shortcutsDialog').showModal();
 }
@@ -3940,6 +4012,7 @@ window.addEventListener('keydown', event => {
   const modifier = event.ctrlKey || event.metaKey;
   const key = event.key?.toLowerCase?.() ?? '';
   if (modifier) {
+    if (key === 'k' && !event.altKey) {event.preventDefault();openToolLauncher();return;}
     if (key === 'z') {
       event.preventDefault();
       (event.shiftKey ? $('redo') : $('undo')).click();
