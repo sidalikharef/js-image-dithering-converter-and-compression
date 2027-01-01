@@ -85,6 +85,21 @@ Optional `--pivot-overrides` is one local regular `.json` file (≤64 KiB, valid
 
 The CLI emits deterministic JSON to stdout only, with the same browser schema (`scope: sprite-complete-frame-pivots`), frame number/index/filename/rect, shared anchor, per-frame pivot, absolute sheet pivot and override flag. Redirect stdout yourself if desired. Invalid geometry, invalid overrides, unsupported/animated PNGs or other mode/output flags exit nonzero without writing files. See [sprite frame and pivot metadata](./sprite-frames.md) for exact coordinate conventions and trim caveats.
 
+## Read-only sprite frame collision rectangles
+
+Generate the same engine-neutral collision rectangle metadata as the browser's Sprite sheet panel from one explicitly selected raw decoded local PNG. No automatic detection, image processing, writes, or changes to sprite archive formats.
+
+    node tools/ditherrune-cli.mjs --sprite-hitboxes 16x16 --hitbox-default full-frame sheet.png
+    node tools/ditherrune-cli.mjs --sprite-hitboxes 16x16 --offset-x 2 --spacing-x 1 --hitbox-overrides rectangles.json sheet.png
+
+Use the same bounded complete-frame geometry as pivot metadata (up to 512 complete frames, ≤4 MP, 8192 px/side, ≤32 MiB supported regular static PNG). The shared default is `none`; choose `full-frame` for the original cell rectangle. Optional local regular `.json` override file is ≤64 KiB and strict UTF-8 with exactly this versioned structure:
+
+```json
+{"schemaVersion":1,"overrides":[{"frameIndex":0,"hitbox":{"x":2,"y":3,"width":12,"height":10}},{"frameIndex":1,"hitbox":null}]}
+```
+
+Each frame index is a unique zero-based integer in the actual grid. Rectangles require integer x/y and positive width/height, inside the original untrimmed complete frame; right/bottom edges are exclusive. Explicit null means no collision rectangle even when the shared preset is full-frame. JSON to stdout only includes exact relative and absolute sheet rectangles, shared default and explicit override flags; redirect yourself if desired. Invalid geometry/override/input or other mode/output flags fail before emitting JSON. See [sprite frame metadata](./sprite-frames.md) for coordinate conventions.
+
 ## Exact opposite-edge tile audit
 
 Check existing raw decoded PNG assets before using them as repeating textures. The CLI only reads input files and writes a deterministic JSON report to stdout; use redirection yourself if a report file is desired.
