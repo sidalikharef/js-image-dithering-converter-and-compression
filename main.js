@@ -11,6 +11,7 @@ import {
 import {createImageProcessor} from './src/workers/worker-client.mjs';
 import {generatePaletteRamp,RAMP_METHODS} from './src/engine/color/palette-ramp.mjs';
 import {paletteTextContrast} from './src/engine/color/palette-contrast.mjs';
+import {generatePaletteHarmony,HARMONY_SCHEMES} from './src/engine/color/palette-harmony.mjs';
 import {JobScheduler} from './src/workers/job-scheduler.mjs';
 import {encodeAnimatedPNG,validateAnimatedPNG,supportsAnimatedPNG} from './src/export/animated-png.mjs';
 import {planPixelUpscale,exportPixelUpscale} from './src/export/pixel-upscale.mjs';
@@ -2031,6 +2032,96 @@ $('rampApply').addEventListener('click',()=>{
     rampDialog.close();history.push(next);applySettings(next);
     showPaletteMessage('Ramp applied. Undo to restore the previous palette; save locally to keep it as a reusable palette.');
   }catch(error){$('rampStatus').textContent=error.message;}
+});
+const harmonyDialog=$('harmonyDialog');
+let harmonyResult=null,harmonyPaletteColors=[];
+const offsetLabel=n=>n===0?'Base · 0°':`${n>0?'+':''}${n}°`;
+function updateHarmonyActions(){
+  let validName=true;
+  try{validatePaletteName($('harmonyName').value);}catch{validName=false;}
+  $('harmonyNameError').hidden=validName;$('harmonyNameError').textContent=validName?'':'Enter a palette name (1–64 characters).';
+  $('harmonyName').setAttribute('aria-invalid',String(!validName));
+  $('harmonyCopy').disabled=!harmonyResult?.colors.length;
+  $('harmonyExport').disabled=!validName||!harmonyResult||harmonyResult.colors.length<2;
+  $('harmonyApply').disabled=!validName||!harmonyResult||harmonyResult.colors.length<2;
+}
+function updateHarmony(){
+  harmonyResult=null;$('harmonyBar').replaceChildren();$('harmonySwatches').replaceChildren();$('harmonyMarkers').replaceChildren();
+  $('harmonyWheelCenter').textContent='Enter a base color';delete $('harmonyWheel').dataset.achromatic;
+  $('harmonyBaseInfo').textContent='';$('harmonyOffsets').textContent='';
+  $('harmonySchemeName').textContent=HARMONY_SCHEMES[$('harmonyScheme').value]?.name||'Hue relationship';
+  $('harmonyStatus').textContent='Apply is undoable; reusable palettes are not saved automatically.';
+  const value=$('harmonyBase').value.trim();$('harmonyBasePalette').value=harmonyPaletteColors.includes(value.toUpperCase())?value.toUpperCase():'';
+  try{
+    const result=generatePaletteHarmony({base:value,scheme:$('harmonyScheme').value});harmonyResult=result;
+    $('harmonyBase').setAttribute('aria-invalid','false');$('harmonyBasePicker').value=result.base;
+    $('harmonyWheel').dataset.achromatic=String(result.achromatic);
+    $('harmonyWheelCenter').textContent=result.achromatic?'Hue undefined':`${result.hsl.hue.toFixed(1)}° base hue`;
+    $('harmonyBaseInfo').textContent=`H: ${result.achromatic?'undefined':result.hsl.hue.toFixed(2)+'°'} · S: ${(result.hsl.saturation*100).toFixed(2)}% · L: ${(result.hsl.lightness*100).toFixed(2)}%`;
+    $('harmonyOffsets').textContent=result.samples.map(s=>offsetLabel(s.offset)).join(' / ');
+    $('harmonySummary').textContent=`${result.requested} requested · ${result.colors.length} unique · ${result.duplicateCount} duplicate${result.duplicateCount===1?'':'s'} removed.`;
+    for(const sample of result.samples){
+      const block=document.createElement('i');block.style.backgroundColor=sample.hex;$('harmonyBar').append(block);
+      if(sample.hue!==null){
+        const angle=sample.hue*Math.PI/180,marker=document.createElement('i');marker.className='harmony-marker';
+        marker.dataset.base=String(sample.offset===0);marker.textContent=String(sample.index);
+        marker.style.left=(50+41*Math.sin(angle))+'%';marker.style.top=(50-41*Math.cos(angle))+'%';
+        $('harmonyMarkers').append(marker);
+      }
+      const card=document.createElement('button');card.className='ramp-swatch';card.type='button';
+      card.dataset.hex=sample.hex;card.dataset.duplicate=String(sample.duplicate);card.dataset.offset=String(sample.offset);
+      card.setAttribute('aria-label',`Copy ${sample.hex}, ${offsetLabel(sample.offset)}${sample.duplicate?', duplicate':''}`);
+      const color=document.createElement('i');color.style.backgroundColor=sample.hex;color.setAttribute('aria-hidden','true');
+      const hex=document.createElement('code');hex.textContent=sample.hex;
+      const hint=document.createElement('small');hint.textContent=`${sample.index} · ${offsetLabel(sample.offset)}${sample.duplicate?' · Duplicate':''}`;
+      card.append(color,hex,hint);card.addEventListener('click',async()=>{
+        try{await navigator.clipboard.writeText(sample.hex);if(harmonyResult===result)$('harmonyStatus').textContent=sample.hex+' copied.';}
+        catch{if(harmonyResult===result)$('harmonyStatus').textContent='Clipboard unavailable. Copy or export the unique HEX colors instead.';}
+      });$('harmonySwatches').append(card);
+    }
+    if(result.achromatic)$('harmonyStatus').textContent='Gray has no defined hue. Choose a chromatic base to create a reusable harmony.';
+    else if(result.colors.length<2)$('harmonyStatus').textContent='All rotations round to the same RGB. Choose a different base or scheme to export or apply.';
+  }catch(error){
+    $('harmonyBase').setAttribute('aria-invalid','true');$('harmonySummary').textContent=error.message;
+  }
+  updateHarmonyActions();
+}
+$('harmonyOpen').addEventListener('click',()=>{
+  harmonyPaletteColors=activePalette.colors.map(hex=>hex.toUpperCase());
+  const select=$('harmonyBasePalette');select.replaceChildren(new Option('Custom color',''));
+  for(const hex of harmonyPaletteColors)select.append(new Option(hex,hex));
+  updateHarmony();harmonyDialog.showModal();
+});
+$('harmonyClose').addEventListener('click',()=>harmonyDialog.close());
+$('harmonyBase').addEventListener('input',updateHarmony);
+$('harmonyBasePicker').addEventListener('input',()=>{$('harmonyBase').value=$('harmonyBasePicker').value.toUpperCase();updateHarmony();});
+$('harmonyBasePalette').addEventListener('change',()=>{const value=$('harmonyBasePalette').value;if(value){$('harmonyBase').value=value;updateHarmony();}});
+$('harmonyScheme').addEventListener('change',updateHarmony);
+$('harmonyName').addEventListener('input',updateHarmonyActions);
+$('harmonyCopy').addEventListener('click',async()=>{
+  const result=harmonyResult;if(!result?.colors.length)return;
+  try{await navigator.clipboard.writeText(result.colors.join('\n')+'\n');if(harmonyResult===result)$('harmonyStatus').textContent=`${result.colors.length} unique HEX colors copied.`;}
+  catch{if(harmonyResult===result)$('harmonyStatus').textContent='Clipboard unavailable. Export a HEX palette when at least two unique colors exist.';}
+});
+$('harmonyExport').addEventListener('click',()=>{
+  if(!harmonyResult||harmonyResult.colors.length<2)return;
+  try{
+    const format=$('harmonyExportFormat').value,palette={name:validatePaletteName($('harmonyName').value),colors:harmonyResult.colors};
+    const definition=format==='json'?{extension:'json',mime:'application/json'}:PALETTE_TEXT_FORMATS[format];
+    const text=format==='json'?serializePaletteJSON(palette):exportPaletteText(palette,format);
+    const stem=palette.name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'palette-harmony';
+    downloadBlob(new Blob([text],{type:definition.mime}),`${stem}.${definition.extension}`);
+    $('harmonyStatus').textContent=`Exported ${palette.colors.length} unique colors as ${format.toUpperCase()}.`;
+  }catch(error){$('harmonyStatus').textContent=error.message;}
+});
+$('harmonyApply').addEventListener('click',()=>{
+  if(!harmonyResult||harmonyResult.colors.length<2)return;
+  try{
+    const palette=createCustomPalette($('harmonyName').value,harmonyResult.colors);
+    const next={...getSettings(),mode:'color',preset:'',paletteId:palette.id,paletteName:palette.name,paletteColors:palette.colors};
+    harmonyDialog.close();history.push(next);applySettings(next);
+    showPaletteMessage('Harmony applied. Undo to restore the previous palette; save locally to keep it as a reusable palette.');
+  }catch(error){$('harmonyStatus').textContent=error.message;}
 });
 const contrastDialog=$('contrastDialog');
 let contrastReport=null,contrastPalette={name:'',colors:[]};

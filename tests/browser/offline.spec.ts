@@ -56,6 +56,13 @@ for (const [name, url] of [['playground','/dist/playground/?sample=1'],['pages',
       const contrast=JSON.parse(readFileSync(await contrastFile.path(),'utf8'));
       expect(contrast.scope).toBe('opaque-srgb-text-contrast-only');expect(contrast.pair.ratio).toBeLessThan(4.5);
       await page.locator('#contrastClose').click();
+      await page.locator('#harmonyOpen').click();
+      await page.locator('#harmonyBase').fill('#FF0000');await page.locator('#harmonyScheme').selectOption('triadic');
+      await expect(page.locator('#harmonySwatches .ramp-swatch').nth(1)).toContainText('#00FF00');
+      const harmonyEvent=page.waitForEvent('download');await page.locator('#harmonyExport').click();const harmony=await harmonyEvent;
+      expect(harmony.suggestedFilename()).toBe('pixel-harmony.hex');
+      expect(readFileSync(await harmony.path(),'utf8')).toContain('#FF0000\n#00FF00\n#0000FF');
+      await page.locator('#harmonyClose').click();
       await expect(page.locator('#mode')).toHaveValue(modeBefore);
       await expect(page.locator('#sourceName')).toContainText('private-local-test.png');
     }

@@ -299,6 +299,7 @@
             </select>
           </div>
           <button class="text-button" id="rampOpen" type="button" aria-haspopup="dialog">Build palette ramp ↗</button>
+          <button class="text-button" id="harmonyOpen" type="button" aria-haspopup="dialog">Explore palette harmonies ↗</button>
           <button class="text-button" id="contrastOpen" type="button" aria-haspopup="dialog">Check palette text contrast ↗</button>
           <div id="colorSettings" hidden>
             <div class="control">
@@ -513,6 +514,38 @@
       <div class="sprite-actions"><button class="text-button" id="rampCopy" type="button" disabled>Copy unique HEX</button><button class="text-button" id="rampExport" type="button" disabled>↓ Export palette</button><button class="export-button" id="rampApply" type="button" disabled>Apply palette</button></div>
     </div>
     <p id="rampStatus" class="tile-description" role="status" aria-live="polite">Apply is undoable; reusable palettes are not saved automatically.</p>
+  </dialog>
+  <dialog class="algorithm-compare-dialog ramp-dialog harmony-dialog" id="harmonyDialog" aria-labelledby="harmonyTitle">
+    <header class="compare-dialog-header">
+      <div><span class="eyebrow">COLOR STUDIO · HUE GEOMETRY</span><h2 id="harmonyTitle">Palette harmony explorer</h2></div>
+      <button class="icon-button" id="harmonyClose" type="button" aria-label="Close palette harmony">×</button>
+    </header>
+    <p class="tile-description">Generate a small color family from any exact RGB base. Each defined scheme rotates the HSL hue while retaining saturation and lightness before eight-bit sRGB rounding. These are design starting points, not guarantees of artistic quality or accessibility.</p>
+    <div class="harmony-workspace">
+      <fieldset class="sprite-controls harmony-settings">
+        <legend>Hue relationship</legend>
+        <div class="control"><label for="harmonyBase">Base RGB</label><div class="ramp-color-input"><input id="harmonyBase" type="text" value="#C7F31B" maxlength="7" autocomplete="off" spellcheck="false"/><input id="harmonyBasePicker" type="color" value="#c7f31b" aria-label="Choose base RGB color"/></div></div>
+        <div class="control"><label for="harmonyBasePalette">Choose base from selected palette</label><select id="harmonyBasePalette"><option value="">Custom color</option></select></div>
+        <div class="control"><label for="harmonyScheme">Harmony scheme</label><select id="harmonyScheme"><option value="analogous">Analogous · ±30°</option><option value="complementary">Complementary · +180°</option><option value="split">Split complementary · +150°/+210°</option><option value="triadic">Triadic · +120°/+240°</option><option value="tetradic">Rectangular tetrad · +60°/+180°/+240°</option><option value="square">Square tetrad · +90°/+180°/+270°</option></select></div>
+        <div class="control"><label for="harmonyName">Palette name</label><input id="harmonyName" type="text" value="Pixel Harmony" autocomplete="off" maxlength="64" aria-describedby="harmonyNameError"/><small id="harmonyNameError" role="status" hidden></small></div>
+        <p id="harmonyBaseInfo" class="tile-description"></p>
+      </fieldset>
+      <div class="harmony-output">
+        <div class="harmony-guide">
+          <div id="harmonyWheel" class="harmony-wheel" aria-hidden="true">
+            <div id="harmonyWheelCenter" class="harmony-wheel-center"></div><div id="harmonyMarkers"></div>
+          </div>
+          <div><span class="eyebrow">HUE POSITION GUIDE</span><h3 id="harmonySchemeName">Analogous</h3><p id="harmonyOffsets" class="tile-description"></p><p class="tile-description">The ring shows hue positions. Actual generated swatches retain the base saturation and lightness before rounding.</p></div>
+        </div>
+        <div class="ramp-bar harmony-bar" id="harmonyBar" aria-hidden="true"></div>
+        <p id="harmonySummary" class="tile-description" role="status" aria-live="polite"></p>
+        <div id="harmonySwatches" class="harmony-swatches" role="group" aria-label="Generated harmony colors, click a swatch to copy"></div>
+      </div>
+    </div>
+    <p class="tile-description">The base RGB remains exact. Gray has no defined hue; hue rotation cannot make it colorful. Near-gray or very dark/light colors may round to duplicates, which are labeled and excluded from the reusable palette. See <a href="https://www.w3.org/TR/css-color-4/#hsl-colors" target="_blank" rel="noopener noreferrer">HSL color geometry</a>.</p>
+    <div class="ramp-export"><div class="control"><label for="harmonyExportFormat">Palette export format</label><select id="harmonyExportFormat"><option value="hex">HEX · Plain colors</option><option value="gpl">GPL · GIMP / Krita</option><option value="css">CSS · Color variables</option><option value="json">JSON · DitherRune</option></select></div>
+      <div class="sprite-actions"><button class="text-button" id="harmonyCopy" type="button" disabled>Copy unique HEX</button><button class="text-button" id="harmonyExport" type="button" disabled>↓ Export palette</button><button class="export-button" id="harmonyApply" type="button" disabled>Apply palette</button></div></div>
+    <p id="harmonyStatus" class="tile-description" role="status" aria-live="polite">Apply is undoable; reusable palettes are not saved automatically.</p>
   </dialog>
   <dialog class="algorithm-compare-dialog ramp-dialog contrast-dialog" id="contrastDialog" aria-labelledby="contrastTitle">
     <header class="compare-dialog-header">
