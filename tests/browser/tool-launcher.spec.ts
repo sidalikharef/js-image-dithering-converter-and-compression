@@ -30,7 +30,7 @@ test('launcher preserves original header controls and supports 320px touch/light
       const rect=await page.locator('#'+id).boundingBox();expect(rect).not.toBeNull();expect(rect!.x).toBeGreaterThanOrEqual(0);expect(rect!.x+rect!.width).toBeLessThanOrEqual(width+1);
     }
   }
-  await page.setViewportSize({width:320,height:740});await page.locator('#toolLauncherOpen').click();await page.locator('#toolLauncherSearch').fill('texture');
+  await page.setViewportSize({width:320,height:740});await page.locator('#toolLauncherOpen').click();await page.locator('#toolLauncherSearch').fill('single image trim');await expect(page.locator('[data-tool-id="alphaTrimOpen"]')).toBeDisabled();await page.locator('#toolLauncherSearch').fill('texture');
   await expect(page.locator('[data-tool-id="texturePaddingOpen"]')).toBeDisabled();await expect(page.locator('[data-tool-id="nineSliceOpen"]')).toBeDisabled();await expect(page.locator('[data-tool-id="paletteTextureOpen"]')).toBeEnabled();
   expect(await page.locator('#toolLauncherDialog').evaluate(e=>e.scrollWidth<=e.clientWidth+1)).toBe(true);await page.screenshot({path:testInfo.outputPath('launcher-mobile.png')});
   await page.locator('#toolLauncherSearch').fill('Bayer');await page.locator('[data-tool-id="bayerPatternOpen"]').click();await expect(page.locator('#bayerPatternDialog')).toBeVisible();await page.locator('#bayerPatternClose').click();
