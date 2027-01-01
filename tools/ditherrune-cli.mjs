@@ -14,6 +14,7 @@ import {encodeIndexedPNG} from '../src/export/indexed-png.mjs';
 import {auditDecodedLocalPNG} from '../src/editor/palette-audit.mjs';
 import {inspectDecodedTileSeams} from '../src/editor/tile-inspector.mjs';
 import {decodePNG, encodeRgbaPNG, MAX_PNG_BYTES, MAX_PNG_PIXELS, MAX_PNG_DIMENSION} from './cli/png.mjs';
+import {spritePivotManifest,SPRITE_PIVOT_PRESETS} from '../src/editor/sprite-pivots.mjs';
 import {planSpriteSheet,createRawSpriteArchive,rawSpriteFrame,MAX_SPRITE_FRAMES} from '../src/editor/sprite-sheet.mjs';
 import {validateAnimationRange,MIN_SPRITE_FPS,MAX_SPRITE_FPS} from '../src/editor/sprite-animation.mjs';
 import {encodeAnimatedPNG,validateAnimatedPNG,supportsAnimatedPNG,MAX_APNG_PLAYS} from '../src/export/animated-png.mjs';
@@ -44,6 +45,7 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  node tools/ditherrune-cli.mjs --outline N --outline-color HEX [outline options] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --recolor HEX --replace-with HEX input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --slice WIDTHxHEIGHT [grid options] input.png [more.png ...]\n'+
+  '  node tools/ditherrune-cli.mjs --sprite-pivots WIDTHxHEIGHT [grid options] --pivot-anchor center [--pivot-overrides overrides.json] input.png\n'+
   '  node tools/ditherrune-cli.mjs --animate WIDTHxHEIGHT --start N --end N --fps N --plays N input.png\n'+
   '  node tools/ditherrune-cli.mjs --atlas -o atlas.zip [atlas options] sprite.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --list-palettes | --list-algorithms | --help\n\n'+
@@ -92,6 +94,9 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  --recolor HEX              Exact existing visible RGB to replace (indexed output only)\n'+
   '  --replace-with HEX         Exact replacement RGB; requires --recolor\n'+
   '  --slice WIDTHxHEIGHT       Exact complete sprite cells as ZIP with v1 frames.json\n'+
+  '  --sprite-pivots WIDTHxHEIGHT Read-only complete-frame pivot metadata JSON to stdout\n'+
+  '  --pivot-anchor PRESET      Shared top/center/bottom anchor, default center\n'+
+  '  --pivot-overrides FILE     Local schemaVersion 1 JSON, max 512 exact frame overrides\n'+
   '  --offset-x N               Sprite left offset in pixels (default 0)\n'+
   '  --offset-y N               Sprite top offset in pixels (default 0)\n'+
   '  --spacing-x N              Sprite horizontal gap in pixels (default 0)\n'+
@@ -112,7 +117,7 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   'No existing files are overwritten. Up to 64 local PNG files per invocation.\n';
 const packValueOptions=MASK_PACK_OUTPUTS.flatMap(channel=>['file','value','channel'].map(option=>`--${channel}-${option}`));
 const packInvertOptions=MASK_PACK_OUTPUTS.map(channel=>`--${channel}-invert`);
-const values=new Set([...packValueOptions,'--output','--output-dir','--palette','--palette-file','--algorithm','--format','--alpha','--background','--method','--strength','--ordered-strength','--matrix-size','--randomness','--seed','--upscale','--pad-texture','--pad-mode','--outline','--outline-color','--outline-shape','--outline-canvas','--texture-layout','--texture-cell','--texture-columns','--palette-order','--palette-order-map','--extract-channels','--invert-channels','--recolor','--replace-with','--slice','--offset-x','--offset-y','--spacing-x','--spacing-y','--columns','--cell-width','--cell-height','--gap','--padding','--alignment','--animate','--start','--end','--fps','--plays']);
+const values=new Set([...packValueOptions,'--output','--output-dir','--palette','--palette-file','--algorithm','--format','--alpha','--background','--method','--strength','--ordered-strength','--matrix-size','--randomness','--seed','--upscale','--pad-texture','--pad-mode','--outline','--outline-color','--outline-shape','--outline-canvas','--texture-layout','--texture-cell','--texture-columns','--palette-order','--palette-order-map','--extract-channels','--invert-channels','--recolor','--replace-with','--slice','--sprite-pivots','--pivot-anchor','--pivot-overrides','--offset-x','--offset-y','--spacing-x','--spacing-y','--columns','--cell-width','--cell-height','--gap','--padding','--alignment','--animate','--start','--end','--fps','--plays']);
 function fail(message){throw new Error(message);}
 function localPath(value){
   if(/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(value)||value.includes('\0'))fail('Only local filesystem paths are supported.');
@@ -490,6 +495,29 @@ function readSpriteGrid(options,flag){
     spacingX:numberValue(options,'--spacing-x',0,MAX_PNG_DIMENSION,0,true),
     spacingY:numberValue(options,'--spacing-y',0,MAX_PNG_DIMENSION,0,true)};
 }
+async function readPivotOverrides(options){
+  if(!options.has('--pivot-overrides'))return [];
+  const path=localPath(options.get('--pivot-overrides'));
+  if(extname(path).toLowerCase()!=='.json')fail('--pivot-overrides requires a local .json file.');
+  const bytes=await readBounded(path,64*1024);let data;
+  try{data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch{fail('Pivot overrides must be valid UTF-8 JSON.');}
+  if(!data||typeof data!=='object'||Array.isArray(data)||Object.keys(data).sort().join(',')!=='overrides,schemaVersion'||data.schemaVersion!==1||!Array.isArray(data.overrides)||data.overrides.length>MAX_SPRITE_FRAMES)
+    fail('Pivot overrides require exactly schemaVersion 1 and an overrides array of at most 512 entries.');
+  for(const e of data.overrides){
+    if(!e||typeof e!=='object'||Array.isArray(e)||Object.keys(e).sort().join(',')!=='frameIndex,x,y'||![e.frameIndex,e.x,e.y].every(Number.isSafeInteger))
+      fail('Each pivot override must contain exactly integer frameIndex, x and y.');
+  }
+  return data.overrides;
+}
+async function spritePivotsFile(options,files){
+  if([...options.keys()].some(key=>!['--sprite-pivots','--pivot-anchor','--pivot-overrides',...sliceGridOptions].includes(key)))
+    fail('--sprite-pivots is read-only; do not combine with output, conversion, audit or other processing modes.');
+  if(files.length!==1)fail('--sprite-pivots requires exactly one local PNG.');
+  const input=files[0];if(extname(input).toLowerCase()!=='.png')fail('Expected a local .png file: '+input);
+  const grid=readSpriteGrid(options,'--sprite-pivots'),preset=enumValue(options,'--pivot-anchor',Object.keys(SPRITE_PIVOT_PRESETS),'center'),overrides=await readPivotOverrides(options);
+  const image=decodePNG(await readBounded(input,MAX_PNG_BYTES)),plan=planSpriteSheet(image.width,image.height,grid);
+  const report=spritePivotManifest(plan,{preset,overrides});process.stdout.write(JSON.stringify(report,null,2)+'\n');
+}
 async function sliceFiles(options,files){
   if([...options.keys()].some(key=>!['--slice','--output','--output-dir',...sliceGridOptions].includes(key)))
     fail('--slice is separate raw sprite extraction; do not combine it with dithering, format, palette, recolor, upscale or audit options.');
@@ -602,10 +630,12 @@ async function main(){
   if(outlineOptions.some(key=>options.has(key)))fail('Outline color, shape and canvas options require --outline.');
   if(options.has('--recolor'))return recolorFiles(options,files);
   if(options.has('--replace-with'))fail('--replace-with requires --recolor.');
+  if(options.has('--sprite-pivots'))return spritePivotsFile(options,files);
+  if(options.has('--pivot-anchor')||options.has('--pivot-overrides'))fail('Pivot anchor and overrides require --sprite-pivots.');
   if(options.has('--slice'))return sliceFiles(options,files);
   if(options.has('--animate'))return animateFiles(options,files);
   if(animationOptions.some(key=>options.has(key)))fail('Animation range, FPS and plays require --animate.');
-  if(sliceGridOptions.some(key=>options.has(key)))fail('Sprite grid offsets and spacing require --slice or --animate.');
+  if(sliceGridOptions.some(key=>options.has(key)))fail('Sprite grid offsets and spacing require --slice, --animate or --sprite-pivots.');
   if(options.has('--atlas'))return atlasFiles(options,files);
   if(atlasGridOptions.some(key=>options.has(key)))fail('Atlas grid options require --atlas.');
   if(!files.length)fail('Provide at least one input PNG. See --help.');

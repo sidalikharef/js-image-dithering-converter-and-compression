@@ -1058,3 +1058,47 @@ test('CLI raw extraction rejects invalid lists, malformed/animated/linked/oversi
   ])assert.equal(run(...args).status,1,args.join(' '));
   assert.deepEqual((await readdir(folder)).sort(),names);assert.deepEqual(await readFile(input),before);assert.ok((await readdir(folder)).every(n=>!n.includes('.tmp')));
 });
+
+test('CLI sprite pivots exact independent row-major raw grid geometry and override map; deterministic stdout and no writes',async t=>{
+  const {folder}=await fixture(t),input=join(folder,'sheet.png'),override=join(folder,'overrides.json');
+  const image={width:11,height:9,data:new Uint8ClampedArray(11*9*4)};const bytes=encodeRgbaPNG(image);await writeFile(input,bytes);
+  const overrideText=JSON.stringify({schemaVersion:1,overrides:[{frameIndex:2,x:2,y:0}]});await writeFile(override,overrideText);
+  const args=['--sprite-pivots','3x2','--offset-x','1','--offset-y','2','--spacing-x','1','--spacing-y','2','--pivot-anchor','bottom-center','--pivot-overrides',override,input];
+  const before=(await readdir(folder)).sort(),result=run(...args);assert.equal(result.status,0,result.stderr);assert.equal(run(...args).stdout,result.stdout);
+  const map=JSON.parse(result.stdout);assert.deepEqual(map,{schemaVersion:1,scope:'sprite-complete-frame-pivots',coordinateSystem:'zero-based integer pixel-center indices; top-left origin; original untrimmed complete frames',order:'row-major; frameIndex zero-based, frameNumber one-based',sheet:{width:11,height:9},grid:{frameWidth:3,frameHeight:2,offsetX:1,offsetY:2,spacingX:1,spacingY:2,columns:2,rows:2,remainderRight:3,remainderBottom:1},sharedPreset:'bottom-center',sharedPivot:{x:1,y:1},overrideCount:1,frames:[
+    {frameIndex:0,frameNumber:1,filename:'frame-0001.png',row:0,column:0,rect:{x:1,y:2,width:3,height:2},pivot:{x:1,y:1},sheetPivot:{x:2,y:3},overridden:false},
+    {frameIndex:1,frameNumber:2,filename:'frame-0002.png',row:0,column:1,rect:{x:5,y:2,width:3,height:2},pivot:{x:1,y:1},sheetPivot:{x:6,y:3},overridden:false},
+    {frameIndex:2,frameNumber:3,filename:'frame-0003.png',row:1,column:0,rect:{x:1,y:6,width:3,height:2},pivot:{x:2,y:0},sheetPivot:{x:3,y:6},overridden:true},
+    {frameIndex:3,frameNumber:4,filename:'frame-0004.png',row:1,column:1,rect:{x:5,y:6,width:3,height:2},pivot:{x:1,y:1},sheetPivot:{x:6,y:7},overridden:false}]});
+  assert.deepEqual((await readdir(folder)).sort(),before);assert.deepEqual(await readFile(input),bytes);assert.equal(await readFile(override,'utf8'),overrideText);
+});
+test('CLI sprite pivots nine anchors, default center, raw indexed geometry and exact 512 complete-frame bound',async t=>{
+  const {folder}=await fixture(t),raw=join(folder,'raw.png'),indexed=join(folder,'indexed.png'),max=join(folder,'max.png'),over=join(folder,'over.png');
+  await writeFile(raw,encodeRgbaPNG({width:4,height:6,data:new Uint8ClampedArray(4*6*4)}));
+  await writeFile(indexed,new Uint8Array(await (await encodeIndexedPNG({width:4,height:6,data:new Uint8ClampedArray(4*6*4)})).arrayBuffer()));
+  const anchors={'top-left':[0,0],'top-center':[1,0],'top-right':[3,0],'center-left':[0,2],center:[1,2],'center-right':[3,2],'bottom-left':[0,5],'bottom-center':[1,5],'bottom-right':[3,5]};
+  for(const [anchor,expected] of Object.entries(anchors)){const result=run('--sprite-pivots','4x6','--pivot-anchor',anchor,indexed);assert.equal(result.status,0,result.stderr);const map=JSON.parse(result.stdout);assert.deepEqual([map.sharedPivot.x,map.sharedPivot.y],expected);assert.deepEqual(map.frames[0].pivot,map.sharedPivot);}
+  const result=run('--sprite-pivots','4x6',raw);assert.equal(result.status,0,result.stderr);assert.equal(JSON.parse(result.stdout).sharedPreset,'center');
+  await writeFile(max,encodeRgbaPNG({width:512,height:1,data:new Uint8ClampedArray(512*4)}));await writeFile(over,encodeRgbaPNG({width:513,height:1,data:new Uint8ClampedArray(513*4)}));
+  const limit=run('--sprite-pivots','1x1',max);assert.equal(limit.status,0,limit.stderr);const frames=JSON.parse(limit.stdout).frames;assert.equal(frames.length,512);assert.deepEqual(frames[511].sheetPivot,{x:511,y:0});assert.equal(run('--sprite-pivots','1x1',over).status,1);
+});
+test('CLI sprite pivots rejects malformed override schema/UTF-8/bounds/duplicates/symlink and invalid modes/archive writes/PNG before any output',async t=>{
+  const {folder,input}=await fixture(t),bad=join(folder,'bad.png'),linked=join(folder,'linked.png'),animated=join(folder,'animated.png'),valid=join(folder,'valid.json'),link=join(folder,'linked.json'),oversize=join(folder,'large.json'),utf=join(folder,'utf.json'),output=join(folder,'must-not-exist.json');
+  await writeFile(bad,'not PNG');await symlink(input,linked);await writeFile(animated,await readFile(fileURLToPath(new URL('./fixtures/animations/original-alpha.apng',import.meta.url))));
+  await writeFile(valid,JSON.stringify({schemaVersion:1,overrides:[]}));await symlink(valid,link);await writeFile(oversize,Buffer.alloc(64*1024+1));await writeFile(utf,Buffer.from([255,254]));
+  const invalid=[null,[],{schemaVersion:2,overrides:[]},{schemaVersion:1,overrides:[],unknown:1},{schemaVersion:1,overrides:{}},
+    {schemaVersion:1,overrides:[{frameIndex:0,x:0,y:0,extra:true}]},{schemaVersion:1,overrides:[{frameIndex:0,x:0}]},{schemaVersion:1,overrides:[{frameIndex:'0',x:0,y:0}]},
+    {schemaVersion:1,overrides:[{frameIndex:0,x:1.5,y:0}]},{schemaVersion:1,overrides:[{frameIndex:0,x:3,y:0}]},{schemaVersion:1,overrides:[{frameIndex:0,x:0,y:-1}]},
+    {schemaVersion:1,overrides:[{frameIndex:1,x:0,y:0}]},{schemaVersion:1,overrides:[{frameIndex:0,x:0,y:0},{frameIndex:0,x:1,y:0}]},
+    {schemaVersion:1,overrides:Array.from({length:513},(_,frameIndex)=>({frameIndex,x:0,y:0}))}];
+  for(const [i,value] of invalid.entries()){const path=join(folder,`invalid-${i}.json`);await writeFile(path,JSON.stringify(value));const result=run('--sprite-pivots','3x2','--pivot-overrides',path,input);assert.equal(result.status,1,JSON.stringify(value));assert.equal(result.stdout,'');}
+  const names=(await readdir(folder)).sort(),original=await readFile(input);
+  for(const args of [
+    ['--sprite-pivots','3x2'],['--sprite-pivots','3x2',input,bad],['--sprite-pivots','0x2',input],['--sprite-pivots','3x2','--pivot-anchor','invalid',input],
+    ['--sprite-pivots','3x2','--offset-x','5',input],... [bad,linked,animated].map(p=>['--sprite-pivots','3x2',p]),
+    ...[link,oversize,utf,bad].map(p=>['--sprite-pivots','3x2','--pivot-overrides',p,input]),
+    ['--sprite-pivots','3x2','-o',output,input],['--sprite-pivots','3x2','--output-dir',folder,input],['--sprite-pivots','3x2','--slice','3x2',input],
+    ['--sprite-pivots','3x2','--animate','3x2',input],['--sprite-pivots','3x2','--audit',input],['--sprite-pivots','3x2','--palette','pico-8',input],['--pivot-anchor','center',input],['--pivot-overrides',valid,input]
+  ]){const result=run(...args);assert.equal(result.status,1,args.join(' '));assert.equal(result.stdout,'');}
+  assert.deepEqual((await readdir(folder)).sort(),names);assert.deepEqual(await readFile(input),original);
+});
