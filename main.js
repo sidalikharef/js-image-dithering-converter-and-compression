@@ -10,6 +10,7 @@ import {
 } from './src/engine/index.mjs';
 import {createImageProcessor} from './src/workers/worker-client.mjs';
 import {generatePaletteRamp,RAMP_METHODS} from './src/engine/color/palette-ramp.mjs';
+import {paletteTextContrast} from './src/engine/color/palette-contrast.mjs';
 import {JobScheduler} from './src/workers/job-scheduler.mjs';
 import {encodeAnimatedPNG,validateAnimatedPNG,supportsAnimatedPNG} from './src/export/animated-png.mjs';
 import {planPixelUpscale,exportPixelUpscale} from './src/export/pixel-upscale.mjs';
@@ -1911,6 +1912,98 @@ $('rampApply').addEventListener('click',()=>{
     rampDialog.close();history.push(next);applySettings(next);
     showPaletteMessage('Ramp applied. Undo to restore the previous palette; save locally to keep it as a reusable palette.');
   }catch(error){$('rampStatus').textContent=error.message;}
+});
+const contrastDialog=$('contrastDialog');
+let contrastReport=null,contrastPalette={name:'',colors:[]};
+const contrastFields={aaNormal:'contrastAaNormal',aaLarge:'contrastAaLarge',aaaNormal:'contrastAaaNormal',aaaLarge:'contrastAaaLarge'};
+function setContrastValue(side,value){
+  $('contrast'+side).value=value.toUpperCase();
+  $('contrast'+side+'Picker').value=value;
+}
+function fillContrastPalette(){
+  for(const side of ['Foreground','Background']){
+    const select=$('contrast'+side+'Palette');select.replaceChildren(new Option('Custom color',''));
+    for(const hex of contrastPalette.colors)select.append(new Option(hex,hex));
+  }
+  $('contrastPaletteName').textContent=contrastPalette.name;
+}
+function contrastRatioLabel(ratio){return ratio.toFixed(4)+' : 1';}
+function renderContrastCandidates(report,preserveScroll=false){
+  const filter=$('contrastFilter').value;
+  const candidates=report.candidates.filter(c=>filter==='all'||c.passes[filter]);
+  const wrapper=$('contrastCandidates'),previousScroll=wrapper.scrollTop;wrapper.replaceChildren();
+  $('contrastCandidateSummary').textContent=`${candidates.length} of ${report.candidates.length} colors · ranked against ${report.pair.background}. Select a candidate to preview only.`;
+  for(const c of candidates){
+    const button=document.createElement('button');button.type='button';button.className='contrast-candidate';
+    button.dataset.hex=c.foreground;button.setAttribute('aria-pressed',String(c.foreground===report.pair.foreground));
+    button.setAttribute('aria-label',`Preview ${c.foreground}, ratio ${contrastRatioLabel(c.ratio)}, ${c.passes.aaNormal?'passes':'fails'} AA normal text`);
+    const swatch=document.createElement('i');swatch.textContent='Aa';swatch.setAttribute('aria-hidden','true');swatch.style.color=c.foreground;swatch.style.backgroundColor=c.background;
+    const hex=document.createElement('code');hex.textContent=c.foreground;
+    const label=document.createElement('small');label.textContent=contrastRatioLabel(c.ratio)+' · '+(c.passes.aaaNormal?'AAA normal':c.passes.aaNormal?'AA normal':c.passes.aaLarge?'AA large only':'Below AA text');
+    button.append(swatch,hex,label);
+    button.addEventListener('click',()=>{
+      setContrastValue('Foreground',c.foreground);updateContrast(true);
+      // Keep keyboard focus on the selected candidate after refreshing the list.
+      wrapper.querySelector(`[data-hex="${c.foreground}"]`)?.focus({preventScroll:true});
+    });
+    wrapper.append(button);
+  }
+  wrapper.scrollTop=preserveScroll?previousScroll:0;
+}
+function updateContrast(preserveScroll=false){
+  contrastReport=null;$('contrastError').textContent='';$('contrastStatus').textContent='Report only · no palette changes.';
+  const foreground=$('contrastForeground').value,background=$('contrastBackground').value;
+  for(const [side,value] of [['Foreground',foreground],['Background',background]]){
+    const valid=/^#[a-f\d]{6}$/i.test(value);$('contrast'+side).setAttribute('aria-invalid',String(!valid));
+    $('contrast'+side+'Palette').value=contrastPalette.colors.includes(value.toUpperCase())?value.toUpperCase():'';
+    if(valid)$('contrast'+side+'Picker').value=value;
+  }
+  try{
+    const result=paletteTextContrast(foreground,background,contrastPalette.colors);contrastReport=result;
+    const {pair}=result;
+    $('contrastSample').hidden=false;$('contrastSample').style.color=pair.foreground;$('contrastSample').style.backgroundColor=pair.background;
+    $('contrastRatio').textContent=contrastRatioLabel(pair.ratio);
+    for(const [key,id] of Object.entries(contrastFields)){
+      $(id).textContent=pair.passes[key]?'Pass':'Fail';$(id).dataset.pass=String(pair.passes[key]);
+    }
+    renderContrastCandidates(result,preserveScroll===true);
+  }catch(error){
+    $('contrastError').textContent=error.message;$('contrastSample').hidden=true;$('contrastRatio').textContent='—';
+    for(const id of Object.values(contrastFields)){$(id).textContent='—';delete $(id).dataset.pass;}
+    $('contrastCandidates').replaceChildren();$('contrastCandidateSummary').textContent='Enter a valid color pair to compare palette candidates.';
+  }
+  $('contrastCopy').disabled=!contrastReport;$('contrastExport').disabled=!contrastReport;$('contrastSwap').disabled=!contrastReport;
+}
+for(const side of ['Foreground','Background']){
+  $('contrast'+side).addEventListener('input',updateContrast);
+  $('contrast'+side+'Picker').addEventListener('input',()=>{setContrastValue(side,$('contrast'+side+'Picker').value);updateContrast();});
+  $('contrast'+side+'Palette').addEventListener('change',()=>{
+    const value=$('contrast'+side+'Palette').value;if(value){setContrastValue(side,value);updateContrast();}
+  });
+}
+$('contrastSwap').addEventListener('click',()=>{
+  if(!contrastReport)return;
+  const {foreground,background}=contrastReport.pair;setContrastValue('Foreground',background);setContrastValue('Background',foreground);updateContrast();
+});
+$('contrastFilter').addEventListener('change',()=>{if(contrastReport)renderContrastCandidates(contrastReport);});
+$('contrastOpen').addEventListener('click',()=>{
+  contrastPalette={name:activePalette.name,colors:activePalette.colors.map(c=>c.toUpperCase())};
+  fillContrastPalette();updateContrast();contrastDialog.showModal();
+});
+$('contrastClose').addEventListener('click',()=>contrastDialog.close());
+$('contrastCopy').addEventListener('click',async()=>{
+  const report=contrastReport;if(!report)return;
+  const {pair}=report;
+  const summary=`WCAG 2.2 opaque text contrast only\nText: ${pair.foreground}\nBackground: ${pair.background}\nRatio: ${pair.ratio}:1\nAA normal: ${pair.passes.aaNormal?'Pass':'Fail'}; AA large: ${pair.passes.aaLarge?'Pass':'Fail'}\nAAA normal: ${pair.passes.aaaNormal?'Pass':'Fail'}; AAA large: ${pair.passes.aaaLarge?'Pass':'Fail'}\nNot a full accessibility assessment.`;
+  try{await navigator.clipboard.writeText(summary);if(contrastReport===report)$('contrastStatus').textContent='Pair report copied.';}
+  catch{if(contrastReport===report)$('contrastStatus').textContent='Clipboard unavailable. Download the JSON report instead.';}
+});
+$('contrastExport').addEventListener('click',()=>{
+  if(!contrastReport)return;
+  const {pair,candidates,...metadata}=contrastReport;
+  const payload={...metadata,paletteName:contrastPalette.name,pair,candidates};
+  downloadBlob(new Blob([JSON.stringify(payload,null,2)+'\n'],{type:'application/json'}),'palette-text-contrast.json');
+  $('contrastStatus').textContent=`Exported exact pair and all ${candidates.length} ranked palette candidates.`;
 });
 const upscaleDialog=$('upscaleDialog');
 function currentUpscalePlan(settings=getSettings()){

@@ -136,6 +136,10 @@ mockup.
 |---|---|
 | ![Actual measured RGB replacement with 13,750 partial-alpha matches and separate indexed PNG](./assets/screenshots/indexed-recolor.webp) | ![Actual 320px completed indexed recolor with exact match count and original alpha preserved](./assets/screenshots/indexed-recolor-mobile.webp) |
 
+| Palette text contrast · selected PICO-8 colors | Mobile opaque color pair |
+| --- | --- |
+| ![Actual WCAG text-pair contrast check and ranked selected palette candidates](./assets/screenshots/palette-contrast.webp) | ![Actual 320px contrast result and criterion checks](./assets/screenshots/palette-contrast-mobile.webp) |
+
 | Palette ramp builder · CIELAB | Mobile custom ramp |
 |---|---|
 | ![Actual endpoint-based CIELAB ramp, out-of-gamut samples marked and exact endpoints retained](./assets/screenshots/palette-ramp.webp) | ![Actual mobile Lab graphite-to-lime ramp and completed HEX export](./assets/screenshots/palette-ramp-mobile.webp) |
@@ -177,6 +181,7 @@ mockup.
 - **Palette library:** Browse 19 built-in palettes in Classic, Retro Computing, Artistic, and Technical categories, including Game Boy Classic, CGA, Commodore 64, PICO-8, RGB332, and Web-safe.
 - **Color matching:** Choose RGB — Fast, Linear RGB — Light-aware, or CIELAB ΔE76 — Perceptual. These are explicit distance measures, not claims of universally optimal perception.
 - **Palette editing:** Create, name, duplicate, reorder, edit HEX or native color values, and add or remove unique colors. Custom palettes support 2–256 colors, JSON import/export, and versioned localStorage persistence. Exchange palettes using GIMP GPL, plain HEX/TXT and static CSS custom-property files. Files are parsed as data, not executable CSS.
+- **Palette text contrast:** Compare two solid opaque sRGB text/background colors, with explicit WCAG 2.2 [AA](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) and [AAA](https://www.w3.org/WAI/WCAG22/Understanding/contrast-enhanced.html) normal and large-text checks. The exact relative-luminance contrast ratio is assessed without rounding. Choose any HEX pair or rank up to 256 colors from the selected palette against a background, filter by criterion, preview, swap and export the full local JSON or copy the pair report. No image or palette changes. This assesses only opaque text color pairs, not the overall accessibility of an artwork, interface or website.
 - **Palette ramp builder:** Create a named, source-independent ramp of 2–32 requested swatches between exact RGB endpoints. Select gamma-encoded sRGB, linear-light RGB or D65 CIELAB interpolation. Interior samples are rounded to eight-bit sRGB; duplicate colors are labeled and deduplicated in the reusable palette. CIELAB samples outside the sRGB gamut are channel-clipped and marked. Exact endpoints are retained. Preview/copy unique HEX, export GPL/HEX/CSS/JSON, or explicitly apply the unique colors as one undoable custom palette; no palette changes or reusable palette saves happen automatically.
 - **Palette extraction:** Generate local palettes with deterministic Median Cut or seeded K-Means from a bounded representative sample of up to 50,000 visible pixels.
 - **Color adjustments:** Apply brightness, contrast, saturation, gamma, exposure, hue, temperature, and tint non-destructively to the decoded source before quantization.
