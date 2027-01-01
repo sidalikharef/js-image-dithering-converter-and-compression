@@ -241,7 +241,7 @@ mockup.
 - Built-in and locally saved editor presets, plus preset JSON import/export.
 - Versioned local session persistence for settings, geometry, view, and theme.
 - Portable `.drune` project files preserve the original image bytes, editor settings, crop, orientation, view, theme and custom palette, ready to reopen locally. Projects are explicit downloads, not automatic image storage or uploads.
-- **Studio tool launcher:** click Tools or press Ctrl/⌘+K to search 23 actual grouped editor actions, see ready/disabled explanations, and navigate with arrows, Enter and Escape. No hidden nested operations or external service requests.
+- **Studio tool launcher:** click Tools or press Ctrl/⌘+K to search 23 actual grouped editor actions, see ready/disabled explanations, and navigate with arrows, Enter and Escape. No hidden nested operations or external service requests. All 23 routes are exercised in the built offline Playground at 320px, with real file import, project round-trip and PNG download ([actual offline acceptance capture](./assets/screenshots/release-audit-mobile-offline.webp)).
 - Keyboard shortcuts for undo/redo, open/save/export, zoom, fit, actual size, pan, tool search, and help.
 - Responsive layouts for desktop and mobile.
 
