@@ -45,6 +45,17 @@ Provide exactly one explicit `--palette ID` or `--palette-file FILE`; no default
 
 Order can change palette-texture lookup coordinates and quantization ties. Existing indexed artwork is not rewritten; the map provides exact index correspondence for your own asset pipeline.
 
+## RGB mask channel pack and map
+
+Pack precisely chosen raw decoded local PNG bytes or constant values into one opaque RGB game texture (for example AO, roughness and metallic) without applying dithering, resizing, color adjustments or modifying source files.
+
+    node tools/ditherrune-cli.mjs --pack-rgb --red-file ao.png --red-channel red --green-file roughness.png --green-channel alpha --green-invert --blue-value 0 -o orm.png
+    node tools/ditherrune-cli.mjs --pack-rgb-map --red-file ao.png --red-channel red --green-file roughness.png --green-channel alpha --green-invert --blue-value 0
+
+Specify each output lane explicitly: exactly one of `--red-file FILE` and `--red-value N` (integer 0–255), with `--red-channel red|green|blue|alpha` required for a file. Use optional `--red-invert` to set the output to 255 − selected byte. Repeat equivalent `--green-*` and `--blue-*` flags. At least one PNG defines the dimensions. All file sources must be same-size local static PNGs, regular non-symlink files, ≤2,048 px per side, 4 million pixels, 8 MiB per file and 24 MiB total. The static PNG headers are preflighted before raw decoding; only the CLI's strict supported PNG formats are accepted. RGB sampling requires a fully opaque source file to match browser packer eligibility; alpha sampling accepts all alpha values, including zero and one. Every output pixel has alpha 255. The CLI samples **raw decoded local PNG bytes**, not browser-decoded/canvas-profiled bytes, and never extracts hidden RGB under transparency.
+
+The PNG operation requires one new local `-o .png` output with existing parent directory. It publishes a complete lossless RGBA PNG atomically, with no overwrite, implicit output, positional inputs or conversion flags. The map-only operation reads and validates all lanes, including actual decoded opacity eligibility, and emits deterministic JSON to stdout with `scope: decoded-local-rgb-mask-pack`, dimensions, alpha, exact lane sources/constants/inversion and safe names. No writes or output flags in map mode; redirect stdout yourself if desired. A single PNG can supply multiple output lanes using repeated explicit file/channel flags.
+
 ## Exact opposite-edge tile audit
 
 Check existing raw decoded PNG assets before using them as repeating textures. The CLI only reads input files and writes a deterministic JSON report to stdout; use redirection yourself if a report file is desired.

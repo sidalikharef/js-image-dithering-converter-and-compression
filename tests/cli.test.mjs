@@ -967,3 +967,48 @@ test('CLI palette order rejects ambiguous modes, invalid methods/inputs, output 
   ])assert.equal(run(...args).status,1,args.join(' '));
   assert.deepEqual((await readdir(folder)).sort(),names);assert.deepEqual(await readFile(valid),original);assert.deepEqual(await readFile(input),pngBefore);assert.equal(await readFile(existing,'utf8'),'do not overwrite');
 });
+
+test('CLI RGB pack exact raw decoded channel bytes, low/hidden alpha, constants/inversion, independent PNG and readonly deterministic map',async t=>{
+  const {folder}=await fixture(t),r=join(folder,'red-mask.png'),g=join(folder,'alpha-mask.png'),out=join(folder,'orm.png');
+  const opaque=new Uint8ClampedArray([10,20,30,255,40,50,60,255,70,80,90,255,100,110,120,255,130,140,150,255,160,170,180,255]);
+  const alpha=new Uint8ClampedArray([250,240,230,0,210,200,190,1,180,170,160,128,150,140,130,254,120,110,100,255,90,80,70,15]);
+  const a=encodeRgbaPNG({width:3,height:2,data:opaque}),b=encodeRgbaPNG({width:3,height:2,data:alpha});await writeFile(r,a);await writeFile(g,b);
+  const lanes=['--red-file',r,'--red-channel','green','--green-file',g,'--green-channel','alpha','--green-invert','--blue-value','200','--blue-invert'];
+  const names=(await readdir(folder)).sort(),map=run('--pack-rgb-map',...lanes);assert.equal(map.status,0,map.stderr);assert.deepEqual((await readdir(folder)).sort(),names);assert.equal(run('--pack-rgb-map',...lanes).stdout,map.stdout);
+  assert.deepEqual(JSON.parse(map.stdout),{schemaVersion:1,scope:'decoded-local-rgb-mask-pack',width:3,height:2,alpha:255,lanes:[{output:'red',mode:'image',sourceName:'red-mask.png',sourceChannel:'green',invert:false},{output:'green',mode:'image',sourceName:'alpha-mask.png',sourceChannel:'alpha',invert:true},{output:'blue',mode:'constant',value:200,invert:true,finalValue:55}]});
+  const result=run('--pack-rgb',...lanes,'-o',out);assert.equal(result.status,0,result.stderr);
+  const decoded=independentlyDecodeStaticRgba(await readFile(out));assert.deepEqual([decoded.width,decoded.height],[3,2]);
+  const expected=[];for(let i=0;i<opaque.length;i+=4)expected.push(opaque[i+1],255-alpha[i+3],55,255);assert.deepEqual([...decoded.data],expected);
+  assert.deepEqual(await readFile(r),a);assert.deepEqual(await readFile(g),b);
+});
+test('CLI RGB pack transparent true indexed PNG alpha lane and same-file raw RGB lanes preserve exact channel mapping',async t=>{
+  const {folder}=await fixture(t),indexed=join(folder,'indexed.png'),opaquePath=join(folder,'opaque.png'),out=join(folder,'indexed-packed.png');
+  const hidden=new Uint8ClampedArray([5,6,7,0,10,11,12,1,20,21,22,128,30,31,32,255]);
+  await writeFile(indexed,new Uint8Array(await (await encodeIndexedPNG({width:2,height:2,data:hidden})).arrayBuffer()));
+  const opaque=new Uint8ClampedArray([12,34,56,255,78,90,12,255,34,56,78,255,90,12,34,255]);await writeFile(opaquePath,encodeRgbaPNG({width:2,height:2,data:opaque}));
+  const args=['--red-file',indexed,'--red-channel','alpha','--green-file',opaquePath,'--green-channel','red','--blue-file',opaquePath,'--blue-channel','blue','--blue-invert'];
+  const result=run('--pack-rgb',...args,'-o',out);assert.equal(result.status,0,result.stderr);
+  const bytes=independentlyDecodeStaticRgba(await readFile(out));assert.deepEqual([bytes.width,bytes.height],[2,2]);
+  const expected=[];for(let i=0;i<hidden.length;i+=4)expected.push(hidden[i+3],opaque[i],255-opaque[i+2],255);assert.deepEqual([...bytes.data],expected);
+});
+test('CLI RGB pack fails closed for opacity, malformed/animated/linked/oversized/mismatched PNGs, strict lanes and output collisions',async t=>{
+  const {folder,input}=await fixture(t),opaque=join(folder,'opaque.png'),mismatch=join(folder,'mismatch.png'),animated=join(folder,'animated.png'),bad=join(folder,'bad.png'),linked=join(folder,'linked.png'),large=join(folder,'large.png'),out=join(folder,'out.png');
+  await writeFile(opaque,encodeRgbaPNG({width:3,height:2,data:new Uint8ClampedArray(24).fill(255)}));
+  await writeFile(mismatch,encodeRgbaPNG({width:2,height:2,data:new Uint8ClampedArray(16).fill(255)}));
+  await writeFile(animated,await readFile(fileURLToPath(new URL('./fixtures/animations/original-alpha.apng',import.meta.url))));await writeFile(bad,'not png');await symlink(input,linked);await writeFile(large,Buffer.alloc(8*1024*1024+1));
+  const base=['--red-file',opaque,'--red-channel','green','--green-value','64','--blue-value','0'];
+  const before=(await readdir(folder)).sort(),original=await readFile(input);
+  for(const args of [
+    ['--pack-rgb'],['--pack-rgb-map',...base,'-o',out],['--pack-rgb',...base],['--pack-rgb',...base,'-o',out,input],
+    ['--pack-rgb-map','--red-value','0','--green-value','1','--blue-value','2'],['--pack-rgb-map','--red-file',opaque,'--green-value','0','--blue-value','0'],
+    ['--pack-rgb-map',...base,'--red-value','1'],['--pack-rgb-map',...base,'--green-channel','red'],['--pack-rgb-map','--red-file',input,'--red-channel','blue','--green-value','0','--blue-value','0'],
+    ['--pack-rgb-map','--red-file',opaque,'--red-channel','unknown','--green-value','0','--blue-value','0'],
+    ['--pack-rgb-map','--red-file',opaque,'--red-channel','red','--green-value','256','--blue-value','0'],
+    ['--pack-rgb-map','--red-file',opaque,'--red-channel','red','--green-value','1.5','--blue-value','0'],
+    ...[animated,bad,linked,large].map(file=>['--pack-rgb-map','--red-file',file,'--red-channel','alpha','--green-value','0','--blue-value','0']),
+    ['--pack-rgb','--red-file',opaque,'--red-channel','red','--green-file',mismatch,'--green-channel','red','--blue-value','0','-o',out],
+    ['--pack-rgb',...base,'-o',opaque],['--pack-rgb',...base,'-o',input],['--pack-rgb',...base,'-o',join(folder,'wrong.zip')],['--pack-rgb',...base,'-o',join(folder,'missing','x.png')],
+    ['--pack-rgb',...base,'-o','https://example.invalid/x.png'],['--pack-rgb',...base,'--output-dir',folder],['--pack-rgb-map',...base,'--audit'],['--pack-rgb-map',...base,'--pack-rgb'],['--pack-rgb-map',...base,'--palette','pico-8'],['--red-value','1',input]
+  ])assert.equal(run(...args).status,1,args.join(' '));
+  assert.deepEqual((await readdir(folder)).sort(),before);assert.deepEqual(await readFile(input),original);
+});
