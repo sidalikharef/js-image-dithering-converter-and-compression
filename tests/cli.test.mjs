@@ -303,3 +303,90 @@ test('CLI recolor rejects conflicting modes, incomplete selection, malformed/sym
   const bytes=await readFile(output),repeat=run(...actual,'-o',output,input);assert.equal(repeat.status,1);
   assert.deepEqual(await readFile(output),bytes);
 });
+
+function independentlyReadStoredZip(bytes){
+  const files=new Map(),localHeaders=[];let p=0;
+  while(bytes.readUInt32LE(p)===0x04034b50){
+    assert.equal(bytes.readUInt16LE(p+8),0);
+    const checksum=bytes.readUInt32LE(p+14),size=bytes.readUInt32LE(p+18);
+    assert.equal(bytes.readUInt32LE(p+22),size);
+    const n=bytes.readUInt16LE(p+26),extra=bytes.readUInt16LE(p+28),name=bytes.subarray(p+30,p+30+n).toString('utf8'),start=p+30+n+extra;
+    assert.ok(!files.has(name));const data=bytes.subarray(start,start+size);
+    assert.equal(data.length,size);assert.equal(crc32(data),checksum);files.set(name,data);localHeaders.push({name,checksum,size,offset:p});p=start+size;
+  }
+  const centralStart=p;
+  for(const expected of localHeaders){
+    assert.equal(bytes.readUInt32LE(p),0x02014b50);assert.equal(bytes.readUInt16LE(p+10),0);
+    assert.equal(bytes.readUInt32LE(p+16),expected.checksum);assert.equal(bytes.readUInt32LE(p+20),expected.size);
+    assert.equal(bytes.readUInt32LE(p+24),expected.size);assert.equal(bytes.readUInt32LE(p+42),expected.offset);
+    const n=bytes.readUInt16LE(p+28),extra=bytes.readUInt16LE(p+30),comment=bytes.readUInt16LE(p+32);
+    assert.equal(bytes.subarray(p+46,p+46+n).toString('utf8'),expected.name);p+=46+n+extra+comment;
+  }
+  assert.equal(bytes.readUInt32LE(p),0x06054b50);assert.equal(bytes.readUInt16LE(p+8),files.size);
+  assert.equal(bytes.readUInt16LE(p+10),files.size);assert.equal(bytes.readUInt32LE(p+12),p-centralStart);
+  assert.equal(bytes.readUInt32LE(p+16),centralStart);assert.equal(bytes.readUInt16LE(p+20),0);assert.equal(p+22,bytes.length);
+  return files;
+}
+test('CLI sprite slice ZIP CRC, order, exact v1 geometry/offset/gap/remainders and independently decoded pixels including hidden alpha',async t=>{
+  const {folder}=await fixture(t),input=join(folder,'sheet.v1.png'),explicit=join(folder,'custom.zip');
+  const width=11,height=9,data=new Uint8ClampedArray(width*height*4);
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++)data.set([x*17,y*23,(x+y)*7,[0,1,128,255][(x+y)%4]],(y*width+x)*4);
+  const before=encodeRgbaPNG({width,height,data});await writeFile(input,before);
+  const args=['--slice','3x2','--offset-x','1','--offset-y','2','--spacing-x','1','--spacing-y','2'];
+  const result=run(...args,input);assert.equal(result.status,0,result.stderr);assert.match(result.stdout,/4 complete frames, 3x2/);
+  const zipPath=join(folder,'sheet.v1.sprites.zip'),bytes=await readFile(zipPath),entries=independentlyReadStoredZip(bytes);
+  const names=['frame-0001.png','frame-0002.png','frame-0003.png','frame-0004.png','frames.json'];
+  assert.deepEqual([...entries.keys()],names);
+  const frames=[[1,2],[5,2],[1,6],[5,6]].map(([x,y],index)=>({filename:names[index],index:index+1,row:Math.floor(index/2),column:index%2,x,y,width:3,height:2}));
+  assert.deepEqual(JSON.parse(entries.get('frames.json').toString()),{schemaVersion:1,coordinateSystem:'top-left; pixels; zero-based row and column',order:'row-major; frame index starts at one',
+    sheet:{width,height},grid:{frameWidth:3,frameHeight:2,offsetX:1,offsetY:2,spacingX:1,spacingY:2,columns:2,rows:2,remainderRight:3,remainderBottom:1},frames});
+  let hidden=0,partial=0;
+  for(const frame of frames){
+    const source=entries.get(frame.filename);assert.equal(source[25],6);
+    const png=decodePNG(source);assert.deepEqual([png.width,png.height],[3,2]);
+    for(let y=0;y<2;y++)for(let x=0;x<3;x++){
+      const from=((frame.y+y)*width+frame.x+x)*4,to=(y*3+x)*4;
+      assert.deepEqual(png.data.slice(to,to+4),data.slice(from,from+4));
+      if(data[from+3]===0&&data.slice(from,from+3).some(v=>v))hidden++;
+      if(data[from+3]>0&&data[from+3]<255)partial++;
+    }
+  }
+  assert.ok(hidden>0);assert.ok(partial>0);
+  assert.equal(run(...args,'-o',explicit,input).status,0);assert.deepEqual(await readFile(explicit),bytes);
+  assert.equal(run(...args,input).status,1);assert.deepEqual(await readFile(zipPath),bytes);assert.deepEqual(await readFile(input),before);
+});
+test('CLI sprite slice admits 512 complete cells, rejects 513/no-fit and malformed/linked sources while valid siblings continue',async t=>{
+  const {folder,input}=await fixture(t),exact=join(folder,'exact.png'),over=join(folder,'over.png'),bad=join(folder,'bad.png'),linked=join(folder,'linked.png'),nofit=join(folder,'nofit.png');
+  await writeFile(exact,encodeRgbaPNG({width:512,height:1,data:new Uint8ClampedArray(512*4)}));
+  await writeFile(over,encodeRgbaPNG({width:513,height:1,data:new Uint8ClampedArray(513*4)}));
+  await writeFile(bad,'not png');await symlink(input,linked);
+  await writeFile(nofit,encodeRgbaPNG({width:1,height:1,data:new Uint8ClampedArray(4)}));
+  const result=run('--slice','1x1',over,bad,linked,exact);assert.equal(result.status,1);
+  assert.match(result.stderr,/maximum is 512/);assert.match(result.stderr,/Invalid PNG signature/);assert.match(result.stderr,/Not a regular file/);
+  const archive=independentlyReadStoredZip(await readFile(join(folder,'exact.sprites.zip')));
+  assert.equal(archive.size,513);assert.equal(JSON.parse(archive.get('frames.json')).frames.length,512);
+  assert.deepEqual(decodePNG(archive.get('frame-0512.png')).data,new Uint8ClampedArray(4));
+  for(const name of ['over','bad','linked'])assert.ok(!(await readdir(folder)).includes(name+'.sprites.zip'));
+  const noComplete=run('--slice','2x2',nofit,input);assert.equal(noComplete.status,1);assert.match(noComplete.stderr,/Frame width/);assert.ok(!(await readdir(folder)).includes('nofit.sprites.zip'));
+  assert.ok((await readdir(folder)).includes('input.sprites.zip'));assert.ok((await readdir(folder)).every(name=>!name.includes('.tmp')));
+});
+test('CLI sprite slice output-dir accepts real indexed PNG with hidden RGB; grid/options/path conflicts do not write or overwrite',async t=>{
+  const {folder,input}=await fixture(t),indexed=join(folder,'indexed.v2.png'),output=join(folder,'explicit.zip'),wrong=join(folder,'wrong.png');
+  const raw=Buffer.from(await (await encodeIndexedPNG(image)).arrayBuffer());await writeFile(indexed,raw);
+  const before=await readFile(input);
+  for(const args of [
+    ['--slice','0x1',input],['--slice','1.5x2',input],['--slice','99999x1',input],['--slice','1x1'],
+    ['--slice','1x1','--offset-x','-1',input],['--slice','1x1','--offset-y','2',input],['--slice','1x1','--spacing-x','1.2',input],
+    ['--slice','1x1','--audit',input],['--slice','1x1','--upscale','2',input],['--slice','1x1','--recolor','#FF0000','--replace-with','#123456',input],
+    ['--slice','1x1','--format','indexed',input],['--slice','1x1','--palette','pico-8',input],
+    ['--offset-x','1',input],['--slice','1x1','--trim',input],['--slice','1x1','-o',wrong,input],['--slice','1x1','-o',input,input],
+    ['--slice','1x1','-o',output,input,indexed],['--slice','1x1',input,input]
+  ]){const result=run(...args);assert.equal(result.status,1,args.join(' '));}
+  assert.ok(!(await readdir(folder)).includes('wrong.png'));assert.ok(!(await readdir(folder)).includes('explicit.zip'));
+  const distinct=join(folder,'rendered');await import('node:fs/promises').then(fs=>fs.mkdir(distinct));
+  const batch=run('--slice','1x1','--output-dir',distinct,indexed,input);assert.equal(batch.status,0,batch.stderr);
+  assert.deepEqual((await readdir(distinct)).sort(),['indexed.v2.sprites.zip','input.sprites.zip']);
+  const entries=independentlyReadStoredZip(await readFile(join(distinct,'indexed.v2.sprites.zip')));
+  for(let i=0;i<6;i++)assert.deepEqual(decodePNG(entries.get('frame-'+String(i+1).padStart(4,'0')+'.png')).data,image.data.slice(i*4,i*4+4));
+  assert.deepEqual(await readFile(indexed),raw);assert.deepEqual(await readFile(input),before);
+});

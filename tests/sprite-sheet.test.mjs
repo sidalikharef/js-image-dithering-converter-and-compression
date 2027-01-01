@@ -117,3 +117,27 @@ test('opt-in trim archive preserves original frame geometry with v2 offsets and 
   assert.equal(spriteManifest(plan).schemaVersion,1);
   await assert.rejects(()=>createSpriteArchive(sheet,plan,{trimTransparent:'true'}),TypeError);
 });
+
+import {rawSpriteFrame,createRawSpriteArchive} from '../src/editor/sprite-sheet.mjs';
+import {encodeRgbaPNG,decodePNG} from '../tools/cli/png.mjs';
+test('raw sprite extraction keeps exact transparent hidden RGB and nonzero alpha, shares unchanged v1 manifest',async()=>{
+  const image={width:5,height:3,data:new Uint8ClampedArray(Array.from({length:15},(_,n)=>[n,2*n,3*n,n%3===0?0:n%3===1?1:255]).flat())};
+  const original=image.data.slice(),plan=planSpriteSheet(5,3,{frameWidth:2,frameHeight:2,offsetX:1,spacingX:0});
+  const extracted=rawSpriteFrame(image,plan.frames[0]);
+  assert.deepEqual(extracted.data,new Uint8ClampedArray([...image.data.slice(4,12),...image.data.slice(24,32)]));
+  const archive=await createRawSpriteArchive(image,plan,{encodePng:encodeRgbaPNG}),entries=await readZip(archive);
+  assert.deepEqual(JSON.parse(new TextDecoder().decode(entries.get('frames.json'))),spriteManifest(plan));
+  assert.deepEqual(decodePNG(entries.get('frame-0001.png')),extracted);
+  assert.deepEqual(image.data,original);
+  assert.throws(()=>rawSpriteFrame(image,{x:4,y:0,width:2,height:1}),RangeError);
+  assert.throws(()=>rawSpriteFrame({...image,data:new Uint8Array(3)},plan.frames[0]),/Invalid raw RGBA/);
+});
+test('raw ZIP enforces archive bound including manifest, rejects malformed frame encoder and cancellation',async()=>{
+  const image={width:2,height:2,data:new Uint8ClampedArray(16)},plan=planSpriteSheet(2,2,{frameWidth:1,frameHeight:1});
+  let encodes=0;
+  await assert.rejects(createRawSpriteArchive(image,plan,{maxBytes:1,encodePng:()=>{encodes++;}}),/safe size limit/);assert.equal(encodes,0);
+  await assert.rejects(createRawSpriteArchive(image,plan,{encodePng:()=>new Uint8Array(16)}),/encoding failed/);
+  await assert.rejects(createRawSpriteArchive({...image,width:3},plan,{encodePng:encodeRgbaPNG}),/dimensions do not match/);
+  const controller=new AbortController();
+  await assert.rejects(createRawSpriteArchive(image,plan,{signal:controller.signal,encodePng:frame=>{const png=encodeRgbaPNG(frame);controller.abort();return png;}}),{name:'AbortError'});
+});

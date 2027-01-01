@@ -8,7 +8,8 @@ import {ALGORITHMS, processColorImage, listPalettes, getPalette, parsePaletteJSO
 import {detectPaletteFormat, importPaletteText, MAX_PALETTE_TEXT_BYTES} from '../src/engine/palettes/interchange.mjs';
 import {encodeIndexedPNG} from '../src/export/indexed-png.mjs';
 import {auditDecodedLocalPNG} from '../src/editor/palette-audit.mjs';
-import {decodePNG, encodeRgbaPNG, MAX_PNG_BYTES, MAX_PNG_PIXELS} from './cli/png.mjs';
+import {decodePNG, encodeRgbaPNG, MAX_PNG_BYTES, MAX_PNG_PIXELS, MAX_PNG_DIMENSION} from './cli/png.mjs';
+import {planSpriteSheet,createRawSpriteArchive} from '../src/editor/sprite-sheet.mjs';
 import {replicateRgbaPixels} from '../src/export/pixel-upscale.mjs';
 import {validateRecolorPair,recolorDecodedLocalPNG} from '../src/export/indexed-recolor.mjs';
 
@@ -20,10 +21,11 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  node tools/ditherrune-cli.mjs --audit [--require-indexed] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --upscale N [-o FILE | --output-dir DIRECTORY] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --recolor HEX --replace-with HEX input.png [more.png ...]\n'+
+  '  node tools/ditherrune-cli.mjs --slice WIDTHxHEIGHT [grid options] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --list-palettes | --list-algorithms | --help\n\n'+
   'Options:\n'+
-  '  -o, --output FILE          Single input output PNG path\n'+
-  '  --output-dir DIRECTORY     Existing directory for input.dither.png outputs\n'+
+  '  -o, --output FILE          Single input output path (PNG or slice ZIP)\n'+
+  '  --output-dir DIRECTORY     Existing directory for operation output files\n'+
   '  --palette ID               Built-in palette (default: black-white)\n'+
   '  --palette-file FILE        Local JSON/GPL/HEX/TXT/CSS palette (instead of --palette)\n'+
   '  --algorithm ID             Dithering algorithm (default: floyd-steinberg)\n'+
@@ -42,9 +44,14 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  --upscale N                Separate exact 2–8× raw RGBA PNG enlargement (no dither)\n'+
   '  --recolor HEX              Exact existing visible RGB to replace (indexed output only)\n'+
   '  --replace-with HEX         Exact replacement RGB; requires --recolor\n'+
+  '  --slice WIDTHxHEIGHT       Exact complete sprite cells as ZIP with v1 frames.json\n'+
+  '  --offset-x N               Slice left offset in pixels (default 0)\n'+
+  '  --offset-y N               Slice top offset in pixels (default 0)\n'+
+  '  --spacing-x N              Slice horizontal gap in pixels (default 0)\n'+
+  '  --spacing-y N              Slice vertical gap in pixels (default 0)\n'+
   '  --                         End option parsing (for paths starting with -)\n\n'+
   'No existing files are overwritten. Up to 64 local PNG files per invocation.\n';
-const values=new Set(['--output','--output-dir','--palette','--palette-file','--algorithm','--format','--alpha','--background','--method','--strength','--ordered-strength','--matrix-size','--randomness','--seed','--upscale','--recolor','--replace-with']);
+const values=new Set(['--output','--output-dir','--palette','--palette-file','--algorithm','--format','--alpha','--background','--method','--strength','--ordered-strength','--matrix-size','--randomness','--seed','--upscale','--recolor','--replace-with','--slice','--offset-x','--offset-y','--spacing-x','--spacing-y']);
 function fail(message){throw new Error(message);}
 function localPath(value){
   if(/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(value)||value.includes('\0'))fail('Only local filesystem paths are supported.');
@@ -130,7 +137,7 @@ async function publishExclusive(path,data){
     try{await link(temporary,path);}catch(error){if(error.code==='EEXIST')fail('Output already exists (not overwritten): '+path);throw error;}
   }finally{if(created)await unlink(temporary);}
 }
-async function prepareJobs(options,files,{suffix='.dither'}={}){
+async function prepareJobs(options,files,{suffix='.dither',extension='.png'}={}){
   const single=options.get('--output'),folder=options.get('--output-dir');
   if(single&&folder)fail('Choose --output or --output-dir, not both.');
   if(single&&files.length!==1)fail('--output requires exactly one input.');
@@ -138,8 +145,8 @@ async function prepareJobs(options,files,{suffix='.dither'}={}){
   const inputs=new Set(files),outputs=new Set(),jobs=[];
   for(const input of files){
     if(extname(input).toLowerCase()!=='.png')fail('Expected a local .png file: '+input);
-    const output=single?localPath(single):join(folder?localPath(folder):dirname(input),basename(input,extname(input))+suffix+'.png');
-    if(extname(output).toLowerCase()!=='.png')fail('Output path must end in .png.');
+    const output=single?localPath(single):join(folder?localPath(folder):dirname(input),basename(input,extname(input))+suffix+extension);
+    if(extname(output).toLowerCase()!==extension)fail('Output path must end in '+extension+'.');
     if(inputs.has(output)||outputs.has(output))fail('Input/output collision or duplicate output: '+output);
     outputs.add(output);
     await ensureAbsent(output);
@@ -211,6 +218,33 @@ async function recolorFiles(options,files){
   }
   if(failures)process.exitCode=1;
 }
+const sliceGridOptions=['--offset-x','--offset-y','--spacing-x','--spacing-y'];
+async function sliceFiles(options,files){
+  if([...options.keys()].some(key=>!['--slice','--output','--output-dir',...sliceGridOptions].includes(key)))
+    fail('--slice is separate raw sprite extraction; do not combine it with dithering, format, palette, recolor, upscale or audit options.');
+  if(!files.length)fail('Provide at least one local PNG for --slice.');
+  const match=/^([1-9][0-9]{0,4})x([1-9][0-9]{0,4})$/i.exec(options.get('--slice'));
+  if(!match||Number(match[1])>MAX_PNG_DIMENSION||Number(match[2])>MAX_PNG_DIMENSION)
+    fail('--slice requires WIDTHxHEIGHT positive whole-pixel dimensions up to 8,192, such as 16x16.');
+  const grid={frameWidth:Number(match[1]),frameHeight:Number(match[2]),
+    offsetX:numberValue(options,'--offset-x',0,MAX_PNG_DIMENSION,0,true),
+    offsetY:numberValue(options,'--offset-y',0,MAX_PNG_DIMENSION,0,true),
+    spacingX:numberValue(options,'--spacing-x',0,MAX_PNG_DIMENSION,0,true),
+    spacingY:numberValue(options,'--spacing-y',0,MAX_PNG_DIMENSION,0,true)};
+  const jobs=await prepareJobs(options,files,{suffix:'.sprites',extension:'.zip'});
+  let failures=0;
+  for(const {input,output} of jobs){
+    try{
+      const image=decodePNG(await readBounded(input,MAX_PNG_BYTES));
+      const plan=planSpriteSheet(image.width,image.height,grid);
+      const archive=await createRawSpriteArchive(image,plan,{encodePng:encodeRgbaPNG});
+      const bytes=Buffer.from(await archive.arrayBuffer());
+      await publishExclusive(output,bytes);
+      console.log(input+' -> '+output+' ('+plan.count+' complete frames, '+plan.frameWidth+'x'+plan.frameHeight+', '+bytes.length+' bytes)');
+    }catch(error){failures++;console.error('DitherRune: '+input+': '+error.message);}
+  }
+  if(failures)process.exitCode=1;
+}
 async function main(){
   const {options,files}=parseArgs(process.argv.slice(2));
   const informational=['--help','--list-algorithms','--list-palettes'].filter(k=>options.has(k));
@@ -227,6 +261,8 @@ async function main(){
   if(options.has('--upscale'))return upscaleFiles(options,files);
   if(options.has('--recolor'))return recolorFiles(options,files);
   if(options.has('--replace-with'))fail('--replace-with requires --recolor.');
+  if(options.has('--slice'))return sliceFiles(options,files);
+  if(sliceGridOptions.some(key=>options.has(key)))fail('Sprite grid offsets and spacing require --slice.');
   if(!files.length)fail('Provide at least one input PNG. See --help.');
   const palette=await loadPalette(options);
   const algorithm=enumValue(options,'--algorithm',ALGORITHMS.map(x=>x.id),'floyd-steinberg');

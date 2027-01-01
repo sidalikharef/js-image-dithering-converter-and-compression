@@ -45,6 +45,19 @@ Default name: input.rgb-FF0000-to-123456.png. Existing -o/--output-dir selection
 
 Use the read-only audit below to choose a measured original RGB if unsure.
 
+## Slice raw PNG sprite sheets
+
+Extract complete fixed-size sprite frames from a local decoded PNG, without applying dithering, resizing, transparency trimming, or inferred frame boundaries:
+
+    node tools/ditherrune-cli.mjs --slice 16x16 sheet.png
+    node tools/ditherrune-cli.mjs --slice 32x32 --offset-x 2 --offset-y 2 --spacing-x 1 --spacing-y 1 -o sprites.zip sheet.png
+    mkdir -p frames
+    node tools/ditherrune-cli.mjs --slice 16x16 --output-dir frames sheet-*.png
+
+The ZIP includes complete lossless, raw RGBA frame PNGs in stable row-major order and the same schemaVersion 1 `frames.json` grid manifest as the editor's untrimmed export. Coordinates refer to the original decoded PNG (top-left, zero-based pixel coordinates; indices start at one). Explicit offsets and horizontal/vertical gaps default to zero. Only complete grid cells are included; right/bottom remainders are recorded, not padded. Every frame pixel, including alpha and hidden transparent RGB, is copied exactly. See the [sprite frame guide](sprite-frames.md) for manifest geometry.
+
+Input is subject to existing 32 MiB / 4 MP / 8,192 px / 64-file strict PNG limits; at most 512 complete frames and a 128 MiB final ZIP per input. Default output is input.sprites.zip; use -o with a .zip path or --output-dir. Existing exclusive publication/no overwrite applies. Invalid geometry, malformed/unsupported PNG and archive limits fail without partial ZIP, while other valid inputs may complete. Slice options are mutually exclusive with conversion, format, upscale, recolor and audit options. Grid options require --slice. CLI slicing always uses v1 complete frames (do not pass --trim).
+
 ## Read-only palette and indexed-PNG audit
 
 Measure exact decoded RGBA from one or several existing local PNGs without converting them:

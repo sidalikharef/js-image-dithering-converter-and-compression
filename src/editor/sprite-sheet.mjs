@@ -129,3 +129,48 @@ export async function createSpriteArchive(sheet,plan,{signal,trimTransparent=fal
     canvas.width=canvas.height=1;
   }
 }
+
+// Raw decoded RGBA sprite extraction for non-browser workflows. Coordinates
+// come from the same v1 grid planner; straight RGBA (including RGB at alpha
+// zero) is copied byte-for-byte, with no canvas, resampling or implicit trim.
+export function rawSpriteFrame(image,frame){
+  const {width,height,data}=image??{};
+  integer(width,'Sheet width',1);integer(height,'Sheet height',1);
+  if(width*height>MAX_SPRITE_PIXELS||!(data instanceof Uint8Array||data instanceof Uint8ClampedArray)||data.length!==width*height*4)
+    throw new RangeError('Invalid raw RGBA sprite sheet.');
+  const x=integer(frame?.x,'Frame left',0,width-1),y=integer(frame?.y,'Frame top',0,height-1);
+  const w=integer(frame?.width,'Frame width',1,width-x),h=integer(frame?.height,'Frame height',1,height-y);
+  const output=new Uint8ClampedArray(w*h*4),stride=w*4;
+  for(let row=0;row<h;row++){
+    const start=((y+row)*width+x)*4;
+    output.set(data.subarray(start,start+stride),row*stride);
+  }
+  return {width:w,height:h,data:output};
+}
+export async function createRawSpriteArchive(image,plan,{encodePng,signal,onProgress=()=>{},maxBytes=MAX_SPRITE_ARCHIVE_BYTES}={}){
+  checkCancelled(signal);
+  const valid=planSpriteSheet(plan.width,plan.height,plan);
+  if(image?.width!==valid.width||image?.height!==valid.height)
+    throw new RangeError('Raw sprite sheet dimensions do not match the plan.');
+  if(typeof encodePng!=='function')throw new TypeError('A raw PNG encoder is required.');
+  if(!Number.isSafeInteger(maxBytes)||maxBytes<1||maxBytes>MAX_SPRITE_ARCHIVE_BYTES)
+    throw new RangeError('Invalid sprite archive byte limit.');
+  const manifest=new TextEncoder().encode(JSON.stringify(spriteManifest(valid),null,2)+'\n');
+  let bytes=manifest.byteLength;
+  if(bytes>maxBytes)throw new RangeError('Sprite archive exceeds the safe size limit.');
+  const entries=[];
+  for(const frame of valid.frames){
+    checkCancelled(signal);
+    const png=await encodePng(rawSpriteFrame(image,frame));
+    checkCancelled(signal);
+    if(!(png instanceof Uint8Array)||png.byteLength<8||![137,80,78,71,13,10,26,10].every((value,index)=>png[index]===value))
+      throw new Error('Raw sprite frame PNG encoding failed.');
+    bytes+=png.byteLength;
+    if(bytes>maxBytes)throw new RangeError('Sprite archive exceeds the safe size limit.');
+    entries.push({name:frame.filename,data:png});
+    onProgress({stage:'encoding',completed:frame.index,total:valid.count});
+  }
+  entries.push({name:'frames.json',data:manifest});
+  checkCancelled(signal);
+  return createStoredZip(entries,{signal,maxBytes,onProgress:progress=>onProgress({stage:'archiving',...progress})});
+}
