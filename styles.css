@@ -902,3 +902,10 @@ button:disabled { cursor:not-allowed; }
 .palette-texture-frame canvas { display:block;width:100%;height:auto;image-rendering:pixelated; }
 .palette-texture-dialog .sprite-actions button { min-height:40px; }
 @media(max-width:640px){.palette-texture-preview{min-height:120px;}.palette-texture-dialog .sprite-actions{justify-content:stretch;}.palette-texture-dialog .sprite-actions button{flex:1 1 auto;}}
+
+#texturePaddingOpen { display:block;margin-top:8px; }
+.texture-padding-dialog { width:min(940px,calc(100vw - 28px)); }
+.texture-padding-preview { min-height:220px; }
+#texturePaddingGuide { position:absolute;inset:var(--padding-top,0%) var(--padding-left,0%);border:1px dashed #C7F31B;box-shadow:0 0 0 1px #1118;pointer-events:none; }
+.texture-padding-dialog .sprite-actions button { min-height:40px; }
+@media(max-width:640px){ .texture-padding-dialog .sprite-actions{justify-content:stretch;} .texture-padding-dialog .sprite-actions button{flex:1 1 auto;} .texture-padding-preview{min-height:150px;} }
