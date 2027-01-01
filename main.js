@@ -1,3 +1,4 @@
+import {orderPalette,paletteOrderManifest} from './src/engine/color/palette-order.mjs';
 import {TOOL_GROUPS,TOOL_ACTIONS,findToolActions} from './src/editor/tool-launcher.mjs';
 import {outputDimensions, processingDimensions, formatBytes} from './core.mjs';
 import {ALGORITHMS, getAlgorithm, processImage} from './src/engine/registry.mjs';
@@ -2313,6 +2314,78 @@ $('harmonyApply').addEventListener('click',()=>{
     harmonyDialog.close();history.push(next);applySettings(next);
     showPaletteMessage('Harmony applied. Undo to restore the previous palette; save locally to keep it as a reusable palette.');
   }catch(error){$('harmonyStatus').textContent=error.message;}
+});
+const paletteOrderDialog=$('paletteOrderDialog');
+let paletteOrderSources=[],paletteOrderResult=null;
+const paletteOrderHelp={
+  'luminance-asc':'Sort by exact sRGB relative luminance, darkest first. Equal luminance retains original index order.',
+  'luminance-desc':'Sort by exact sRGB relative luminance, lightest first. Equal luminance retains original index order.',
+  hue:'Neutral colors first, dark to light; then chromatic colors by HSL hue from red, saturation, and relative luminance. Remaining ties retain original order.',
+  rgb:'Sort uppercase #RRGGBB values lexicographically (red, then green, then blue).',
+  reverse:'Reverse the original index order without changing any RGB value.'
+};
+function paletteOrderSource(){return paletteOrderSources.find(p=>p.id===$('paletteOrderSource').value);}
+function paletteOrderName(){const name=validatePaletteName($('paletteOrderName').value);if(!paletteOrderSource())throw new RangeError('Choose a source palette.');return name;}
+function paletteOrderFilename(name){return name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'palette-order';}
+function validatePaletteOrderActions(){
+  let error='';try{paletteOrderName();}catch(e){error=e.message;}
+  $('paletteOrderError').textContent=error;
+  for(const id of ['paletteOrderExport','paletteOrderMapExport','paletteOrderApply'])$(id).disabled=!!error||!paletteOrderResult;
+}
+function paintPaletteOrderSwatches(host,colors){
+  host.replaceChildren(...colors.map((hex,index)=>{const swatch=document.createElement('span');swatch.className='palette-order-swatch';swatch.dataset.hex=hex;swatch.dataset.index=String(index);swatch.style.backgroundColor=hex;swatch.title=`${index}: ${hex}`;swatch.setAttribute('aria-label',`${index}: ${hex}`);return swatch;}));
+}
+function updatePaletteOrder(resetName=false){
+  const source=paletteOrderSource(),method=$('paletteOrderMethod').value;
+  paletteOrderResult=null;$('paletteOrderMethodInfo').textContent=paletteOrderHelp[method]||'';
+  if(resetName===true&&source)$('paletteOrderName').value=source.name.slice(0,54)+' Ordered';
+  try{
+    const result=orderPalette(source?.colors,method);paletteOrderResult=result;
+    paintPaletteOrderSwatches($('paletteOrderOriginal'),result.original);paintPaletteOrderSwatches($('paletteOrderResult'),result.colors);
+    $('paletteOrderSummary').textContent=`${result.colors.length} exact colors · ${result.moved} indices moved · ${result.colors.length-result.moved} unchanged`;
+    $('paletteOrderMap').replaceChildren(...result.mapping.map(entry=>{
+      const row=document.createElement('tr');row.dataset.oldIndex=String(entry.oldIndex);row.dataset.newIndex=String(entry.newIndex);row.dataset.hex=entry.hex;
+      const old=document.createElement('td');old.textContent=String(entry.oldIndex);
+      const color=document.createElement('td'),swatch=document.createElement('i');swatch.style.backgroundColor=entry.hex;swatch.setAttribute('aria-hidden','true');
+      const hex=document.createElement('code');hex.textContent=entry.hex;color.append(swatch,hex);
+      const next=document.createElement('td');next.textContent=String(entry.newIndex);if(entry.oldIndex!==entry.newIndex)next.className='palette-order-moved';row.append(old,color,next);return row;
+    }));
+    $('paletteOrderStatus').textContent='Preview only. Export either file or explicitly apply a new unsaved palette.';
+  }catch(e){$('paletteOrderOriginal').replaceChildren();$('paletteOrderResult').replaceChildren();$('paletteOrderMap').replaceChildren();$('paletteOrderSummary').textContent=e.message;}
+  validatePaletteOrderActions();
+}
+$('paletteOrderOpen').addEventListener('click',()=>{
+  paletteOrderSources=allPalettes().map(p=>({id:p.id,name:p.name,colors:p.colors.slice()}));
+  const select=$('paletteOrderSource');select.replaceChildren(...paletteOrderSources.map(p=>new Option((p.id===activePalette.id?'Current · ':'')+p.name,p.id)));select.value=activePalette.id;
+  updatePaletteOrder(true);paletteOrderDialog.showModal();
+});
+$('paletteOrderClose').addEventListener('click',()=>paletteOrderDialog.close());
+$('paletteOrderSource').addEventListener('change',()=>updatePaletteOrder(true));
+$('paletteOrderMethod').addEventListener('change',()=>updatePaletteOrder());
+$('paletteOrderName').addEventListener('input',validatePaletteOrderActions);
+$('paletteOrderExport').addEventListener('click',()=>{
+  if(!paletteOrderResult)return;try{
+    const name=paletteOrderName(),format=$('paletteOrderFormat').value,palette={name,colors:paletteOrderResult.colors};
+    const definition=format==='json'?{extension:'json',mime:'application/json'}:PALETTE_TEXT_FORMATS[format];
+    const content=format==='json'?serializePaletteJSON(palette):exportPaletteText(palette,format);
+    downloadBlob(new Blob([content],{type:definition.mime}),`${paletteOrderFilename(name)}.${definition.extension}`);
+    $('paletteOrderStatus').textContent=`Exported ${palette.colors.length} ordered exact colors as ${format.toUpperCase()}.`;
+  }catch(e){$('paletteOrderStatus').textContent=e.message;}
+});
+$('paletteOrderMapExport').addEventListener('click',()=>{
+  if(!paletteOrderResult)return;try{
+    const source=paletteOrderSource(),name=paletteOrderName(),report=paletteOrderManifest(source.name,name,source.colors,paletteOrderResult.method);
+    downloadBlob(new Blob([JSON.stringify(report,null,2)+'\n'],{type:'application/json'}),`${paletteOrderFilename(name)}-index-map.json`);
+    $('paletteOrderStatus').textContent='Exported exact original-to-new zero-based index map.';
+  }catch(e){$('paletteOrderStatus').textContent=e.message;}
+});
+$('paletteOrderApply').addEventListener('click',()=>{
+  if(!paletteOrderResult)return;try{
+    const palette=createCustomPalette(paletteOrderName(),paletteOrderResult.colors);
+    const next={...getSettings(),mode:'color',preset:'',paletteId:palette.id,paletteName:palette.name,paletteColors:palette.colors};
+    paletteOrderDialog.close();history.push(next);applySettings(next);
+    showPaletteMessage('Ordered palette applied. Undo restores the previous palette; save locally only to keep it.');
+  }catch(e){$('paletteOrderStatus').textContent=e.message;}
 });
 const contrastDialog=$('contrastDialog');
 let contrastReport=null,contrastPalette={name:'',colors:[]};

@@ -6,7 +6,7 @@ import {decodePNG} from '../../tools/cli/png.mjs';
 const dialogRoutes=[
   ['cropOpen','cropDialog','cropClose'],['algorithmCompareOpen','algorithmCompare','algorithmCompareClose'],
   ['rampOpen','rampDialog','rampClose'],['harmonyOpen','harmonyDialog','harmonyClose'],['contrastOpen','contrastDialog','contrastClose'],
-  ['paletteTextureOpen','paletteTextureDialog','paletteTextureClose'],['paletteAuditOpen','paletteAudit','paletteAuditClose'],
+  ['paletteOrderOpen','paletteOrderDialog','paletteOrderClose'],['paletteTextureOpen','paletteTextureDialog','paletteTextureClose'],['paletteAuditOpen','paletteAudit','paletteAuditClose'],
   ['tileInspectorOpen','tileInspector','tileInspectorClose'],['spriteOpen','spriteDialog','spriteClose'],
   ['animationImportOpen','animationImportDialog','animationImportClose'],['atlasOpen','atlasDialog','atlasClose'],
   ['bayerPatternOpen','bayerPatternDialog','bayerPatternClose'],['upscaleOpen','upscaleDialog','upscaleClose'],
@@ -51,7 +51,7 @@ test('exact built offline playground: every launcher action opens its actual too
   const pngEvent=page.waitForEvent('download');await open('download');const png=await pngEvent;expect(png.suggestedFilename()).toBe('release-audit-dithered.png');
   const decoded=decodePNG(readFileSync(await png.path()));expect([decoded.width,decoded.height]).toEqual([1200,800]);
   expect([...tested].sort()).toEqual(TOOL_ACTIONS.map(a=>a.id).sort());
-  await page.locator('#toolLauncherOpen').tap();await expect(page.locator('#toolLauncherSummary')).toHaveText('23 tools · 23 ready');
+  await page.locator('#toolLauncherOpen').tap();await expect(page.locator('#toolLauncherSummary')).toHaveText(`${TOOL_ACTIONS.length} tools · ${TOOL_ACTIONS.length} ready`);
   await page.screenshot({path:testInfo.outputPath('release-audit-mobile-offline.png')});
   expect(errors).toEqual([]);
 });
