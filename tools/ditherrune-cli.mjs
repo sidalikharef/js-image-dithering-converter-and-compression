@@ -22,6 +22,7 @@ import {encodeAnimatedPNG,validateAnimatedPNG,supportsAnimatedPNG,MAX_APNG_PLAYS
 import {inspectAtlasPng,fitRawAtlasGrid,buildRawSpriteAtlas,createSpriteAtlasZip,MAX_ATLAS_FILE_BYTES,MAX_ATLAS_INPUT_BYTES,MAX_ATLAS_CELL_DIMENSION} from '../src/editor/sprite-atlas.mjs';
 import {replicateRgbaPixels} from '../src/export/pixel-upscale.mjs';
 import {planSpriteOutline,outlineDecodedLocalPNG} from '../src/export/sprite-outline.mjs';
+import {applyPaletteSwap,paletteSwapManifest,validatePaletteSwapRules} from '../src/export/palette-swap.mjs';
 import {trimAlphaBounds,alphaTrimManifest} from '../src/export/alpha-trim.mjs';
 import {planNineSlice,buildNineSlicePixels,nineSliceManifest} from '../src/export/nine-slice.mjs';
 import {planTexturePadding,padDecodedLocalPNG} from '../src/export/texture-padding.mjs';
@@ -45,6 +46,8 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  node tools/ditherrune-cli.mjs --extract-channels alpha -o opacity.png source.png\n'+
   '  node tools/ditherrune-cli.mjs --upscale N [-o FILE | --output-dir DIRECTORY] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --pad-texture N [--pad-mode clamp|wrap] input.png [more.png ...]\n'+
+  '  node tools/ditherrune-cli.mjs --palette-swap rules.json -o variant.png input.png\n'+
+  '  node tools/ditherrune-cli.mjs --palette-swap-map rules.json input.png\n'+
   '  node tools/ditherrune-cli.mjs --trim-alpha -o trimmed.png input.png\n'+
   '  node tools/ditherrune-cli.mjs --trim-alpha-map input.png\n'+
   '  node tools/ditherrune-cli.mjs --nine-slice WIDTHxHEIGHT --slice-left N --slice-right N --slice-top N --slice-bottom N -o panel.png input.png\n'+
@@ -95,6 +98,8 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  --upscale N                Separate exact 2–8× raw RGBA PNG enlargement (no dither)\n'+
   '  --pad-texture N            Separate raw PNG copied border of 1–8 pixels per edge\n'+
   '  --pad-mode clamp|wrap      Nearest edge extrusion or periodic wrap (default clamp)\n'+
+  '  --palette-swap FILE        Simultaneous 1–16 exact RGB rules from local JSON; explicit -o PNG required\n'+
+  '  --palette-swap-map FILE    Read-only exact raw RGB match report from same rules JSON\n'+
   '  --trim-alpha               Exact raw alpha > 0 bounds crop, explicit -o PNG required\n'+
   '  --trim-alpha-map           Read-only exact raw alpha bounds JSON to stdout\n'+
   '  --nine-slice WIDTHxHEIGHT  Resize raw RGBA with fixed margins; explicit -o PNG required\n'+
@@ -134,7 +139,7 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   'No existing files are overwritten. Up to 64 local PNG files per invocation.\n';
 const packValueOptions=MASK_PACK_OUTPUTS.flatMap(channel=>['file','value','channel'].map(option=>`--${channel}-${option}`));
 const packInvertOptions=MASK_PACK_OUTPUTS.map(channel=>`--${channel}-invert`);
-const values=new Set([...packValueOptions,'--output','--output-dir','--palette','--palette-file','--algorithm','--format','--alpha','--background','--method','--strength','--ordered-strength','--matrix-size','--randomness','--seed','--upscale','--pad-texture','--pad-mode','--nine-slice','--nine-slice-map','--slice-left','--slice-right','--slice-top','--slice-bottom','--outline','--outline-color','--outline-shape','--outline-canvas','--texture-layout','--texture-cell','--texture-columns','--palette-order','--palette-order-map','--extract-channels','--invert-channels','--recolor','--replace-with','--slice','--sprite-pivots','--pivot-anchor','--pivot-overrides','--sprite-hitboxes','--hitbox-default','--hitbox-overrides','--offset-x','--offset-y','--spacing-x','--spacing-y','--columns','--cell-width','--cell-height','--gap','--padding','--alignment','--animate','--start','--end','--fps','--plays','--animation-order']);
+const values=new Set([...packValueOptions,'--output','--output-dir','--palette','--palette-file','--algorithm','--format','--alpha','--background','--method','--strength','--ordered-strength','--matrix-size','--randomness','--seed','--upscale','--pad-texture','--pad-mode','--nine-slice','--nine-slice-map','--slice-left','--slice-right','--slice-top','--slice-bottom','--outline','--outline-color','--outline-shape','--outline-canvas','--texture-layout','--texture-cell','--texture-columns','--palette-order','--palette-order-map','--palette-swap','--palette-swap-map','--extract-channels','--invert-channels','--recolor','--replace-with','--slice','--sprite-pivots','--pivot-anchor','--pivot-overrides','--sprite-hitboxes','--hitbox-default','--hitbox-overrides','--offset-x','--offset-y','--spacing-x','--spacing-y','--columns','--cell-width','--cell-height','--gap','--padding','--alignment','--animate','--start','--end','--fps','--plays','--animation-order']);
 function fail(message){throw new Error(message);}
 function localPath(value){
   if(/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(value)||value.includes('\0'))fail('Only local filesystem paths are supported.');
@@ -457,6 +462,32 @@ async function padTextureFiles(options,files){
   if(failures)process.exitCode=1;
 }
 const outlineOptions=['--outline-color','--outline-shape','--outline-canvas'];
+async function readPaletteSwapRules(path){
+  if(extname(path).toLowerCase()!=='.json')fail('Palette swap requires a local .json rules file.');
+  const bytes=await readBounded(path,64*1024);let value;
+  try{value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch{fail('Palette swap rules must be valid UTF-8 JSON.');}
+  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).sort().join(',')!=='rules,schemaVersion'||value.schemaVersion!==1)
+    fail('Palette swap requires exactly schemaVersion 1 and a rules array.');
+  return validatePaletteSwapRules(value.rules);
+}
+async function paletteSwapFile(options,files){
+  const map=options.has('--palette-swap-map'),flag=map?'--palette-swap-map':'--palette-swap';
+  if([...options.keys()].some(key=>![flag,...(map?[]:['--output'])].includes(key)))
+    fail(flag+' is a separate simultaneous raw RGB replacement operation; do not combine with other modes or output options.');
+  if(files.length!==1)fail(flag+' requires exactly one local PNG.');
+  const input=files[0];if(extname(input).toLowerCase()!=='.png')fail('Expected a local .png file: '+input);
+  const rules=await readPaletteSwapRules(localPath(options.get(flag)));let output;
+  if(!map){
+    if(!options.has('--output'))fail('--palette-swap requires an explicit -o .png output path.');
+    output=localPath(options.get('--output'));if(extname(output).toLowerCase()!=='.png')fail('Palette swap output must end in .png.');
+    await ensureAbsent(output);if(!(await stat(dirname(output))).isDirectory())fail('Output directory must exist: '+dirname(output));
+  }
+  const image=decodePNG(await readBounded(input,MAX_PNG_BYTES)),result=await applyPaletteSwap(image,rules);
+  if(map){process.stdout.write(JSON.stringify({...paletteSwapManifest(result),scope:'palette-swap-raw-decoded-rgba'},null,2)+'\n');return;}
+  if(!result.matched)fail('No exact visible RGB matches; no output written. Use --palette-swap-map for the read-only report.');
+  const bytes=encodeRgbaPNG(result.image);await publishExclusive(output,bytes);
+  console.log(input+' -> '+output+' ('+result.image.width+'x'+result.image.height+', '+result.matched+' exact matches, '+bytes.length+' bytes)');
+}
 async function trimAlphaFile(options,files){
   const map=options.has('--trim-alpha-map'),flag=map?'--trim-alpha-map':'--trim-alpha';
   if([...options.keys()].some(key=>![flag,...(map?[]:['--output'])].includes(key)))
@@ -712,6 +743,7 @@ async function main(){
   if(options.has('--upscale'))return upscaleFiles(options,files);
   if(options.has('--pad-texture'))return padTextureFiles(options,files);
   if(options.has('--pad-mode'))fail('--pad-mode requires --pad-texture.');
+  if(options.has('--palette-swap')||options.has('--palette-swap-map'))return paletteSwapFile(options,files);
   if(options.has('--trim-alpha')||options.has('--trim-alpha-map'))return trimAlphaFile(options,files);
   if(options.has('--nine-slice')||options.has('--nine-slice-map'))return nineSliceFile(options,files);
   if(nineMarginOptions.some(key=>options.has(key)))fail('Nine-slice margin options require --nine-slice or --nine-slice-map.');
