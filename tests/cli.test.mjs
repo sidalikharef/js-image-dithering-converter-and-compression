@@ -1102,3 +1102,42 @@ test('CLI sprite pivots rejects malformed override schema/UTF-8/bounds/duplicate
   ]){const result=run(...args);assert.equal(result.status,1,args.join(' '));assert.equal(result.stdout,'');}
   assert.deepEqual((await readdir(folder)).sort(),names);assert.deepEqual(await readFile(input),original);
 });
+
+test('CLI sprite hitboxes exact independent row-major raw geometry, explicit none and rectangle overrides, deterministic read-only JSON',async t=>{
+  const {folder}=await fixture(t),input=join(folder,'sheet.png'),override=join(folder,'overrides.json');
+  const bytes=encodeRgbaPNG({width:11,height:9,data:new Uint8ClampedArray(11*9*4)});await writeFile(input,bytes);
+  const overrideText=JSON.stringify({schemaVersion:1,overrides:[{frameIndex:1,hitbox:null},{frameIndex:2,hitbox:{x:1,y:1,width:2,height:1}}]});await writeFile(override,overrideText);
+  const args=['--sprite-hitboxes','3x2','--offset-x','1','--offset-y','2','--spacing-x','1','--spacing-y','2','--hitbox-default','full-frame','--hitbox-overrides',override,input];
+  const before=(await readdir(folder)).sort(),result=run(...args);assert.equal(result.status,0,result.stderr);assert.equal(run(...args).stdout,result.stdout);
+  const full={x:0,y:0,width:3,height:2},selected={x:1,y:1,width:2,height:1};
+  assert.deepEqual(JSON.parse(result.stdout),{schemaVersion:1,scope:'sprite-complete-frame-hitboxes',coordinateSystem:'zero-based integer pixel edges; top-left origin; original untrimmed complete frames; right and bottom exclusive',order:'row-major; frameIndex zero-based, frameNumber one-based',sheet:{width:11,height:9},grid:{frameWidth:3,frameHeight:2,offsetX:1,offsetY:2,spacingX:1,spacingY:2,columns:2,rows:2,remainderRight:3,remainderBottom:1},sharedPreset:'full-frame',sharedHitbox:full,overrideCount:2,frames:[
+    {frameIndex:0,frameNumber:1,filename:'frame-0001.png',row:0,column:0,rect:{x:1,y:2,width:3,height:2},hitbox:full,sheetHitbox:{x:1,y:2,width:3,height:2},overridden:false},
+    {frameIndex:1,frameNumber:2,filename:'frame-0002.png',row:0,column:1,rect:{x:5,y:2,width:3,height:2},hitbox:null,sheetHitbox:null,overridden:true},
+    {frameIndex:2,frameNumber:3,filename:'frame-0003.png',row:1,column:0,rect:{x:1,y:6,width:3,height:2},hitbox:selected,sheetHitbox:{x:2,y:7,width:2,height:1},overridden:true},
+    {frameIndex:3,frameNumber:4,filename:'frame-0004.png',row:1,column:1,rect:{x:5,y:6,width:3,height:2},hitbox:full,sheetHitbox:{x:5,y:6,width:3,height:2},overridden:false}]});
+  assert.deepEqual((await readdir(folder)).sort(),before);assert.deepEqual(await readFile(input),bytes);assert.equal(await readFile(override,'utf8'),overrideText);
+});
+test('CLI sprite hitboxes default none, exact 512 raw indexed complete frames and explicit shared full frame',async t=>{
+  const {folder}=await fixture(t),indexed=join(folder,'indexed.png'),over=join(folder,'over.png');
+  await writeFile(indexed,new Uint8Array(await (await encodeIndexedPNG({width:512,height:1,data:new Uint8ClampedArray(512*4)})).arrayBuffer()));await writeFile(over,encodeRgbaPNG({width:513,height:1,data:new Uint8ClampedArray(513*4)}));
+  const none=run('--sprite-hitboxes','1x1',indexed);assert.equal(none.status,0,none.stderr);const map=JSON.parse(none.stdout);assert.equal(map.sharedPreset,'none');assert.equal(map.sharedHitbox,null);assert.equal(map.frames.length,512);assert.ok(map.frames.every(f=>f.hitbox===null&&f.sheetHitbox===null&&!f.overridden));
+  const full=run('--sprite-hitboxes','1x1','--hitbox-default','full-frame',indexed);assert.equal(full.status,0,full.stderr);assert.deepEqual(JSON.parse(full.stdout).frames[511].sheetHitbox,{x:511,y:0,width:1,height:1});
+  const invalid=run('--sprite-hitboxes','1x1',over);assert.equal(invalid.status,1);assert.equal(invalid.stdout,'');
+});
+test('CLI hitboxes rejects malformed overrides, rectangle schema/bounds, duplicate indices, invalid sources and mode/output conflicts',async t=>{
+  const {folder,input}=await fixture(t),bad=join(folder,'bad.png'),linked=join(folder,'linked.png'),animated=join(folder,'animated.png'),valid=join(folder,'valid.json'),link=join(folder,'linked.json'),oversize=join(folder,'large.json'),utf=join(folder,'utf.json'),output=join(folder,'must-not-exist.json');
+  await writeFile(bad,'not PNG');await symlink(input,linked);await writeFile(animated,await readFile(fileURLToPath(new URL('./fixtures/animations/original-alpha.apng',import.meta.url))));
+  await writeFile(valid,JSON.stringify({schemaVersion:1,overrides:[]}));await symlink(valid,link);await writeFile(oversize,Buffer.alloc(64*1024+1));await writeFile(utf,Buffer.from([255,254]));
+  const rect={x:0,y:0,width:1,height:1},invalid=[null,[],{schemaVersion:2,overrides:[]},{schemaVersion:1,overrides:[],unknown:1},{schemaVersion:1,overrides:{}},
+    ...[{frameIndex:0},{frameIndex:0,hitbox:null,extra:true},{frameIndex:'0',hitbox:null},{frameIndex:1,hitbox:null},{frameIndex:0,hitbox:[]},{frameIndex:0,hitbox:{...rect,extra:1}},{frameIndex:0,hitbox:{...rect,x:0.5}},{frameIndex:0,hitbox:{...rect,x:-1}},{frameIndex:0,hitbox:{...rect,width:0}},{frameIndex:0,hitbox:{...rect,x:2,width:2}},{frameIndex:0,hitbox:{...rect,y:1,height:2}}].map(e=>({schemaVersion:1,overrides:[e]})),
+    {schemaVersion:1,overrides:[{frameIndex:0,hitbox:null},{frameIndex:0,hitbox:rect}]},{schemaVersion:1,overrides:Array.from({length:513},(_,frameIndex)=>({frameIndex,hitbox:null}))}];
+  for(const [i,value] of invalid.entries()){const path=join(folder,`invalid-${i}.json`);await writeFile(path,JSON.stringify(value));const result=run('--sprite-hitboxes','3x2','--hitbox-overrides',path,input);assert.equal(result.status,1,JSON.stringify(value));assert.equal(result.stdout,'');}
+  const names=(await readdir(folder)).sort(),original=await readFile(input);
+  for(const args of [
+    ['--sprite-hitboxes','3x2'],['--sprite-hitboxes','3x2',input,bad],['--sprite-hitboxes','0x2',input],['--sprite-hitboxes','3x2','--hitbox-default','invalid',input],
+    ['--sprite-hitboxes','3x2','--offset-x','5',input],...[bad,linked,animated].map(p=>['--sprite-hitboxes','3x2',p]),...[link,oversize,utf,bad].map(p=>['--sprite-hitboxes','3x2','--hitbox-overrides',p,input]),
+    ['--sprite-hitboxes','3x2','-o',output,input],['--sprite-hitboxes','3x2','--output-dir',folder,input],['--sprite-hitboxes','3x2','--slice','3x2',input],['--sprite-hitboxes','3x2','--sprite-pivots','3x2',input],
+    ['--sprite-hitboxes','3x2','--animate','3x2',input],['--sprite-hitboxes','3x2','--audit',input],['--sprite-hitboxes','3x2','--palette','pico-8',input],['--hitbox-default','none',input],['--hitbox-overrides',valid,input]
+  ]){const result=run(...args);assert.equal(result.status,1,args.join(' '));assert.equal(result.stdout,'');}
+  assert.deepEqual((await readdir(folder)).sort(),names);assert.deepEqual(await readFile(input),original);
+});
