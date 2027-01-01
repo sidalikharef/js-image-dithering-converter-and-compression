@@ -44,7 +44,7 @@ docker compose -f deploy/compose.yml config
 docker compose -f deploy/compose.yml up -d
 docker compose -f deploy/compose.yml ps
 # Verify specific hosts using Host headers before touching any ingress:
-curl -fsS -H 'Host: ditherrune.sidalikharef.cc' "http://127.0.0.1:$DITHERRUNE_PORT/" | grep 'Make every'
+curl -fsS -H 'Host: ditherrune.sidalikharef.cc' "http://127.0.0.1:$DITHERRUNE_PORT/" | grep 'Every pixel,'
 curl -fsS -H 'Host: ditherrune-playground.sidalikharef.cc' "http://127.0.0.1:$DITHERRUNE_PORT/"
 curl -fsS -H 'Host: ditherrune.sidalikharef.cc' "http://127.0.0.1:$DITHERRUNE_PORT/editor.html?sample=1"
 curl -fsS -H 'Host: ditherrune-playground.sidalikharef.cc' "http://127.0.0.1:$DITHERRUNE_PORT/src/workers/image-worker.mjs"
@@ -56,7 +56,9 @@ Check JavaScript module MIME type (including `.mjs`), PNG assets, and actual bro
 
 The existing `deploy/deploy.sh` is intended only for the owner’s already configured
 server; check its deployment paths and loopback port against the running stack first.
-From a clean checkout of the repository on that server, use:
+From a clean checkout of the repository on that server, either use the existing
+main-update workflow below, or prefer the pinned workflow for an already
+verified CI-green release. Neither mode accepts dirty source files.
 
 ```sh
 git fetch origin
@@ -66,16 +68,36 @@ REPO_DIR="$PWD" DEPLOY_ROOT="/path/to/existing/deployment" \
   DITHERRUNE_PORT="<existing-loopback-port>" bash deploy/deploy.sh
 ```
 
+For an exact release, first fetch the approved commit and use a new detached
+worktree rather than replacing local changes or moving the production branch:
+
+```bash
+# From the existing repository; replace these values with verified server values.
+SHA='<FULL_CI_VERIFIED_COMMIT_SHA>'
+git fetch origin main
+git cat-file -e "$SHA^{commit}"
+RELEASE="$HOME/ditherrune-release-${SHA:0:8}"
+git worktree add --detach "$RELEASE" "$SHA"
+cd "$RELEASE"
+EXPECTED_SHA="$SHA" REPO_DIR="$PWD" DEPLOY_ROOT="/path/to/existing/deployment" \
+  DITHERRUNE_PORT="<existing-loopback-port>" bash deploy/deploy.sh
+```
+
+`EXPECTED_SHA` requires a full lowercase 40-character commit matching the clean
+checkout. It deliberately does not fetch, check out main, or pull a newer commit.
+If HEAD or source changes while validation runs, the script fails before syncing
+or restarting any container. The default main-update workflow remains compatible.
+
 This checks the entire unit suite, regenerates both landing and Playground from
 the same commit, backs up the existing static roots and config, and verifies
-both host-header routes. No Node CLI tooling is served to the browser; it remains
+both host-header routes, current studio library HTML, launcher module, manifest and offline worker. No Node CLI tooling is served to the browser; it remains
 a local repository tool. Verify both public HTTPS origins afterward. The script
 does not update Cloudflare or unrelated services.
 
 ## Production acceptance & rollback
 
 1. Verify HTTPS for both domains; landing buttons target the Playground root, sample opens with `?sample=1`, and logo returns to the landing. Test the same-domain fallback at the old editor path.
-2. Open sample, change palette/algorithm, compare, export at least PNG/WebP and batch ZIP. Confirm image processing uses only local browser resources; test browser worker/module requests, mobile width, reduced motion.
+2. Open sample, change palette/algorithm, compare, export at least PNG/WebP and batch ZIP. Open the Tools launcher, check all 23 actual routes (17 dialogs, 2 file choosers, 2 preview toggles and 2 downloads), and verify the [320px offline editor regression](../assets/screenshots/release-audit-mobile-offline.webp). Confirm image processing uses only local browser resources; test browser worker/module requests, mobile width, reduced motion.
 3. Verify existing saved presets/palettes on the legacy origin. Verify new origin starts independently with no data sharing. Verify the DitherRune Discord link points to the approved invite, and the editor help dialog opens that link in a separate tab. Invite expires January 27, 2027; replace it with a new owner-approved DitherRune invite when needed.
 4. Record exact SHA, actual server root/port, container health and both URLs. Keep previous deployment artifacts and configuration for rollback; restore the original route/build if any smoke check fails.
 

@@ -2,7 +2,8 @@
 set -euo pipefail
 
 # Idempotent DitherRune deployment for the existing sid-home server layout.
-# Builds from main, syncs static roots, restarts the local container, verifies.
+# Builds from main or an explicitly verified immutable SHA; syncs static roots,
+# restarts the local container, and verifies both roots.
 # Does NOT touch DNS, Cloudflare credentials, or unrelated services.
 
 REPO_DIR="${REPO_DIR:-$HOME/projects/js-image-dithering-converter-and-compression}"
@@ -10,21 +11,58 @@ DEPLOY_ROOT="${DEPLOY_ROOT:-$HOME/night-1228}"
 PORT="${DITHERRUNE_PORT:-17651}"
 COMPOSE_PROJECT="${COMPOSE_PROJECT:-ditherrune}"
 LEGACY_WWW="${LEGACY_WWW:-/var/www/ditterlab}"
+EXPECTED_SHA="${EXPECTED_SHA:-}"
 
 echo "== DitherRune deploy =="
 cd "$REPO_DIR"
 echo "repo: $(pwd)"
-echo "before: $(git rev-parse --short HEAD)"
+require_clean_checkout() {
+  local status
+  status=$(git status --porcelain --untracked-files=all)
+  if [ -n "$status" ]; then
+    echo "FAIL: deployment requires a clean checkout; preserve local changes in a separate worktree." >&2
+    exit 1
+  fi
+}
+require_clean_checkout
+before=$(git rev-parse HEAD)
+echo "before: $before"
 
-git fetch origin --prune
-git checkout main
-git pull --ff-only origin main
-echo "after:  $(git rev-parse --short HEAD)"
+if [ -n "$EXPECTED_SHA" ]; then
+  if [[ ! "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "FAIL: EXPECTED_SHA must be a full, lowercase 40-character commit SHA." >&2
+    exit 1
+  fi
+  if [ "$before" != "$EXPECTED_SHA" ]; then
+    echo "FAIL: checkout HEAD ($before) differs from expected release ($EXPECTED_SHA)." >&2
+    exit 1
+  fi
+  echo "Pinned checkout: $EXPECTED_SHA (no branch switch or pull)"
+else
+  git fetch origin --prune
+  git checkout main
+  git pull --ff-only origin main
+fi
+require_clean_checkout
+release_sha=$(git rev-parse HEAD)
+if [ -n "$EXPECTED_SHA" ] && [ "$release_sha" != "$EXPECTED_SHA" ]; then
+  echo "FAIL: checkout changed from pinned release." >&2
+  exit 1
+fi
+echo "after:  $release_sha"
 
 npm ci --ignore-scripts
 npm run check
 npm test
 npm run build
+
+# Refuse deployment if anything changed the tracked/untracked source or HEAD
+# during validation; generated ignored dist/ and node_modules/ are expected.
+require_clean_checkout
+if [ "$(git rev-parse HEAD)" != "$release_sha" ]; then
+  echo "FAIL: checkout HEAD changed during validation." >&2
+  exit 1
+fi
 
 ts=$(date +%Y%m%d-%H%M%S)
 backup="$HOME/ditherrune-backups/$ts"
@@ -52,6 +90,14 @@ landing_html=$(curl -fsS -H "Host: ditherrune.sidalikharef.cc" "http://127.0.0.1
 playground_html=$(curl -fsS -H "Host: ditherrune-playground.sidalikharef.cc" "http://127.0.0.1:${PORT}/")
 grep -q "DitherRune" <<< "$landing_html"
 grep -q "DitherRune Playground" <<< "$playground_html"
+grep -q 'studio-library-grid' <<< "$landing_html"
+grep -q 'toolLauncherOpen' <<< "$playground_html"
+launcher_module=$(curl -fsS -H "Host: ditherrune-playground.sidalikharef.cc" "http://127.0.0.1:${PORT}/src/editor/tool-launcher.mjs")
+manifest=$(curl -fsS -H "Host: ditherrune-playground.sidalikharef.cc" "http://127.0.0.1:${PORT}/manifest.webmanifest")
+worker=$(curl -fsS -H "Host: ditherrune-playground.sidalikharef.cc" "http://127.0.0.1:${PORT}/service-worker.js")
+grep -q 'export const TOOL_GROUPS' <<< "$launcher_module"
+grep -q 'DitherRune Studio' <<< "$manifest"
+grep -q 'src/editor/tool-launcher.mjs' <<< "$worker"
 echo "OK: local container verified"
 
 # Optional: sync legacy static dir only if it exists and is writable.
@@ -62,4 +108,4 @@ else
   echo "legacy www skipped (missing or not writable): $LEGACY_WWW"
 fi
 
-echo "deploy complete $(git -C "$REPO_DIR" rev-parse --short HEAD)"
+echo "deploy complete $release_sha"
