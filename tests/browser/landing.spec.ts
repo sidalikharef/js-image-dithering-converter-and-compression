@@ -85,6 +85,7 @@ test('built landing showcases genuine current workflows and fits desktop/mobile 
   await expect(page.locator('#gallery')).toContainText('up to 100 images');
   await expect(page.locator('#cli')).toContainText('--audit --require-indexed');
   await expect(page.locator('#cli')).toContainText('read-only JSON audit');
+  await expect(page.locator('#cli')).toContainText('read-only tile mismatch gate');
   await expect(page.locator('#cli')).toContainText('Enlarge raw PNG pixels exactly 2–8×');
   await expect(page.locator('#cli')).toContainText('Add a raw-RGBA silhouette outline');
   await expect(page.locator('#cli')).toContainText('Replace one exact visible RGB');

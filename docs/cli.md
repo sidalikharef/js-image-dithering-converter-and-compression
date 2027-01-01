@@ -19,6 +19,19 @@ All editor color dithering algorithms and built-in palettes are available. Custo
 
 The default color palette is black-white; unlike the legacy browser monochrome stencil mode, the CLI always uses the color engine, which preserves input alpha by default. Fully transparent pixels become transparent black as defined by that engine. To flatten transparency onto a background, use --alpha composite --background '#FFFFFF'. Normal RGBA PNG output supports all resulting alpha values. True indexed PNG output requires at most 256 distinct RGBA entries; if partial alpha introduces too many entries, choose RGBA output or intentionally composite instead. Indexed export does not silently discard colors or alpha.
 
+## Exact opposite-edge tile audit
+
+Check existing raw decoded PNG assets before using them as repeating textures. The CLI only reads input files and writes a deterministic JSON report to stdout; use redirection yourself if a report file is desired.
+
+    node tools/ditherrune-cli.mjs --tile-audit texture.png
+    node tools/ditherrune-cli.mjs --tile-audit --require-matching-edges tiles/*.png
+
+The audit uses exactly the editor inspector's opposite-edge alpha rules, but on the full **decoded local PNG**, not the editor's processed/reduced preview. Horizontal pairs compare left/right at each zero-based y; vertical pairs compare top/bottom at each zero-based x. Two alpha-zero pixels match even with different hidden RGB. If exactly one pixel is alpha-zero, classify the mismatch as alpha. Otherwise compare visible RGB and alpha bytes exactly; report RGB, alpha, or both differences. No re-dithering, interpolation, tolerance or hidden-color mutation.
+
+Each axis reports exact total, matching and mismatch counts over the entire edge. The report retains the first 1,024 mismatch coordinates per axis in ascending order with both original RGBA arrays and difference class; reportedMismatchCount and omittedMismatchCount explicitly indicate any coordinate truncation. The boolean matchingEdges is true only when both exact mismatch counts are zero. The optional gate exits nonzero on any mismatch (even beyond the reported coordinates) or any input error; an ungated valid mismatch report exits zero. Reports for valid siblings are retained if another input fails.
+
+This is a byte-exact opposing-edge diagnostic, **not a guarantee of visually seamless artwork** or an automatic tile repair. Static local PNG bounds (32 MiB, 4 MP, 8,192 px per side and 64 files) and symlink rejection apply. The gate requires --tile-audit and cannot be combined with conversion, palette, audit or output flags.
+
 ## Exact integer PNG enlargement
 
 Use the standalone upscale operation when you need larger pixel-art assets, without re-dithering or changing the RGB or alpha samples:

@@ -8,6 +8,7 @@ import {ALGORITHMS, processColorImage, listPalettes, getPalette, parsePaletteJSO
 import {detectPaletteFormat, importPaletteText, MAX_PALETTE_TEXT_BYTES} from '../src/engine/palettes/interchange.mjs';
 import {encodeIndexedPNG} from '../src/export/indexed-png.mjs';
 import {auditDecodedLocalPNG} from '../src/editor/palette-audit.mjs';
+import {inspectDecodedTileSeams} from '../src/editor/tile-inspector.mjs';
 import {decodePNG, encodeRgbaPNG, MAX_PNG_BYTES, MAX_PNG_PIXELS, MAX_PNG_DIMENSION} from './cli/png.mjs';
 import {planSpriteSheet,createRawSpriteArchive,rawSpriteFrame,MAX_SPRITE_FRAMES} from '../src/editor/sprite-sheet.mjs';
 import {validateAnimationRange,MIN_SPRITE_FPS,MAX_SPRITE_FPS} from '../src/editor/sprite-animation.mjs';
@@ -23,6 +24,7 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   'Usage:\n'+
   '  node tools/ditherrune-cli.mjs [options] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --audit [--require-indexed] input.png [more.png ...]\n'+
+  '  node tools/ditherrune-cli.mjs --tile-audit [--require-matching-edges] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --upscale N [-o FILE | --output-dir DIRECTORY] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --outline N --outline-color HEX [outline options] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --recolor HEX --replace-with HEX input.png [more.png ...]\n'+
@@ -48,6 +50,8 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  --serpentine               Alternate diffusion scan directions\n'+
   '  --audit                    Read-only exact decoded PNG palette/alpha JSON to stdout\n'+
   '  --require-indexed          Audit only: exit nonzero if any PNG exceeds 256 RGBA entries\n'+
+  '  --tile-audit               Read-only exact opposite-edge PNG report (bounded coordinates)\n'+
+  '  --require-matching-edges   Tile audit only: exit nonzero on any opposite-edge mismatch\n'+
   '  --upscale N                Separate exact 2–8× raw RGBA PNG enlargement (no dither)\n'+
   '  --outline N                Separate 1–4 px raw RGBA silhouette outline\n'+
   '  --outline-color HEX        Required exact opaque six-digit RGB outline color\n'+
@@ -93,7 +97,7 @@ function parseArgs(args){
       const value=args[++i];
       if(value===undefined||value.startsWith('-'))fail('Missing value for '+key+'.');
       options.set(key,value);
-    }else if(['--help','--list-algorithms','--list-palettes','--serpentine','--audit','--require-indexed','--atlas'].includes(key))options.set(key,true);
+    }else if(['--help','--list-algorithms','--list-palettes','--serpentine','--audit','--require-indexed','--tile-audit','--require-matching-edges','--atlas'].includes(key))options.set(key,true);
     else fail('Unknown option: '+arg);
   }
   if(files.length>MAX_FILES)fail('At most 64 input files are allowed.');
@@ -201,6 +205,30 @@ async function auditFiles(options,files){
   // One deterministic JSON document, including independent input failures.
   // Nothing is written by the CLI: callers can redirect stdout themselves.
   process.stdout.write(JSON.stringify({schemaVersion:1,mode:'palette-audit',requireIndexed,files:reports},null,2)+'\n');
+  if(failures)process.exitCode=1;
+}
+async function tileAuditFiles(options,files){
+  if([...options.keys()].some(key=>!['--tile-audit','--require-matching-edges'].includes(key)))
+    fail('--tile-audit is read-only; do not combine it with conversion or output options.');
+  if(!files.length)fail('Provide at least one local PNG for --tile-audit.');
+  const requireMatchingEdges=options.has('--require-matching-edges'),reports=[];
+  let failures=0;
+  for(const input of files){
+    try{
+      if(extname(input).toLowerCase()!=='.png')fail('Expected a local .png file: '+input);
+      const image=decodePNG(await readBounded(input,MAX_PNG_BYTES)),audit=inspectDecodedTileSeams(image);
+      const matchingEdges=audit.horizontal.mismatchCount===0&&audit.vertical.mismatchCount===0;
+      reports.push({path:input,status:'ok',matchingEdges,audit});
+      if(requireMatchingEdges&&!matchingEdges){
+        failures++;
+        console.error('DitherRune: '+input+': opposite-edge mismatches: horizontal '+audit.horizontal.mismatchCount+', vertical '+audit.vertical.mismatchCount+'.');
+      }
+    }catch(error){
+      failures++;reports.push({path:input,status:'error',error:error.message});
+      console.error('DitherRune: '+input+': '+error.message);
+    }
+  }
+  process.stdout.write(JSON.stringify({schemaVersion:1,mode:'tile-seam-audit',requireMatchingEdges,files:reports},null,2)+'\n');
   if(failures)process.exitCode=1;
 }
 async function upscaleFiles(options,files){
@@ -372,6 +400,8 @@ async function main(){
     return;
   }
   if(options.has('--audit'))return auditFiles(options,files);
+  if(options.has('--tile-audit'))return tileAuditFiles(options,files);
+  if(options.has('--require-matching-edges'))fail('--require-matching-edges requires --tile-audit.');
   if(options.has('--require-indexed'))fail('--require-indexed requires --audit.');
   if(options.has('--upscale'))return upscaleFiles(options,files);
   if(options.has('--outline'))return outlineFiles(options,files);

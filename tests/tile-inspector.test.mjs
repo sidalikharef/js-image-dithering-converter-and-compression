@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {compareEdges,tileLayout,inspectTileSeams,seamMarks} from '../src/editor/tile-inspector.mjs';
+import {compareEdges,tileLayout,inspectTileSeams,seamMarks,inspectDecodedTileSeams,RAW_SEAM_REPORT_LIMIT} from '../src/editor/tile-inspector.mjs';
 test('repeat layouts are bounded and preserve an equal tile grid',()=>{
   assert.deepEqual(tileLayout(32,16,3),{tileWidth:32,tileHeight:16,width:96,height:48,repeats:3,scaled:false});
   assert.deepEqual(tileLayout(1024,512,4),{tileWidth:384,tileHeight:192,width:1536,height:768,repeats:4,scaled:true});
@@ -62,4 +62,18 @@ test('bounded preview report contains at most width+height entries and maps all 
   assert.ok(seamMarks(report,tileLayout(width,height,4)).length<=24576);
   const clear=inspectTileSeams({width:1,height:1,data:new Uint8ClampedArray([255,0,0,0])});
   assert.deepEqual(clear.horizontal.mismatches,[]);assert.deepEqual(clear.vertical.mismatches,[]);
+});
+
+test('raw tile report preserves independent preview semantics but has separate bounded exact counts',()=>{
+  const image={width:2,height:1500,data:new Uint8ClampedArray(2*1500*4)};
+  for(let y=0;y<1500;y++){image.data[(y*2+1)*4]=255;image.data[(y*2+1)*4+3]=1;}
+  const before=image.data.slice(),report=inspectDecodedTileSeams(image);
+  assert.equal(report.scope,'decoded-local-png');assert.equal(report.reportLimitPerAxis,RAW_SEAM_REPORT_LIMIT);
+  assert.equal(report.horizontal.total,1500);assert.equal(report.horizontal.matching,0);assert.equal(report.horizontal.mismatchCount,1500);
+  assert.equal(report.horizontal.reportedMismatchCount,1024);assert.equal(report.horizontal.omittedMismatchCount,476);
+  assert.deepEqual(report.horizontal.mismatches.at(-1),{coordinate:1023,first:[0,0,0,0],second:[255,0,0,1],difference:'alpha'});
+  assert.equal(report.vertical.mismatchCount,0);assert.deepEqual(image.data,before);
+  assert.throws(()=>inspectTileSeams(image),RangeError);assert.throws(()=>inspectDecodedTileSeams({width:8193,height:1,data:new Uint8ClampedArray(4)}),RangeError);
+  assert.throws(()=>inspectDecodedTileSeams({width:2001,height:2000,data:new Uint8ClampedArray(4)}),RangeError);
+  assert.throws(()=>inspectDecodedTileSeams({width:1,height:1,data:new Uint8ClampedArray(3)}),TypeError);
 });
