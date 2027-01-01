@@ -662,9 +662,15 @@
   </dialog>
   <dialog id="paletteAudit" class="algorithm-compare-dialog palette-audit-dialog" aria-labelledby="paletteAuditTitle">
     <header class="compare-dialog-header">
-      <div><span class="eyebrow">PIXEL TOOLS · EXACT PREVIEW</span><h2 id="paletteAuditTitle">Palette audit</h2></div>
+      <div><span id="paletteAuditEyebrow" class="eyebrow">PIXEL TOOLS · EXACT PREVIEW</span><h2 id="paletteAuditTitle">Palette audit</h2></div>
       <button class="icon-button" id="paletteAuditClose" type="button" aria-label="Close palette audit">×</button>
     </header>
+    <div class="audit-scope-actions" role="group" aria-label="Palette audit scope">
+      <button class="text-button" id="auditPreviewMode" type="button" aria-pressed="true" disabled>Preview audit</button>
+      <button class="text-button" id="auditFullMode" type="button" aria-pressed="false">Audit full output ↗</button>
+      <button class="text-button" id="auditCancel" type="button" hidden>Cancel audit</button>
+      <progress id="auditProgress" max="1" aria-label="Full-resolution palette audit progress" hidden></progress>
+    </div>
     <p class="tile-description" id="paletteAuditScope"></p>
     <div class="palette-audit-metrics">
       <div><span>Visible RGB colors</span><strong id="auditRGB">—</strong></div>
@@ -675,14 +681,14 @@
     </div>
     <p class="tile-description" id="auditIndexed"></p>
     <h3>Visible color usage</h3>
-    <p class="tile-description">RGB groups ignore fully transparent pixels and combine alpha variants. Coverage is the share of all preview pixels (including transparent ones).</p>
+    <p class="tile-description" id="auditColorExplanation">RGB groups ignore fully transparent pixels and combine alpha variants. Coverage is the share of all measured pixels (including transparent ones).</p>
     <div id="auditColorList" class="audit-color-list" role="list" aria-label="Visible RGB colors by coverage"></div>
     <p id="auditStatus" class="tile-description" role="status" aria-live="polite"></p>
     <div class="audit-actions">
       <button class="text-button" id="auditDownload" type="button">↓ JSON report</button>
       <button class="export-button" id="auditUseColors" type="button" disabled>Use visible colors</button>
     </div>
-    <p class="tile-description">“Use visible colors” sets a new RGB palette and switches to Color mode. This reprocesses the source and can be undone. It does not retain alpha values or save a palette automatically.</p>
+    <p class="tile-description">“Use visible colors” sets a new RGB palette and switches to Color mode. This reprocesses the source and can be undone. It does not retain alpha values or save a palette automatically. Full-output audit runs the current full-resolution pipeline explicitly, with a bounded 20 MP scan; neither audit modifies the image by itself.</p>
   </dialog>
   <dialog id="algorithmCompare" class="algorithm-compare-dialog" aria-labelledby="algorithmCompareTitle">
       <div class="compare-dialog-header">

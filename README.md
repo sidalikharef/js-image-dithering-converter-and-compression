@@ -124,6 +124,10 @@ mockup.
 |---|---|
 | ![Actual completed 7× pixel-perfect upscale of a full-resolution processed image and labeled replication diagram](./assets/screenshots/pixel-upscale.webp) | ![Actual 320px upscale controls and completed 2× PNG download](./assets/screenshots/pixel-upscale-mobile.webp) |
 
+| Full-resolution exact palette audit | Mobile full-output RGBA overflow |
+|---|---|
+| ![Actual 1100px full-resolution color counts, transparency and indexed-PNG eligibility](./assets/screenshots/full-palette-audit.webp) | ![Actual mobile full-output report showing more than 256 RGBA entries and precise transparency counts](./assets/screenshots/full-palette-audit-mobile.webp) |
+
 [Mobile transparent-frame trim measurement](./assets/screenshots/sprite-trim-mobile.webp) ·
 [Current landing feature cards](./assets/screenshots/landing-current-features.webp)
 
@@ -137,7 +141,7 @@ mockup.
 - **Algorithm selector:** Algorithms are grouped by error-diffusion, ordered, and stochastic families, with descriptions and relevant controls.
 - **Algorithm-specific controls:** Error-diffusion strength and optional serpentine scan; Bayer 2×2, 4×4, and 8×8 matrices and ordered strength; seeded random value and randomness strength.
 - **Built-in presets:** Classic Mono, Retro Macintosh, Newspaper Texture, Soft Diffusion, Sharp Pixel Mono, and Experimental Noise.
-- **Preview palette audit:** Measure exact visible RGB color counts, per-color coverage, opaque/partial/transparent pixel totals and the RGBA-entry limit for indexed PNG. Copy colors or export a JSON report; explicitly reuse 2–256 visible colors as an undoable custom palette. Measurements describe the rendered preview, not full-resolution export; rankings are omitted safely above 256 visible colors.
+- **Preview palette audit:** Measure exact visible RGB color counts, per-color coverage, opaque/partial/transparent pixel totals and the RGBA-entry limit for indexed PNG. Copy colors or export a JSON report; explicitly reuse 2–256 visible colors as an undoable custom palette. By default measurements describe the rendered preview, not full-resolution export. Explicitly choose **Audit full output** to run the same full-resolution export pipeline (up to 20 MP), scan bounded row stripes, and receive exact RGBA/transparency counts and indexed-PNG color-limit guidance without encoding an image. Separate JSON scopes and filenames identify preview and full output; cancel restores the preview report. Rankings are omitted safely above 256 visible colors; only an explicit, undoable palette-reuse action changes settings.
 - **Preview pixel inspector:** Click, tap, or use arrow keys to inspect the same zero-based preview coordinate before and after processing. Read/copy exact RGB or RGBA hex and alpha; previews may be reduced, so these samples do not claim to match full-resolution exports. Import images from an explicit clipboard paste or drop directly on the canvas.
 - **Exact preview zoom and grid:** Choose 1×, 2×, 4× or 8× magnification or use the corresponding keyboard keys. Toggle Grid (G) to display one cell per rendered preview pixel at 400% or higher; it follows zoom, pan, original/output, comparison and side-by-side. Inspection markers align to the selected cell. The overlay is view-only and never changes source/output pixels, undo history, project data or exported files.
 - **Pixel-perfect upscale PNG:** Enlarge a snapshot of the already processed full-resolution image by an exact integer factor from 2× through 8×, with no second dither pass or smoothing. Every processed RGBA pixel is replicated into an identical square block, including alpha. Confirm final dimensions before a separate lossless PNG download; maximum 8,192 px per side, 20 MP and 64 MiB encoded. Cancel safely; source, settings, undo and normal exports remain unchanged. This is replication, not AI enhancement or new detail.
