@@ -224,8 +224,9 @@
           <h2>Pixel tools</h2>
           <button class="text-button" type="button" id="tileInspectorOpen" aria-haspopup="dialog" disabled>Inspect repeating tile ↗</button>
           <button class="text-button" type="button" id="spriteOpen" aria-haspopup="dialog" disabled>Slice sprite sheet ↗</button>
+          <button class="text-button" type="button" id="atlasOpen" aria-haspopup="dialog">Build sprite atlas ↗</button>
           <button class="text-button" type="button" id="paletteAuditOpen" aria-haspopup="dialog" disabled>Audit preview palette ↗</button>
-          <p class="palette-message">Inspect repeating patterns, audit color usage, or slice full-resolution sprite frames.</p>
+          <p class="palette-message">Inspect repeating patterns, audit color usage, assemble static PNG sprites or slice full-resolution frames.</p>
         </section>
         <section class="tool-section transform-section">
           <h2>Transform</h2>
@@ -468,6 +469,50 @@
       <button class="text-button tile-report-button" id="tileMismatchDownload" type="button" disabled>↓ JSON mismatch report</button>
       <p class="tile-description">All coordinates in the report are zero-based preview pixels (maximum 2,048 edge pairs). Both pixels with alpha zero match regardless of hidden RGB. If only one is transparent, the mismatch is classified as alpha. Color difference and visibility depend on the texture; this is an exact diagnostic, not an automatic seam repair.</p>
     </fieldset>
+    </div>
+  </dialog>
+  <dialog class="algorithm-compare-dialog atlas-dialog" id="atlasDialog" aria-labelledby="atlasTitle">
+    <header class="compare-dialog-header">
+      <div><span class="eyebrow">PIXEL TOOLS · LOCAL ASSEMBLY</span><h2 id="atlasTitle">Build sprite atlas</h2></div>
+      <button class="icon-button" id="atlasClose" type="button" aria-label="Close atlas builder">×</button>
+    </header>
+    <p class="tile-description">Combine individual static PNG sprites in a transparent fixed-cell sheet. Pixels are placed at their decoded size, without scaling or cropping; your editor source is never replaced.</p>
+    <div class="atlas-workspace">
+      <div class="atlas-input-panel">
+        <div class="atlas-toolbar">
+          <button class="text-button atlas-add" id="atlasAdd" type="button">+ Add PNG sprites</button>
+          <input id="atlasFiles" type="file" accept="image/png,.png" multiple hidden />
+          <button class="text-button" id="atlasClear" type="button" disabled>Clear list</button>
+        </div>
+        <p id="atlasInputSummary" class="tile-description">No sprites added. Maximum 64 PNGs, 8 MiB each / 32 MiB total, 16 MP input pixels.</p>
+        <div id="atlasList" class="atlas-list" role="list" aria-label="Sprites in atlas order"></div>
+        <fieldset id="atlasControls" class="sprite-controls" disabled>
+          <legend>Fixed grid · exact pixels</legend>
+          <div class="atlas-grid">
+            <div class="control"><label for="atlasCellWidth">Cell width</label><input id="atlasCellWidth" type="number" min="1" max="2048" step="1" value="64" inputmode="numeric" /></div>
+            <div class="control"><label for="atlasCellHeight">Cell height</label><input id="atlasCellHeight" type="number" min="1" max="2048" step="1" value="64" inputmode="numeric" /></div>
+            <div class="control"><label for="atlasColumns">Columns</label><input id="atlasColumns" type="number" min="1" max="64" step="1" value="1" inputmode="numeric" /></div>
+            <div class="control"><label for="atlasGap">Cell gap</label><input id="atlasGap" type="number" min="0" max="128" step="1" value="0" inputmode="numeric" /></div>
+            <div class="control"><label for="atlasPadding">Outer padding</label><input id="atlasPadding" type="number" min="0" max="128" step="1" value="0" inputmode="numeric" /></div>
+            <div class="control"><label for="atlasAlignment">Placement</label><select id="atlasAlignment"><option value="center">Center in cell</option><option value="top-left">Top left</option></select></div>
+          </div>
+          <button id="atlasFit" class="text-button" type="button">Fit cells to largest sprite</button>
+        </fieldset>
+      </div>
+      <div class="atlas-output-panel">
+        <label class="atlas-guide-choice"><input id="atlasGuideToggle" type="checkbox" checked /> Show cell guides (preview only)</label>
+        <div class="atlas-preview"><div id="atlasPreviewFrame" class="atlas-preview-frame" hidden><canvas id="atlasCanvas" aria-label="Generated transparent sprite atlas"></canvas><canvas id="atlasGuides" aria-hidden="true" hidden></canvas></div><p id="atlasPlaceholder">Build the atlas to inspect the result.</p></div>
+        <p id="atlasLayout" class="tile-description" role="status" aria-live="polite">Add static PNG images to plan a sheet.</p>
+        <p id="atlasStatus" class="tile-description" role="status" aria-live="polite">All files stay on your device.</p>
+        <progress id="atlasProgress" aria-label="Atlas build progress" max="1" value="0" hidden></progress>
+        <div class="atlas-actions">
+          <button class="export-button" id="atlasBuild" type="button" disabled>Build atlas</button>
+          <button class="text-button" id="atlasCancel" type="button" hidden>Cancel</button>
+          <button class="text-button" id="atlasDownload" type="button" disabled>↓ PNG</button>
+          <button class="text-button" id="atlasZip" type="button" disabled>↓ PNG + JSON ZIP</button>
+        </div>
+        <p class="tile-description">The JSON manifest preserves exact original decoded sprite rectangles, cell geometry, order and unique names. Empty cells and padding remain transparent. Maximum sheet 4,096 px per side / 16 MP and 64 MiB output. The list and result are kept only in this editor session; clear them when finished.</p>
+      </div>
     </div>
   </dialog>
   <dialog class="algorithm-compare-dialog sprite-dialog" id="spriteDialog" aria-labelledby="spriteTitle">

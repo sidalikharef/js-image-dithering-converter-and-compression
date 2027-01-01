@@ -79,6 +79,7 @@ test('built landing showcases genuine current workflows and fits desktop/mobile 
   await expect(page.locator('#features')).toContainText('1–24 fps');
   await expect(page.locator('#features')).toContainText('reconstructable offsets');
   await expect(page.locator('#features')).toContainText('lossless animated PNG');
+  await expect(page.locator('#features')).toContainText('Assemble static PNGs');
   await expect(page.locator('#gallery')).toContainText('Exact preview counts');
   await expect(page.locator('#gallery')).toContainText('up to 100 images');
   await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:testInfo.outputPath('landing-current-desktop.png')});

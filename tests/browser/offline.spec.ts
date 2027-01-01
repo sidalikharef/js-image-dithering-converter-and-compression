@@ -14,6 +14,7 @@ for (const [name, url] of [['playground','/dist/playground/?sample=1'],['pages',
     expect(cached.some(url=>url.endsWith('/src/editor/palette-audit.mjs'))).toBeTruthy();
     expect(cached.some(url=>url.endsWith('/src/editor/sprite-animation.mjs'))).toBeTruthy();
     expect(cached.some(url=>url.endsWith('/src/export/animated-png.mjs'))).toBeTruthy();
+    expect(cached.some(url=>url.endsWith('/src/editor/sprite-atlas.mjs'))).toBeTruthy();
     expect(cached.some(url=>url.includes('/screenshots/'))).toBeFalsy();
     await context.setOffline(true);
     await page.reload();
@@ -59,6 +60,21 @@ for (const [name, url] of [['playground','/dist/playground/?sample=1'],['pages',
       expect(manifest.schemaVersion).toBe(2);expect(manifest.frames).toHaveLength(1);
     }
     await page.locator('#spriteClose').click();
+    if(name==='playground'){
+      const fixture=await page.evaluate(()=>{const canvas=document.createElement('canvas');canvas.width=8;canvas.height=8;const ctx=canvas.getContext('2d')!;ctx.fillStyle='#FF004D';ctx.fillRect(1,1,3,3);return canvas.toDataURL('image/png').split(',')[1];});
+      await page.locator('#atlasOpen').click();
+      await page.locator('#atlasFiles').setInputFiles([{name:'offline-sprite-a.png',mimeType:'image/png',buffer:Buffer.from(fixture,'base64')},{name:'offline-sprite-b.png',mimeType:'image/png',buffer:Buffer.from(fixture,'base64')}]);
+      await expect(page.locator('#atlasStatus')).toContainText('Added 2 static PNG');
+      await page.locator('#atlasBuild').click();await expect(page.locator('#atlasStatus')).toContainText('Atlas ready');
+      const output=page.waitForEvent('download');await page.locator('#atlasZip').click();const zipped=await output;
+      expect(zipped.suggestedFilename()).toBe('ditherrune-atlas.zip');
+      const zip=readFileSync(await zipped.path());let offset=0,manifest;
+      while(zip.readUInt32LE(offset)===0x04034b50){const size=zip.readUInt32LE(offset+18),n=zip.readUInt16LE(offset+26),extra=zip.readUInt16LE(offset+28),start=offset+30+n+extra;
+        if(zip.subarray(offset+30,offset+30+n).toString()==='atlas.json')manifest=JSON.parse(zip.subarray(start,start+size).toString());offset=start+size;}
+      expect(manifest.type).toBe('ditherrune-fixed-cell-atlas');expect(manifest.sprites).toHaveLength(2);expect(manifest.atlas).toEqual({filename:'atlas.png',width:16,height:8});
+      await page.locator('#atlasClose').click();
+      await expect(page.locator('#sourceName')).toContainText('private-local-test.png');
+    }
     await page.locator('#tileInspectorOpen').click();
     await page.locator('#tileMismatches').check();
     const seamDownload=page.waitForEvent('download');
