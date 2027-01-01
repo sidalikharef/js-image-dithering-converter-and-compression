@@ -116,6 +116,10 @@ mockup.
 |---|---|
 | ![Actual original APNG frames with transparent cell and timing summary](./assets/screenshots/animation-import.webp) | ![Actual original GIF frames with transparent unused cell and timing ZIP](./assets/screenshots/animation-import-mobile.webp) |
 
+| Exact preview grid · side by side | Mobile high-DPI grid + inspector |
+|---|---|
+| ![Actual original and processed preview at 800 percent with exact pixel grid and selected coordinate](./assets/screenshots/pixel-grid.webp) | ![Actual 320px high-DPI mobile preview with grid and touch pixel readout](./assets/screenshots/pixel-grid-mobile.webp) |
+
 [Mobile transparent-frame trim measurement](./assets/screenshots/sprite-trim-mobile.webp) ·
 [Current landing feature cards](./assets/screenshots/landing-current-features.webp)
 
@@ -131,6 +135,7 @@ mockup.
 - **Built-in presets:** Classic Mono, Retro Macintosh, Newspaper Texture, Soft Diffusion, Sharp Pixel Mono, and Experimental Noise.
 - **Preview palette audit:** Measure exact visible RGB color counts, per-color coverage, opaque/partial/transparent pixel totals and the RGBA-entry limit for indexed PNG. Copy colors or export a JSON report; explicitly reuse 2–256 visible colors as an undoable custom palette. Measurements describe the rendered preview, not full-resolution export; rankings are omitted safely above 256 visible colors.
 - **Preview pixel inspector:** Click, tap, or use arrow keys to inspect the same zero-based preview coordinate before and after processing. Read/copy exact RGB or RGBA hex and alpha; previews may be reduced, so these samples do not claim to match full-resolution exports. Import images from an explicit clipboard paste or drop directly on the canvas.
+- **Exact preview zoom and grid:** Choose 1×, 2×, 4× or 8× magnification or use the corresponding keyboard keys. Toggle Grid (G) to display one cell per rendered preview pixel at 400% or higher; it follows zoom, pan, original/output, comparison and side-by-side. Inspection markers align to the selected cell. The overlay is view-only and never changes source/output pixels, undo history, project data or exported files.
 - **Tile inspector:** Repeat the current processed preview in 2×2, 3×3 or 4×4 grids, display optional tile boundaries, and compare matching left/right and top/bottom visible RGBA edges. Non-destructive, preview-only diagnostics for pixel art and textures. Optionally highlight exact mismatches at repeated boundaries, step through zero-based opposite-edge pixel pairs with their RGBA values, and export a bounded JSON seam report. Both fully transparent pixels match regardless of hidden RGB.
 - **Animation to sprite sheet:** When the browser supports ImageDecoder, extract full composited APNG/GIF animation frames into an exact transparent fixed-cell PNG sheet. Export PNG plus JSON frame positions, browser-reported durations, timestamps and loop metadata. Bounded local-only conversion; static files are rejected and editor source is never replaced. [Animation sheet and timing guide](./docs/animation-sheet.md).
 - **Fixed-cell sprite atlas builder:** Assemble up to 64 individual static PNG files into a transparent grid, with explicit cell size, columns, gap, padding and center/top-left placement. Reorder files, retain duplicate names as unique manifest entries, and download the unchanged-size sprites as a PNG sheet or PNG + JSON ZIP, without replacing your editor source. [Atlas builder and manifest guide](./docs/atlas-builder.md).
@@ -170,7 +175,7 @@ mockup.
 - Original, processed, and comparison views.
 - Side-by-side output comparison.
 - Hold-original preview mode.
-- Zoom in, zoom out, fit-to-screen, and actual-size controls; space plus drag pans.
+- Zoom in, zoom out, fit-to-screen and exact 1×/2×/4×/8× magnification; space plus drag pans. Optional high-zoom preview pixel grid.
 - Undo and redo adjustment changes with coalesced rapid slider commits.
 - Reset settings to defaults.
 - Transform orientation with counter-clockwise/clockwise rotation, 180° rotation, horizontal or vertical flip, and reset.

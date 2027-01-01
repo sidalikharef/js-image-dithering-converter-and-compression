@@ -28,6 +28,11 @@ for (const [name, url] of [['playground','/dist/playground/?sample=1'],['pages',
     await page.locator('#outputCanvas').click({position:{x:20,y:20}});
     await expect(page.locator('#pixelOutput')).toHaveText(/^#[0-9A-F]{6}([0-9A-F]{2})?$/);
     await page.locator('#pixelInspect').click();
+    await page.locator('#pixelGridToggle').click();
+    await page.locator('#zoomPreset').selectOption('4');
+    await expect(page.locator('#pixelGridOutput')).toBeVisible();
+    await page.locator('#pixelGridToggle').click();
+    await page.locator('#zoomPreset').selectOption('fit');
     await page.locator('#paletteAuditOpen').click();
     await expect(page.locator('#auditRGBA')).not.toHaveText('—');
     const auditDownload=page.waitForEvent('download');
