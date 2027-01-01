@@ -1,3 +1,4 @@
+import {buildMaskChannelPack,MASK_PACK_FILE_BYTES} from './src/editor/mask-channel-pack.mjs';
 import {orderPalette,paletteOrderManifest} from './src/engine/color/palette-order.mjs';
 import {TOOL_GROUPS,TOOL_ACTIONS,findToolActions} from './src/editor/tool-launcher.mjs';
 import {outputDimensions, processingDimensions, formatBytes} from './core.mjs';
@@ -2387,6 +2388,74 @@ $('paletteOrderApply').addEventListener('click',()=>{
     showPaletteMessage('Ordered palette applied. Undo restores the previous palette; save locally only to keep it.');
   }catch(e){$('paletteOrderStatus').textContent=e.message;}
 });
+const maskPackDialog=$('maskPackDialog'),maskPackLanes=['R','G','B'];
+const maskPackFiles={R:null,G:null,B:null};let maskPackRun=null,maskPackResult=null;
+function maskPackLane(suffix){
+  const mode=$('maskPack'+suffix+'Mode').value,invert=$('maskPack'+suffix+'Invert').checked;
+  return mode==='constant'?{mode,invert,value:$('maskPack'+suffix+'Value').value===''?NaN:Number($('maskPack'+suffix+'Value').value)}:{mode,invert,sourceChannel:$('maskPack'+suffix+'Channel').value,file:maskPackFiles[suffix]};
+}
+function clearMaskPackResult(){
+  maskPackResult=null;$('maskPackRGBPreview').hidden=true;$('maskPackChannels').hidden=true;$('maskPackEmpty').hidden=false;
+  $('maskPackDimensions').textContent='No packed texture yet';
+  for(const id of ['maskPackRGBPreview','maskPackRedPreview','maskPackGreenPreview','maskPackBluePreview']){$(id).width=1;$(id).height=1;}
+}
+function refreshMaskPackUI(){
+  const busy=!!maskPackRun;
+  for(const suffix of maskPackLanes){
+    const image=$('maskPack'+suffix+'Mode').value==='image';
+    $('maskPack'+suffix+'ImageField').hidden=!image;$('maskPack'+suffix+'ConstantField').hidden=image;
+    for(const field of ['Mode','Value','Channel','Choose','File','Invert'])$('maskPack'+suffix+field).disabled=busy;
+    const file=maskPackFiles[suffix];$('maskPack'+suffix+'Filename').textContent=file?file.name:'No PNG selected.';
+  }
+  const lanes=maskPackLanes.map(maskPackLane),valid=lanes.some(l=>l.mode==='image')&&lanes.every(l=>l.mode==='image'?l.file instanceof Blob&&l.file.size>=33&&l.file.size<=MASK_PACK_FILE_BYTES:Number.isInteger(l.value)&&l.value>=0&&l.value<=255);
+  $('maskPackBuild').disabled=busy||!valid;$('maskPackCancel').hidden=!busy;
+  $('maskPackDownload').disabled=busy||!maskPackResult;$('maskPackMap').disabled=busy||!maskPackResult;
+}
+function maskPackChanged(){clearMaskPackResult();$('maskPackStatus').textContent='Set valid lanes and build a new local RGB texture.';refreshMaskPackUI();}
+function paintMaskPackPreviews(previews){
+  const ids={rgb:'maskPackRGBPreview',red:'maskPackRedPreview',green:'maskPackGreenPreview',blue:'maskPackBluePreview'};
+  for(const [name,preview] of Object.entries(previews)){
+    const canvas=$(ids[name]);canvas.width=preview.width;canvas.height=preview.height;
+    const ctx=canvas.getContext('2d'),pixels=ctx.createImageData(preview.width,preview.height);pixels.data.set(preview.data);ctx.putImageData(pixels,0,0);
+  }
+  $('maskPackRGBPreview').hidden=false;$('maskPackEmpty').hidden=true;$('maskPackChannels').hidden=false;
+}
+$('maskPackOpen').addEventListener('click',()=>{if(maskPackDialog.open)return;refreshMaskPackUI();maskPackDialog.showModal();});
+function closeMaskPack(){if(maskPackRun)maskPackRun.abort();maskPackDialog.close();}
+$('maskPackClose').addEventListener('click',closeMaskPack);
+maskPackDialog.addEventListener('cancel',event=>{event.preventDefault();closeMaskPack();});
+maskPackDialog.addEventListener('close',()=>{
+  if(maskPackRun)maskPackRun.abort();clearMaskPackResult();
+  for(const [i,suffix] of maskPackLanes.entries()){
+    maskPackFiles[suffix]=null;$('maskPack'+suffix+'File').value='';$('maskPack'+suffix+'Mode').value='constant';$('maskPack'+suffix+'Value').value=i===2?'0':'255';$('maskPack'+suffix+'Channel').value='red';$('maskPack'+suffix+'Invert').checked=false;
+  }
+  $('maskPackStatus').textContent='Choose a local static PNG to start.';refreshMaskPackUI();
+});
+for(const suffix of maskPackLanes){
+  for(const name of ['Mode','Channel','Invert'])$('maskPack'+suffix+name).addEventListener('change',maskPackChanged);
+  $('maskPack'+suffix+'Value').addEventListener('input',maskPackChanged);
+  $('maskPack'+suffix+'Choose').addEventListener('click',()=>$('maskPack'+suffix+'File').click());
+  $('maskPack'+suffix+'File').addEventListener('change',event=>{
+    const file=event.target.files?.[0];event.target.value='';if(!file)return;
+    maskPackFiles[suffix]=file;maskPackChanged();
+    if(file.size<33||file.size>MASK_PACK_FILE_BYTES)$('maskPackStatus').textContent='Choose a nonempty static PNG no larger than 8 MiB.';
+  });
+}
+$('maskPackBuild').addEventListener('click',async()=>{
+  if(maskPackRun||$('maskPackBuild').disabled)return;
+  clearMaskPackResult();const controller=new AbortController();maskPackRun=controller;refreshMaskPackUI();$('maskPackStatus').textContent='Inspecting local source PNGs…';
+  try{
+    const result=await buildMaskChannelPack(maskPackLanes.map(maskPackLane),{signal:controller.signal,
+      onProgress:progress=>{if(maskPackRun!==controller||!maskPackDialog.open)return;$('maskPackStatus').textContent=progress.stage==='inspect'?`Inspecting ${progress.channel} source PNG…`:progress.stage==='pack'?`Packing ${progress.channel} channel…`:'Encoding opaque lossless PNG…';},
+      onPreview:previews=>{if(maskPackRun===controller&&maskPackDialog.open&&!controller.signal.aborted)paintMaskPackPreviews(previews);}});
+    if(controller.signal.aborted||maskPackRun!==controller||!maskPackDialog.open)return;
+    maskPackResult=result;$('maskPackDimensions').textContent=`${result.plan.width} × ${result.plan.height} px`;$('maskPackStatus').textContent='Built exact opaque RGB texture locally. Download the PNG and/or channel map JSON.';
+  }catch(error){if(maskPackRun===controller&&maskPackDialog.open){clearMaskPackResult();$('maskPackStatus').textContent=controller.signal.aborted?'Channel pack cancelled.':error.message;}}
+  finally{if(maskPackRun===controller){maskPackRun=null;refreshMaskPackUI();}}
+});
+$('maskPackCancel').addEventListener('click',()=>maskPackRun?.abort());
+$('maskPackDownload').addEventListener('click',()=>{if(maskPackResult){downloadBlob(maskPackResult.blob,'ditherrune-packed-rgb.png');$('maskPackStatus').textContent='Packed RGB PNG downloaded.';}});
+$('maskPackMap').addEventListener('click',()=>{if(maskPackResult){downloadBlob(new Blob([JSON.stringify(maskPackResult.plan,null,2)+'\n'],{type:'application/json'}),'ditherrune-packed-rgb.json');$('maskPackStatus').textContent='Channel map JSON downloaded.';}});
 const contrastDialog=$('contrastDialog');
 let contrastReport=null,contrastPalette={name:'',colors:[]};
 const contrastFields={aaNormal:'contrastAaNormal',aaLarge:'contrastAaLarge',aaaNormal:'contrastAaaNormal',aaaLarge:'contrastAaaLarge'};
