@@ -87,7 +87,13 @@ rsync -a --delete dist/ "$DEPLOY_ROOT/dist/"
 rsync -a deploy/ "$DEPLOY_ROOT/deploy/"
 
 cd "$DEPLOY_ROOT"
-DITHERRUNE_PORT="$PORT" docker compose -p "$COMPOSE_PROJECT" -f deploy/compose.yml up -d
+# A changed bind-mounted nginx.conf may keep the old inode/config in an
+# existing container. Recreate only this explicitly named static service so
+# the exact tested Nginx config is definitely loaded, never its dependencies.
+if ! DITHERRUNE_PORT="$PORT" docker compose -p "$COMPOSE_PROJECT" -f deploy/compose.yml up -d --no-deps --force-recreate ditherrune; then
+  echo "FAIL: DitherRune service recreation failed. Backup: $backup" >&2
+  exit 1
+fi
 
 sleep 2
 for host in ditherrune.sidalikharef.cc ditherrune-playground.sidalikharef.cc ditterlab.sidalikharef.cc ditterlab-playground.sidalikharef.cc; do
@@ -109,13 +115,44 @@ worker=$(curl -fsS -H "Host: ditherrune-playground.sidalikharef.cc" "http://127.
 grep -q 'export const TOOL_GROUPS' <<< "$launcher_module"
 grep -q 'DitherRune Studio' <<< "$manifest"
 grep -q 'src/editor/tool-launcher.mjs' <<< "$worker"
+# Check the marker bytes and the actual response's media/cache policy in the
+# same local canonical request. Header names and directives are case-insensitive.
+# Only a final HTTP header block counts; exact no-store token, not a substring.
+marker_headers=$(mktemp)
+trap 'rm -f -- "$marker_headers"' EXIT
+marker_header_policy() {
+  awk '
+    { sub(/\r$/, ""); line=tolower($0) }
+    line ~ /^http\// { json=0; badtype=0; nostore=0 }
+    line ~ /^content-type:[[:space:]]*/ {
+      sub(/^content-type:[[:space:]]*/, "", line); sub(/;.*/, "", line)
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
+      if (line=="application/json") json=1; else badtype=1
+    }
+    line ~ /^cache-control:[[:space:]]*/ {
+      sub(/^cache-control:[[:space:]]*/, "", line); n=split(line, directives, ",")
+      for (i=1;i<=n;i++) {
+        gsub(/^[[:space:]]+|[[:space:]]+$/, "", directives[i])
+        if (directives[i]=="no-store") nostore=1
+      }
+    }
+    END { exit !(json && !badtype && nostore) }
+  ' "$1"
+}
 for host in ditherrune.sidalikharef.cc ditherrune-playground.sidalikharef.cc; do
-  served_marker=$(curl -fsS -H 'Cache-Control: no-cache' -H "Host: $host" "http://127.0.0.1:${PORT}/release.json")
+  if ! served_marker=$(curl -fsS -D "$marker_headers" -H 'Cache-Control: no-cache' -H "Host: $host" "http://127.0.0.1:${PORT}/release.json"); then
+    echo "FAIL: could not read $host release marker. Backup: $backup" >&2
+    exit 1
+  fi
   if [ "$served_marker" != "$expected_marker" ]; then
     echo "FAIL: $host served a release marker other than $release_sha. Backup: $backup" >&2
     exit 1
   fi
-  echo "verified release $host => $release_sha"
+  if ! marker_header_policy "$marker_headers"; then
+    echo "FAIL: $host release marker needs application/json and Cache-Control: no-store. Backup: $backup" >&2
+    exit 1
+  fi
+  echo "verified release $host => $release_sha (JSON; no-store)"
 done
 echo "OK: local container verified"
 
