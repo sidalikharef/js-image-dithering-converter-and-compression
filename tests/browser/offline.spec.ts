@@ -92,6 +92,14 @@ for (const [name, url] of [['playground','/dist/playground/?sample=1'],['pages',
       expect(png.readUInt32BE(16)).toBe(2400);expect(png.readUInt32BE(20)).toBe(1600);
       await expect(page.locator('#upscaleStatus')).toContainText('Exported 2400 × 1600 PNG');
       await page.locator('#upscaleClose').click();
+      await page.locator('#outlineOpen').click();
+      await expect(page.locator('#outlineDimensions')).toHaveText('1204 × 804 px');
+      await page.locator('#outlineBuild').click();
+      await expect(page.locator('#outlineExport')).toBeEnabled();
+      const outlineEvent=page.waitForEvent('download');await page.locator('#outlineExport').click();const outlineFile=await outlineEvent;
+      expect(outlineFile.suggestedFilename()).toBe('private-local-test-outline-2px-diamond-pad.png');
+      const outlined=readFileSync(await outlineFile.path());expect(outlined.readUInt32BE(16)).toBe(1204);expect(outlined.readUInt32BE(20)).toBe(804);
+      await page.locator('#outlineClose').click();
     }
     await page.locator('#spriteOpen').click();
     await expect(page.locator('#animationNext')).toBeEnabled();

@@ -818,3 +818,13 @@ button:disabled { cursor:not-allowed; }
 .ramp-export .sprite-actions { flex:1 1 auto; }
 .ramp-export .sprite-actions button { min-height:38px; }
 @media(max-width:640px) { .ramp-workspace { grid-template-columns:minmax(0,1fr); gap:10px; } .ramp-endpoints { grid-template-columns:minmax(0,1fr); } .ramp-swatches { grid-template-columns:repeat(3,minmax(0,1fr)); max-height:240px; } .ramp-bar { height:42px; } .ramp-dialog .compare-dialog-header { top:-20px; } .ramp-export .sprite-actions { justify-content:stretch; } .ramp-export .sprite-actions button { flex:1 1 auto; } }
+
+.outline-dialog { width:min(940px,calc(100vw - 28px)); }
+.outline-dialog .outline-color-row { display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:7px; }
+.outline-color-row input { min-width:0;width:100%; }
+.outline-color-row input[type=color] { min-height:36px;padding:3px; }
+.outline-preview { min-height:220px; }
+.outline-dialog .sprite-actions button { min-height:40px; }
+#outlineOpen { display:block;margin-top:8px; }
+#outlineResultInfo { overflow-wrap:anywhere; }
+@media(max-width:640px){ .outline-dialog .sprite-actions { justify-content:stretch; } .outline-dialog .sprite-actions button { flex:1 1 auto; } .outline-preview { min-height:150px; } }

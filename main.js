@@ -13,6 +13,7 @@ import {generatePaletteRamp,RAMP_METHODS} from './src/engine/color/palette-ramp.
 import {JobScheduler} from './src/workers/job-scheduler.mjs';
 import {encodeAnimatedPNG,validateAnimatedPNG,supportsAnimatedPNG} from './src/export/animated-png.mjs';
 import {planPixelUpscale,exportPixelUpscale} from './src/export/pixel-upscale.mjs';
+import {planSpriteOutline,buildSpriteOutline} from './src/export/sprite-outline.mjs';
 import {validateIndexedRecolorAudit,planIndexedRecolor,recolorAuditedCanvas} from './src/export/indexed-recolor.mjs';
 import {encodeIndexedPNG} from './src/export/indexed-png.mjs';
 import {encodeCanvas, detectExportCapabilities, EXPORT_FORMATS} from './src/export/formats.mjs';
@@ -1984,6 +1985,110 @@ $('upscaleExport').addEventListener('click',async()=>{
     updateUpscalePlan();
   }
 });
+const outlineDialog=$('outlineDialog');
+let outlineRun=null,outlineResult=null;
+function clearOutlineResult(){
+  outlineResult=null;$('outlineExport').disabled=true;
+  $('outlinePreview').width=$('outlinePreview').height=1;
+  $('outlineFrame').hidden=true;$('outlinePlaceholder').hidden=false;
+  $('outlineResultInfo').textContent='No outline generated yet.';
+}
+function currentOutlinePlan(settings=getSettings()){
+  if(!source||!previewReady)throw new Error('Wait for a valid image preview.');
+  const transformed=transformedDimensions(source.width,source.height,settings.geometry);
+  const {width,height}=outputDimensions(transformed.width,transformed.height,settings.width,settings.outputHeight);
+  $('outlineBase').textContent=`${width} × ${height} px`;
+  return planSpriteOutline(width,height,{thickness:Number($('outlineThickness').value),shape:$('outlineShape').value,
+    padded:$('outlineCanvasMode').value==='pad',color:$('outlineColor').value});
+}
+function updateOutlinePlan(){
+  try{
+    const p=currentOutlinePlan();
+    $('outlineDimensions').textContent=`${p.outputWidth} × ${p.outputHeight} px`;
+    $('outlinePlan').textContent=`${p.thickness} px · ${p.shape} · ${p.padded?'padded':'same-size'} · ${p.pixels.toLocaleString('en-US')} pixels`;
+    $('outlineBuild').disabled=!!activeExportController;
+  }catch(error){
+    $('outlineDimensions').textContent='Unavailable';$('outlinePlan').textContent=error.message;$('outlineBuild').disabled=true;
+  }
+  $('outlineControls').disabled=!!outlineRun;
+}
+function cancelOutline(message){
+  outlineRun?.abort(message);outlineRun?.cancelProcessing?.(message);
+}
+function closeOutlineDialog(){
+  cancelOutline('Outline dialog closed.');clearOutlineResult();
+  if(outlineDialog.open)outlineDialog.close();
+}
+$('outlineOpen').addEventListener('click',()=>{
+  if(!source||!previewReady)return;
+  if(activeExportController){$('status').textContent='Finish the current export before opening sprite outline.';return;}
+  clearOutlineResult();$('outlineStatus').textContent='Choose geometry and build a preview.';
+  updateOutlinePlan();outlineDialog.showModal();
+});
+$('outlineClose').addEventListener('click',closeOutlineDialog);
+outlineDialog.addEventListener('cancel',event=>{event.preventDefault();closeOutlineDialog();});
+outlineDialog.addEventListener('close',()=>{if(!outlineDialog.open){cancelOutline('Outline dialog closed.');clearOutlineResult();}});
+function outlineChanged(){
+  clearOutlineResult();$('outlineStatus').textContent='Settings changed. Build a new preview.';updateOutlinePlan();
+}
+for(const id of ['outlineThickness','outlineShape','outlineCanvasMode'])$(id).addEventListener('change',outlineChanged);
+$('outlineColor').addEventListener('input',()=>{
+  if(/^#[a-f\d]{6}$/i.test($('outlineColor').value))$('outlineColorPicker').value=$('outlineColor').value;
+  outlineChanged();
+});
+$('outlineColorPicker').addEventListener('input',()=>{$('outlineColor').value=$('outlineColorPicker').value.toUpperCase();outlineChanged();});
+$('outlineCancel').addEventListener('click',()=>cancelOutline('Cancelled by user.'));
+$('outlineBuild').addEventListener('click',async()=>{
+  if(activeExportController||!outlineDialog.open)return;
+  const settings=getSettings(),image=source,name=sourceName;
+  let plan;
+  try{plan=currentOutlinePlan(settings);}catch(error){$('outlineStatus').textContent=error.message;return;}
+  clearOutlineResult();
+  const controller=new AbortController();activeExportController=outlineRun=controller;++exportStatusRevision;
+  $('download').disabled=true;updateOutlinePlan();
+  $('outlineCancel').hidden=false;$('outlineProgress').hidden=false;$('outlineProgress').removeAttribute('value');
+  $('outlineStatus').textContent='Rendering the full-resolution processed base…';
+  let base;
+  try{
+    const rendered=await renderExportCanvas(image,settings,{signal:controller.signal,onJob:job=>{controller.cancelProcessing=job.cancel;}});
+    base=rendered.output;
+    if(base.width!==plan.width||base.height!==plan.height)throw new Error('Processed dimensions changed. Reopen the outline tool.');
+    const stages={scan:[0,.15,'Reading alpha'],forward:[.15,.25,'Measuring silhouette'],backward:[.4,.25,'Measuring silhouette'],paint:[.65,.25,'Painting transparent pixels'],encode:[.9,.1,'Encoding lossless PNG']};
+    const result=await buildSpriteOutline(base,plan,{signal:controller.signal,onProgress:({stage,completed,total})=>{
+      if(outlineRun!==controller||controller.signal.aborted)return;
+      const [from,span,label]=stages[stage];$('outlineProgress').value=from+span*completed/total;
+      $('outlineStatus').textContent=`${label} · ${completed}/${total}`;
+    },onPreview:(canvas,p)=>{
+      if(controller.signal.aborted||!outlineDialog.open)return;
+      const ratio=Math.min(1,512/Math.max(p.outputWidth,p.outputHeight)),preview=$('outlinePreview');
+      preview.width=Math.max(1,Math.round(p.outputWidth*ratio));preview.height=Math.max(1,Math.round(p.outputHeight*ratio));
+      const ctx=preview.getContext('2d');ctx.imageSmoothingEnabled=false;ctx.drawImage(canvas,0,0,preview.width,preview.height);
+      $('outlineFrame').style.setProperty('--preview-width',`${Math.max(216,preview.width)}px`);
+      $('outlineFrame').style.setProperty('--preview-ratio',preview.width/preview.height);
+      $('outlineFrame').hidden=false;$('outlinePlaceholder').hidden=true;
+    }});
+    if(controller.signal.aborted||!outlineDialog.open)return;
+    outlineResult={...result,name};
+    $('outlineExport').disabled=false;
+    $('outlineResultInfo').textContent=`${plan.outputWidth} × ${plan.outputHeight} px · ${result.outlinePixels.toLocaleString('en-US')} new outline pixels · ${formatBytes(result.blob.size)}. Preview scaled for display only.`;
+    $('outlineStatus').textContent=result.outlinePixels?'Outline ready. Download the separate PNG when you want.':'No outline pixels available. The original silhouette is unchanged.';
+  }catch(error){
+    if(outlineRun===controller){clearOutlineResult();$('outlineStatus').textContent=controller.signal.aborted?'Outline cancelled.':error.message||'Outline failed.';}
+  }finally{
+    if(base)base.width=base.height=1;
+    if(activeExportController===controller)activeExportController=null;
+    if(outlineRun===controller)outlineRun=null;
+    $('outlineCancel').hidden=true;$('outlineProgress').hidden=true;
+    $('download').disabled=!source||!previewReady||!!activeExportController;
+    updateOutlinePlan();
+  }
+});
+$('outlineExport').addEventListener('click',()=>{
+  if(!outlineResult||outlineRun||!outlineDialog.open)return;
+  const {blob,plan,name}=outlineResult;
+  downloadBlob(blob,safeOutputFilename(name,'png',new Set(),{suffix:`-outline-${plan.thickness}px-${plan.shape}-${plan.padded?'pad':'in'}`}));
+  $('outlineStatus').textContent=`Downloaded ${plan.outputWidth} × ${plan.outputHeight} outline PNG.`;
+});
 const spriteDialog=$('spriteDialog');
 const spriteInputIds=['spriteWidth','spriteHeight','spriteOffsetX','spriteOffsetY','spriteSpacingX','spriteSpacingY'];
 let spriteSheet=null,spritePlan=null,spriteName='image',spriteRun=null;
@@ -3078,6 +3183,8 @@ function setPreviewReady(value) {
   previewReady=value;
   $('paletteAuditOpen').disabled=!value;
   $('upscaleOpen').disabled=!value;
+  $('outlineOpen').disabled=!value;
+  if(!value&&$('outlineDialog').open)closeOutlineDialog();
   if(!value&&$('upscaleDialog').open)closeUpscaleDialog();
   if(!value&&$('paletteAudit').open)closePaletteAudit();
   $('pixelInspect').disabled=!value;
