@@ -100,6 +100,15 @@ Use the same bounded complete-frame geometry as pivot metadata (up to 512 comple
 
 Each frame index is a unique zero-based integer in the actual grid. Rectangles require integer x/y and positive width/height, inside the original untrimmed complete frame; right/bottom edges are exclusive. Explicit null means no collision rectangle even when the shared preset is full-frame. JSON to stdout only includes exact relative and absolute sheet rectangles, shared default and explicit override flags; redirect yourself if desired. Invalid geometry/override/input or other mode/output flags fail before emitting JSON. See [sprite frame metadata](./sprite-frames.md) for coordinate conventions.
 
+## Exact raw alpha-bounds trim and read-only map
+
+Use one supported regular static local PNG. The exact minimum rectangle containing every nonzero-alpha raw decoded pixel is copied without dithering, alpha threshold, smoothing, or source mutation. Hidden RGB inside the stored rectangle is preserved exactly; omitted area reconstructs as transparent and omitted hidden RGB is not retained. Fully transparent sources produce a canonical transparent black 1 × 1 placeholder and explicit empty geometry.
+
+    node tools/ditherrune-cli.mjs --trim-alpha -o trimmed.png input.png
+    node tools/ditherrune-cli.mjs --trim-alpha-map input.png
+
+The PNG operation requires an explicit new .png path and never overwrites. Map mode is read-only deterministic stdout JSON (schemaVersion 1, scope `alpha-bounds-raw-decoded-rgba`) including source dimensions, stored PNG dimensions, exact source edge rectangle and offset or null, and empty flag. Use normal CLI 4 MP / 8,192 px / 32 MiB static PNG bounds. The modes cannot be combined with other processing flags; no output flag in map mode. See [alpha trim](./alpha-trim.md) for reconstruction semantics.
+
 ## Nine-slice UI texture resize and geometry map
 
 Use the exact raw decoded local RGBA bytes (including hidden RGB and all alpha values) of one supported regular static PNG. Choose all four explicit integer margins and positive target dimensions. No dither, smoothing, alpha compositing, or source mutation.

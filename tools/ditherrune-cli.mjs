@@ -22,6 +22,7 @@ import {encodeAnimatedPNG,validateAnimatedPNG,supportsAnimatedPNG,MAX_APNG_PLAYS
 import {inspectAtlasPng,fitRawAtlasGrid,buildRawSpriteAtlas,createSpriteAtlasZip,MAX_ATLAS_FILE_BYTES,MAX_ATLAS_INPUT_BYTES,MAX_ATLAS_CELL_DIMENSION} from '../src/editor/sprite-atlas.mjs';
 import {replicateRgbaPixels} from '../src/export/pixel-upscale.mjs';
 import {planSpriteOutline,outlineDecodedLocalPNG} from '../src/export/sprite-outline.mjs';
+import {trimAlphaBounds,alphaTrimManifest} from '../src/export/alpha-trim.mjs';
 import {planNineSlice,buildNineSlicePixels,nineSliceManifest} from '../src/export/nine-slice.mjs';
 import {planTexturePadding,padDecodedLocalPNG} from '../src/export/texture-padding.mjs';
 import {buildPaletteTexture,paletteTextureManifest} from '../src/export/palette-texture.mjs';
@@ -44,6 +45,8 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  node tools/ditherrune-cli.mjs --extract-channels alpha -o opacity.png source.png\n'+
   '  node tools/ditherrune-cli.mjs --upscale N [-o FILE | --output-dir DIRECTORY] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --pad-texture N [--pad-mode clamp|wrap] input.png [more.png ...]\n'+
+  '  node tools/ditherrune-cli.mjs --trim-alpha -o trimmed.png input.png\n'+
+  '  node tools/ditherrune-cli.mjs --trim-alpha-map input.png\n'+
   '  node tools/ditherrune-cli.mjs --nine-slice WIDTHxHEIGHT --slice-left N --slice-right N --slice-top N --slice-bottom N -o panel.png input.png\n'+
   '  node tools/ditherrune-cli.mjs --nine-slice-map WIDTHxHEIGHT [same four explicit margins] input.png\n'+
   '  node tools/ditherrune-cli.mjs --outline N --outline-color HEX [outline options] input.png [more.png ...]\n'+
@@ -92,6 +95,8 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  --upscale N                Separate exact 2–8× raw RGBA PNG enlargement (no dither)\n'+
   '  --pad-texture N            Separate raw PNG copied border of 1–8 pixels per edge\n'+
   '  --pad-mode clamp|wrap      Nearest edge extrusion or periodic wrap (default clamp)\n'+
+  '  --trim-alpha               Exact raw alpha > 0 bounds crop, explicit -o PNG required\n'+
+  '  --trim-alpha-map           Read-only exact raw alpha bounds JSON to stdout\n'+
   '  --nine-slice WIDTHxHEIGHT  Resize raw RGBA with fixed margins; explicit -o PNG required\n'+
   '  --nine-slice-map WIDTHxHEIGHT Read-only exact source/target slice geometry JSON\n'+
   '  --slice-left N --slice-right N --slice-top N --slice-bottom N  Four explicit nonnegative pixel margins\n'+
@@ -148,7 +153,7 @@ function parseArgs(args){
       const value=args[++i];
       if(value===undefined||value.startsWith('-'))fail('Missing value for '+key+'.');
       options.set(key,value);
-    }else if(['--help','--list-algorithms','--list-palettes','--serpentine','--audit','--require-indexed','--tile-audit','--require-matching-edges','--palette-texture','--palette-texture-map','--atlas','--pack-rgb','--pack-rgb-map',...packInvertOptions].includes(key))options.set(key,true);
+    }else if(['--help','--list-algorithms','--list-palettes','--serpentine','--audit','--require-indexed','--tile-audit','--require-matching-edges','--trim-alpha','--trim-alpha-map','--palette-texture','--palette-texture-map','--atlas','--pack-rgb','--pack-rgb-map',...packInvertOptions].includes(key))options.set(key,true);
     else fail('Unknown option: '+arg);
   }
   if(files.length>MAX_FILES)fail('At most 64 input files are allowed.');
@@ -452,6 +457,23 @@ async function padTextureFiles(options,files){
   if(failures)process.exitCode=1;
 }
 const outlineOptions=['--outline-color','--outline-shape','--outline-canvas'];
+async function trimAlphaFile(options,files){
+  const map=options.has('--trim-alpha-map'),flag=map?'--trim-alpha-map':'--trim-alpha';
+  if([...options.keys()].some(key=>![flag,...(map?[]:['--output'])].includes(key)))
+    fail(flag+' is a separate exact raw PNG alpha-bounds operation; do not combine with other modes or output options.');
+  if(files.length!==1)fail(flag+' requires exactly one local PNG.');
+  const input=files[0];if(extname(input).toLowerCase()!=='.png')fail('Expected a local .png file: '+input);
+  let output;
+  if(!map){
+    if(!options.has('--output'))fail('--trim-alpha requires an explicit -o .png output path.');
+    output=localPath(options.get('--output'));if(extname(output).toLowerCase()!=='.png')fail('Alpha trim output must end in .png.');
+    await ensureAbsent(output);if(!(await stat(dirname(output))).isDirectory())fail('Output directory must exist: '+dirname(output));
+  }
+  const image=decodePNG(await readBounded(input,MAX_PNG_BYTES)),result=await trimAlphaBounds(image);
+  if(map){const report={...alphaTrimManifest(result),scope:'alpha-bounds-raw-decoded-rgba'};process.stdout.write(JSON.stringify(report,null,2)+'\n');return;}
+  const bytes=encodeRgbaPNG(result.image);await publishExclusive(output,bytes);
+  console.log(input+' -> '+output+' ('+result.image.width+'x'+result.image.height+', '+(result.empty?'empty placeholder':'alpha > 0 bounds')+', '+bytes.length+' bytes)');
+}
 const nineMarginOptions=['--slice-left','--slice-right','--slice-top','--slice-bottom'];
 async function nineSliceFile(options,files){
   const map=options.has('--nine-slice-map'),flag=map?'--nine-slice-map':'--nine-slice';
@@ -690,6 +712,7 @@ async function main(){
   if(options.has('--upscale'))return upscaleFiles(options,files);
   if(options.has('--pad-texture'))return padTextureFiles(options,files);
   if(options.has('--pad-mode'))fail('--pad-mode requires --pad-texture.');
+  if(options.has('--trim-alpha')||options.has('--trim-alpha-map'))return trimAlphaFile(options,files);
   if(options.has('--nine-slice')||options.has('--nine-slice-map'))return nineSliceFile(options,files);
   if(nineMarginOptions.some(key=>options.has(key)))fail('Nine-slice margin options require --nine-slice or --nine-slice-map.');
   if(options.has('--outline'))return outlineFiles(options,files);
