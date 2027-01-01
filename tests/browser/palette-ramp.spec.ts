@@ -56,8 +56,14 @@ test('source-independent palette ramp has exact three method midpoints, clipping
   await expect(page.locator('#status')).toContainText('Preview ready');
   const previous=await page.locator('#paletteId').inputValue();
   await page.locator('#rampOpen').click();await setRamp(page,'#000000','#FFFFFF',3,'linear-rgb');
-  await page.locator('#rampName').fill('QA Ramp');await page.locator('#rampApply').click();await expect(page.locator('#rampDialog')).toBeHidden();
-  await expect(page.locator('#status')).toContainText('Preview ready');
+  await page.locator('#rampName').fill('QA Ramp');
+  // The actual apply handler must invalidate the ready label and all
+  // preview-dependent exports in the same event, before debounced rendering.
+  const pending=await page.locator('#rampApply').evaluate((button:HTMLButtonElement)=>{
+    button.click();return {status:document.getElementById('status')!.textContent,download:(document.getElementById('download') as HTMLButtonElement).disabled,nineSlice:(document.getElementById('nineSliceOpen') as HTMLButtonElement).disabled};
+  });
+  expect(pending).toEqual({status:'Preview updating…',download:true,nineSlice:true});
+  await expect(page.locator('#rampDialog')).toBeHidden();await expect(page.locator('#status')).toContainText('Preview ready');
   await expect(page.locator('#paletteId option:checked')).toContainText('QA Ramp');await expect(page.locator('#paletteCount')).toHaveText('3 colors');
   const actual=await page.locator('#outputCanvas').evaluate((canvas:HTMLCanvasElement)=>{
     const data=canvas.getContext('2d')!.getImageData(0,0,canvas.width,canvas.height).data;

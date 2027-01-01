@@ -106,3 +106,22 @@ export async function encodeAnimatedPNG(input,{signal,readFrame,onProgress=()=>{
   append(...chunk('IEND',new Uint8Array()));
   return new Blob(parts,{type:'image/png'});
 }
+
+// Static RGBA path uses the same standards-compliant lossless scanlines and
+// PNG chunks as APNG, without animation control chunks or canvas re-encoding.
+export async function encodeStaticRGBA(image,{signal,maxBytes=32*1024*1024}={}){
+  const {width,height}=image??{};
+  if(![width,height].every(v=>Number.isSafeInteger(v)&&v>=1&&v<=8192)||width*height>4_000_000||
+      !(image.data instanceof Uint8Array||image.data instanceof Uint8ClampedArray)||image.data.length!==width*height*4)
+    throw new RangeError('Static RGBA output must have valid pixels and fit 8,192 px/side and 4 MP.');
+  if(!Number.isSafeInteger(maxBytes)||maxBytes<1||maxBytes>32*1024*1024)throw new RangeError('Invalid static PNG byte limit.');
+  if(signal?.aborted)throw new DOMException('PNG export cancelled.','AbortError');
+  if(!supportsAnimatedPNG())throw fail('Exact RGBA PNG export requires local deflate CompressionStream support.','UNSUPPORTED_ENCODER');
+  const ihdr=new Uint8Array(13),header=new DataView(ihdr.buffer);
+  header.setUint32(0,width);header.setUint32(4,height);ihdr[8]=8;ihdr[9]=6;
+  const compressed=await compressRgbaFrame(image,width,height,signal);
+  const parts=[SIGNATURE,...chunk('IHDR',ihdr),...chunk('IDAT',compressed),...chunk('IEND',new Uint8Array())];
+  if(parts.reduce((n,p)=>n+p.byteLength,0)>maxBytes)throw fail('Static RGBA PNG exceeds the output byte limit.','PNG_OUTPUT_LIMIT');
+  if(signal?.aborted)throw new DOMException('PNG export cancelled.','AbortError');
+  return new Blob(parts,{type:'image/png'});
+}

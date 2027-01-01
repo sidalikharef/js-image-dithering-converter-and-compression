@@ -31,7 +31,7 @@ test('launcher preserves original header controls and supports 320px touch/light
     }
   }
   await page.setViewportSize({width:320,height:740});await page.locator('#toolLauncherOpen').click();await page.locator('#toolLauncherSearch').fill('texture');
-  await expect(page.locator('[data-tool-id="texturePaddingOpen"]')).toBeDisabled();await expect(page.locator('[data-tool-id="paletteTextureOpen"]')).toBeEnabled();
+  await expect(page.locator('[data-tool-id="texturePaddingOpen"]')).toBeDisabled();await expect(page.locator('[data-tool-id="nineSliceOpen"]')).toBeDisabled();await expect(page.locator('[data-tool-id="paletteTextureOpen"]')).toBeEnabled();
   expect(await page.locator('#toolLauncherDialog').evaluate(e=>e.scrollWidth<=e.clientWidth+1)).toBe(true);await page.screenshot({path:testInfo.outputPath('launcher-mobile.png')});
   await page.locator('#toolLauncherSearch').fill('Bayer');await page.locator('[data-tool-id="bayerPatternOpen"]').click();await expect(page.locator('#bayerPatternDialog')).toBeVisible();await page.locator('#bayerPatternClose').click();
   await page.locator('#theme').click();await page.locator('#toolLauncherOpen').click();await expect(page.locator('#toolLauncherDialog')).toBeVisible();
