@@ -11,6 +11,7 @@ import {
 import {createImageProcessor} from './src/workers/worker-client.mjs';
 import {JobScheduler} from './src/workers/job-scheduler.mjs';
 import {encodeAnimatedPNG,validateAnimatedPNG,supportsAnimatedPNG} from './src/export/animated-png.mjs';
+import {planPixelUpscale,exportPixelUpscale} from './src/export/pixel-upscale.mjs';
 import {encodeCanvas, detectExportCapabilities, EXPORT_FORMATS} from './src/export/formats.mjs';
 import {findClosestTargetSize, parseTargetBytes} from './src/export/target-size.mjs';
 import {safeOutputFilename} from './src/export/filename.mjs';
@@ -71,6 +72,7 @@ let executionMode = '—';
 let activePreviewJob = null;
 let activeComparisonJobs = [];
 let activeExportController = null;
+let upscaleRun = null;
 let exportStatusRevision = 0;
 let activeExtractionJob=null;
 let exportCapabilities = null;
@@ -1830,6 +1832,79 @@ for (const button of document.querySelectorAll('.view-tab')) {
   button.addEventListener('click', () => setView(button.dataset.view));
 }
 $('compare').addEventListener('input', updateComparison);
+const upscaleDialog=$('upscaleDialog');
+function currentUpscalePlan(settings=getSettings()){
+  if(!source||!previewReady)throw new Error('Wait for a valid image preview.');
+  const transformed=transformedDimensions(source.width,source.height,settings.geometry);
+  const {width,height}=outputDimensions(transformed.width,transformed.height,settings.width,settings.outputHeight);
+  $('upscaleBase').textContent=`${width} × ${height} px`;
+  return planPixelUpscale(width,height,Number($('upscaleFactor').value));
+}
+function updateUpscalePlan(){
+  const factor=Number($('upscaleFactor').value);
+  $('upscaleReplication').textContent=`One pixel → ${factor} × ${factor} identical pixels`;
+  $('upscaleBlock').style.setProperty('--upscale-factor',factor);
+  try{
+    const p=currentUpscalePlan();
+    $('upscaleDimensions').textContent=`${p.outputWidth} × ${p.outputHeight} px`;
+    $('upscalePlan').textContent=`${p.factor}× · ${(p.pixels/1_000_000).toFixed(2)} MP · ${p.factor*p.factor} output pixels for each processed pixel.`;
+    $('upscaleExport').disabled=!!activeExportController;
+  }catch(error){
+    $('upscaleDimensions').textContent='Outside limits';
+    $('upscalePlan').textContent=error.message;
+    $('upscaleExport').disabled=true;
+  }
+  $('upscaleControls').disabled=!!upscaleRun;
+}
+function closeUpscaleDialog(){
+  upscaleRun?.abort('Upscale dialog closed.');
+  if(upscaleDialog.open)upscaleDialog.close();
+}
+$('upscaleOpen').addEventListener('click',()=>{
+  if(!source||!previewReady)return;
+  if(activeExportController){$('status').textContent='Finish the current export before opening pixel-perfect upscale.';return;}
+  $('upscaleStatus').textContent='Ready to download a separate PNG.';
+  updateUpscalePlan();
+  upscaleDialog.showModal();
+});
+$('upscaleClose').addEventListener('click',closeUpscaleDialog);
+upscaleDialog.addEventListener('cancel',event=>{event.preventDefault();closeUpscaleDialog();});
+upscaleDialog.addEventListener('close',()=>{if(!upscaleDialog.open)upscaleRun?.abort('Upscale dialog closed.');});
+$('upscaleFactor').addEventListener('change',()=>{$('upscaleStatus').textContent='Ready to download a separate PNG.';updateUpscalePlan();});
+$('upscaleCancel').addEventListener('click',()=>{upscaleRun?.abort('Cancelled by user.');});
+$('upscaleExport').addEventListener('click',async()=>{
+  if(activeExportController||!upscaleDialog.open)return;
+  const settings=getSettings(),image=source,name=sourceName;
+  let plan;
+  try{plan=currentUpscalePlan(settings);}catch(error){$('upscaleStatus').textContent=error.message;return;}
+  const controller=new AbortController();activeExportController=upscaleRun=controller;++exportStatusRevision;
+  $('download').disabled=true;updateUpscalePlan();
+  $('upscaleCancel').hidden=false;$('upscaleProgress').hidden=false;$('upscaleProgress').removeAttribute('value');
+  $('upscaleStatus').textContent='Rendering the full-resolution processed base…';
+  let base;
+  try{
+    const rendered=await renderExportCanvas(image,settings,{signal:controller.signal,onJob:job=>{controller.cancelProcessing=job.cancel;}});
+    base=rendered.output;
+    if(base.width!==plan.width||base.height!==plan.height)throw new Error('Processed dimensions changed. Reopen the upscale tool.');
+    const result=await exportPixelUpscale(base,plan.factor,{signal:controller.signal,onProgress:({stage,completed,total})=>{
+      if(upscaleRun!==controller||controller.signal.aborted)return;
+      $('upscaleProgress').value=stage==='scale'?completed/total*.9:.9+completed/total*.1;
+      $('upscaleStatus').textContent=stage==='scale'?`Replicating exact pixels · ${completed}/${total} base rows`:'Encoding lossless PNG…';
+    }});
+    if(controller.signal.aborted||!upscaleDialog.open)return;
+    downloadBlob(result.blob,safeOutputFilename(name,'png',new Set(),{suffix:`-upscaled-${plan.factor}x`}));
+    $('upscaleStatus').textContent=`Exported ${plan.outputWidth} × ${plan.outputHeight} PNG · ${formatBytes(result.blob.size)}.`;
+  }catch(error){
+    if(upscaleRun===controller)$('upscaleStatus').textContent=controller.signal.aborted?'Upscale cancelled.':error.message||'Upscale failed.';
+  }finally{
+    if(base)base.width=base.height=1;
+    if(activeExportController===controller)activeExportController=null;
+    if(upscaleRun===controller)upscaleRun=null;
+    $('upscaleCancel').hidden=true;$('upscaleProgress').hidden=true;
+    $('download').disabled=!source||!previewReady||!!activeExportController;
+    updateUpscalePlan();
+  }
+});
 const spriteDialog=$('spriteDialog');
 const spriteInputIds=['spriteWidth','spriteHeight','spriteOffsetX','spriteOffsetY','spriteSpacingX','spriteSpacingY'];
 let spriteSheet=null,spritePlan=null,spriteName='image',spriteRun=null;
@@ -2763,6 +2838,8 @@ function clearPixelReadout(message='Choose a pixel') {
 function setPreviewReady(value) {
   previewReady=value;
   $('paletteAuditOpen').disabled=!value;
+  $('upscaleOpen').disabled=!value;
+  if(!value&&$('upscaleDialog').open)closeUpscaleDialog();
   if(!value&&$('paletteAudit').open)$('paletteAudit').close();
   $('pixelInspect').disabled=!value;
   $('pixelGridToggle').disabled=!value;

@@ -16,6 +16,7 @@ for (const [name, url] of [['playground','/dist/playground/?sample=1'],['pages',
     expect(cached.some(url=>url.endsWith('/src/export/animated-png.mjs'))).toBeTruthy();
     expect(cached.some(url=>url.endsWith('/src/editor/sprite-atlas.mjs'))).toBeTruthy();
     expect(cached.some(url=>url.endsWith('/src/editor/animation-sheet.mjs'))).toBeTruthy();
+    expect(cached.some(url=>url.endsWith('/src/export/pixel-upscale.mjs'))).toBeTruthy();
     expect(cached.some(url=>url.includes('/screenshots/'))).toBeFalsy();
     await context.setOffline(true);
     await page.reload();
@@ -41,6 +42,18 @@ for (const [name, url] of [['playground','/dist/playground/?sample=1'],['pages',
     expect(audit.scope).toBe('rendered-preview');
     expect(audit.opaque+audit.transparent+audit.partial).toBe(audit.total);
     await page.locator('#paletteAuditClose').click();
+    if(name==='playground'){
+      await page.locator('#upscaleOpen').click();
+      await page.locator('#upscaleFactor').selectOption('2');
+      await expect(page.locator('#upscaleDimensions')).toHaveText('2400 × 1600 px');
+      const upscaleEvent=page.waitForEvent('download');await page.locator('#upscaleExport').click();
+      const upscaleFile=await upscaleEvent;
+      expect(upscaleFile.suggestedFilename()).toBe('private-local-test-upscaled-2x.png');
+      const png=readFileSync(await upscaleFile.path());
+      expect(png.readUInt32BE(16)).toBe(2400);expect(png.readUInt32BE(20)).toBe(1600);
+      await expect(page.locator('#upscaleStatus')).toContainText('Exported 2400 × 1600 PNG');
+      await page.locator('#upscaleClose').click();
+    }
     await page.locator('#spriteOpen').click();
     await expect(page.locator('#animationNext')).toBeEnabled();
     await page.locator('#animationNext').click();
