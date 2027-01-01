@@ -12,6 +12,8 @@ import {createImageProcessor} from './src/workers/worker-client.mjs';
 import {JobScheduler} from './src/workers/job-scheduler.mjs';
 import {encodeAnimatedPNG,validateAnimatedPNG,supportsAnimatedPNG} from './src/export/animated-png.mjs';
 import {planPixelUpscale,exportPixelUpscale} from './src/export/pixel-upscale.mjs';
+import {validateIndexedRecolorAudit,planIndexedRecolor,recolorAuditedCanvas} from './src/export/indexed-recolor.mjs';
+import {encodeIndexedPNG} from './src/export/indexed-png.mjs';
 import {encodeCanvas, detectExportCapabilities, EXPORT_FORMATS} from './src/export/formats.mjs';
 import {findClosestTargetSize, parseTargetBytes} from './src/export/target-size.mjs';
 import {safeOutputFilename} from './src/export/filename.mjs';
@@ -2478,7 +2480,46 @@ $('atlasZip').addEventListener('click',async()=>{
 window.addEventListener('pagehide',()=>{atlasRun?.abort('Page closing.');atlasRun=null;atlasEntries=[];clearAtlasResult();});
 
 const paletteAudit=$('paletteAudit');
-let paletteAuditResult=null,fullAuditRun=null;
+let paletteAuditResult=null,fullAuditRun=null,fullAuditSnapshot=null,recolorRun=null;
+function verifiedRecolorAudit(){
+  const audit=validateIndexedRecolorAudit(paletteAuditResult);
+  if(!fullAuditSnapshot||fullAuditSnapshot.image!==source||fullAuditSnapshot.revision!==sourceRevision||
+    fullAuditSnapshot.settings!==JSON.stringify(getSettings())||!previewReady)
+    throw new Error('Current source or settings changed. Measure full output again.');
+  if(typeof CompressionStream!=='function'||exportCapabilities?.formats['indexed-png']===false)
+    throw new Error('Exact indexed PNG encoding is unavailable in this browser.');
+  return audit;
+}
+function refreshRecolorPlan({preserveStatus=false}={}){
+  if(!preserveStatus)$('recolorStatus').textContent='';
+  const from=$('recolorFrom').value,to=$('recolorTo').value.trim().toUpperCase();
+  $('recolorFromLabel').textContent=from||'—';$('recolorToLabel').textContent=/^#[0-9A-F]{6}$/.test(to)?to:'—';
+  $('recolorFromSwatch').style.backgroundColor=from||'transparent';
+  $('recolorToSwatch').style.backgroundColor=/^#[0-9A-F]{6}$/.test(to)?to:'transparent';
+  try{
+    const audit=verifiedRecolorAudit();
+    $('recolorEligibility').textContent='Verified full output · original ≤256 RGBA entries and ≤4 MP. Separate lossless indexed PNG only.';
+    $('recolorControls').disabled=!!recolorRun;
+    if(!from||!to){$('recolorCount').textContent='Choose both exact RGB colors.';$('recolorExport').disabled=true;return;}
+    const p=planIndexedRecolor(audit,from,to),fmt=new Intl.NumberFormat('en-US');
+    $('recolorCount').textContent=`${fmt.format(p.count)} exact matching pixels · ${fmt.format(p.partial)} partial-alpha pixels · ${new Intl.NumberFormat('en-US',{style:'percent',maximumFractionDigits:2}).format(p.count/audit.total)} of full output.`;
+    $('recolorExport').disabled=!!activeExportController;
+  }catch(error){
+    let eligible=true;try{verifiedRecolorAudit();}catch{eligible=false;}
+    $('recolorControls').disabled=!eligible||!!recolorRun;
+    if(!eligible)$('recolorEligibility').textContent=error.message;
+    $('recolorCount').textContent=eligible?error.message:'Exact recolor is unavailable for this report.';
+    $('recolorExport').disabled=true;
+  }
+}
+function setupRecolorPanel(audit){
+  const full=audit.scope==='processed-full-resolution';
+  $('auditRecolorPanel').hidden=!full;$('auditRecolorPanel').open=false;
+  $('recolorFrom').replaceChildren(new Option('Choose measured RGB…',''));
+  $('recolorTo').value='';$('recolorPicker').value='#c7f31b';
+  if(full&&audit.colors)for(const color of audit.colors)$('recolorFrom').add(new Option(color.hex+' · '+color.count.toLocaleString('en-US')+' px',color.hex));
+  refreshRecolorPlan();
+}
 function getPreviewAudit(){
   const canvas=$('outputCanvas');
   return auditPreviewPalette(canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height));
@@ -2486,6 +2527,7 @@ function getPreviewAudit(){
 function renderPaletteAudit(audit){
   paletteAuditResult=audit;
   const full=audit.scope==='processed-full-resolution';
+  if(!full)fullAuditSnapshot=null;
   $('paletteAuditEyebrow').textContent=full?'PIXEL TOOLS · EXACT FULL OUTPUT':'PIXEL TOOLS · EXACT PREVIEW';
   $('auditPreviewMode').setAttribute('aria-pressed',String(!full));$('auditFullMode').setAttribute('aria-pressed',String(full));
   $('auditPreviewMode').disabled=!full;$('auditFullMode').disabled=full;
@@ -2521,24 +2563,26 @@ function renderPaletteAudit(audit){
     $('auditColorList').append(...rows);
   }
   $('auditUseColors').disabled=!audit.colors||audit.colors.length<2;
+  setupRecolorPanel(audit);
   $('auditStatus').textContent=!audit.colors?'More than 256 visible RGB colors. Exact rankings are intentionally omitted; the transparency totals are still exact.':audit.colors.length===0?(full?'This full output has no visible pixels.':'This preview has no visible pixels.'):audit.colors.length===1?'One visible RGB color. A reusable palette requires at least two colors.':'Sorted by pixel count, then RGB value.';
 }
 function showPaletteAudit(){
-  if(!previewReady||fullAuditRun)return;
+  if(!previewReady||fullAuditRun||recolorRun)return;
   renderPaletteAudit(getPreviewAudit());
   if(!paletteAudit.open)paletteAudit.showModal();
 }
 function closePaletteAudit(){
   fullAuditRun?.abort('Palette audit closed.');
+  recolorRun?.abort('Palette audit closed.');
   if(paletteAudit.open)paletteAudit.close();
 }
 $('paletteAuditOpen').addEventListener('click',showPaletteAudit);
-$('auditPreviewMode').addEventListener('click',()=>{if(!fullAuditRun&&previewReady)renderPaletteAudit(getPreviewAudit());});
+$('auditPreviewMode').addEventListener('click',()=>{if(!fullAuditRun&&!recolorRun&&previewReady)renderPaletteAudit(getPreviewAudit());});
 $('paletteAuditClose').addEventListener('click',closePaletteAudit);
 $('auditCancel').addEventListener('click',()=>fullAuditRun?.abort('Cancelled by user.'));
 paletteAudit.addEventListener('cancel',event=>{event.preventDefault();closePaletteAudit();});
 paletteAudit.addEventListener('close',()=>{
-  if(!paletteAudit.open){fullAuditRun?.abort('Palette audit closed.');paletteAuditResult=null;$('auditColorList').replaceChildren();}
+  if(!paletteAudit.open){fullAuditRun?.abort('Palette audit closed.');recolorRun?.abort('Palette audit closed.');fullAuditSnapshot=null;paletteAuditResult=null;$('auditColorList').replaceChildren();}
 });
 $('auditFullMode').addEventListener('click',async()=>{
   if(fullAuditRun||!previewReady||!source||!paletteAudit.open)return;
@@ -2552,7 +2596,7 @@ $('auditFullMode').addEventListener('click',async()=>{
   }catch(error){$('auditStatus').textContent=error.message;return;}
   const controller=new AbortController();activeExportController=fullAuditRun=controller;++exportStatusRevision;
   $('download').disabled=true;
-  paletteAuditResult=null;$('auditColorList').replaceChildren();
+  paletteAuditResult=null;fullAuditSnapshot=null;$('auditRecolorPanel').hidden=true;$('auditColorList').replaceChildren();
   for(const id of ['auditRGB','auditRGBA','auditOpaque','auditPartial','auditTransparent'])$(id).textContent='—';
   $('auditPreviewMode').disabled=true;$('auditFullMode').disabled=true;
   $('auditPreviewMode').setAttribute('aria-pressed','false');$('auditFullMode').setAttribute('aria-pressed','true');
@@ -2571,7 +2615,10 @@ $('auditFullMode').addEventListener('click',async()=>{
       if(fullAuditRun!==controller||controller.signal.aborted)return;
       $('auditProgress').value=completed/total;$('auditStatus').textContent=`Scanning exact full-resolution pixels · ${completed}/${total} rows`;
     }});
-    if(!controller.signal.aborted&&paletteAudit.open)renderPaletteAudit(audit);
+    if(!controller.signal.aborted&&paletteAudit.open){
+      fullAuditSnapshot={image,revision:sourceRevision,settings:JSON.stringify(settings)};
+      renderPaletteAudit(audit);
+    }
   }catch(error){
     if(paletteAudit.open&&previewReady){
       renderPaletteAudit(getPreviewAudit());
@@ -2583,6 +2630,7 @@ $('auditFullMode').addEventListener('click',async()=>{
     if(fullAuditRun===controller)fullAuditRun=null;
     $('auditCancel').hidden=true;$('auditProgress').hidden=true;
     $('download').disabled=!source||!previewReady||!!activeExportController;
+    if(paletteAudit.open&&paletteAuditResult?.scope==='processed-full-resolution')refreshRecolorPlan({preserveStatus:true});
   }
 });
 $('auditDownload').addEventListener('click',()=>{
@@ -2597,6 +2645,56 @@ $('auditUseColors').addEventListener('click',()=>{
   const next={...getSettings(),mode:'color',preset:'',paletteId:palette.id,paletteName:palette.name,paletteColors:palette.colors};
   paletteAudit.close();
   history.push(next);applySettings(next);
+});
+$('recolorFrom').addEventListener('change',()=>refreshRecolorPlan());
+$('recolorTo').addEventListener('input',()=>{
+  const value=$('recolorTo').value.trim();
+  if(/^#[0-9A-F]{6}$/i.test(value))$('recolorPicker').value=value.toLowerCase();
+  refreshRecolorPlan();
+});
+$('recolorPicker').addEventListener('input',()=>{$('recolorTo').value=$('recolorPicker').value.toUpperCase();refreshRecolorPlan();});
+$('recolorCancel').addEventListener('click',()=>recolorRun?.abort('Cancelled by user.'));
+$('recolorExport').addEventListener('click',async()=>{
+  if(activeExportController||!paletteAudit.open)return;
+  let audit,plan;
+  try{audit=verifiedRecolorAudit();plan=planIndexedRecolor(audit,$('recolorFrom').value,$('recolorTo').value);}
+  catch(error){$('recolorStatus').textContent=error.message;return;}
+  const settings=getSettings(),image=source,name=sourceName,snapshot=fullAuditSnapshot;
+  const controller=new AbortController();activeExportController=recolorRun=controller;++exportStatusRevision;
+  $('download').disabled=true;$('auditDownload').disabled=true;$('auditUseColors').disabled=true;$('auditPreviewMode').disabled=true;
+  $('recolorControls').disabled=true;$('recolorExport').disabled=true;$('recolorCancel').hidden=false;$('recolorProgress').hidden=false;$('recolorProgress').removeAttribute('value');
+  $('recolorStatus').textContent='Rendering the verified full-resolution processed output…';
+  let canvas;
+  try{
+    const rendered=await renderExportCanvas(image,settings,{signal:controller.signal,onJob:job=>{controller.cancelProcessing=job.cancel;}});
+    canvas=rendered.output;
+    if(fullAuditSnapshot!==snapshot||paletteAuditResult!==audit)throw new Error('Full-output audit changed. Measure again.');
+    const result=await recolorAuditedCanvas(canvas,audit,plan.from,plan.to,{signal:controller.signal,onProgress:({completed,total})=>{
+      if(recolorRun!==controller||controller.signal.aborted)return;
+      $('recolorProgress').value=.9*completed/total;
+      $('recolorStatus').textContent=`Checking original pixels and replacing exact matches · ${completed}/${total} rows`;
+    }});
+    canvas.width=canvas.height=1;canvas=null;
+    if(controller.signal.aborted)throw new DOMException('Color replacement cancelled.','AbortError');
+    $('recolorStatus').textContent='Encoding exact lossless indexed PNG…';
+    const blob=await encodeIndexedPNG(result.image);
+    if(controller.signal.aborted||!paletteAudit.open||fullAuditSnapshot!==snapshot||paletteAuditResult!==audit)return;
+    downloadBlob(blob,safeOutputFilename(name,'png',new Set(),{suffix:`-rgb-${plan.from.slice(1)}-to-${plan.to.slice(1)}`}));
+    $('recolorStatus').textContent=`Exported indexed PNG · ${plan.count.toLocaleString('en-US')} exact matches · ${formatBytes(blob.size)}.`;
+  }catch(error){
+    if(recolorRun===controller)$('recolorStatus').textContent=controller.signal.aborted?'Color replacement cancelled.':error.message||'Color replacement failed.';
+  }finally{
+    if(canvas)canvas.width=canvas.height=1;
+    if(activeExportController===controller)activeExportController=null;
+    if(recolorRun===controller)recolorRun=null;
+    $('recolorCancel').hidden=true;$('recolorProgress').hidden=true;
+    $('download').disabled=!source||!previewReady||!!activeExportController;
+    if(paletteAudit.open&&paletteAuditResult===audit){
+      $('auditDownload').disabled=false;$('auditPreviewMode').disabled=false;$('auditUseColors').disabled=!audit.colors||audit.colors.length<2;
+      if(controller.signal.aborted)$('recolorStatus').textContent='Color replacement cancelled.';
+      refreshRecolorPlan({preserveStatus:true});
+    }
+  }
 });
 const tileInspector=$('tileInspector');
 let tileSeamReport=null,tileRepeatPlan=null,tileMismatchIndex=0;

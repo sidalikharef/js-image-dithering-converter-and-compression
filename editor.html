@@ -684,6 +684,22 @@
     <p class="tile-description" id="auditColorExplanation">RGB groups ignore fully transparent pixels and combine alpha variants. Coverage is the share of all measured pixels (including transparent ones).</p>
     <div id="auditColorList" class="audit-color-list" role="list" aria-label="Visible RGB colors by coverage"></div>
     <p id="auditStatus" class="tile-description" role="status" aria-live="polite"></p>
+    <details id="auditRecolorPanel" class="audit-recolor-panel" hidden>
+      <summary>Exact indexed color replacement · separate PNG</summary>
+      <p class="tile-description" id="recolorEligibility"></p>
+      <fieldset id="recolorControls" class="sprite-controls">
+        <legend>Replace one measured RGB color</legend>
+        <div class="recolor-fields">
+          <div class="control"><label for="recolorFrom">Existing measured color</label><select id="recolorFrom"><option value="">Choose measured RGB…</option></select></div>
+          <div class="control"><label for="recolorTo">Replacement RGB hex</label><div class="recolor-target"><input id="recolorTo" type="text" maxlength="7" placeholder="#C7F31B" autocomplete="off" spellcheck="false" /><input id="recolorPicker" type="color" value="#C7F31B" aria-label="Choose replacement RGB color" /></div></div>
+        </div>
+        <div class="recolor-preview"><div><span class="pixel-swatch" aria-hidden="true"><i id="recolorFromSwatch"></i></span><code id="recolorFromLabel">—</code></div><span aria-hidden="true">→</span><div><span class="pixel-swatch" aria-hidden="true"><i id="recolorToSwatch"></i></span><code id="recolorToLabel">—</code></div></div>
+        <p id="recolorCount" class="tile-description" role="status" aria-live="polite">Choose the existing and replacement RGB colors.</p>
+      </fieldset>
+      <p class="tile-description">Only exact matching visible RGB values are replaced. Every alpha byte, fully transparent pixel and other pixel is preserved. Swatches show opaque RGB; their original alpha is retained in the file. No source, palette, undo history or normal export is changed.</p>
+      <p id="recolorStatus" class="tile-description" role="status" aria-live="polite"></p>
+      <div class="sprite-actions"><progress id="recolorProgress" max="1" aria-label="Color replacement export progress" hidden></progress><button id="recolorCancel" class="text-button" type="button" hidden>Cancel</button><button id="recolorExport" class="export-button" type="button" disabled>↓ Export replaced-color indexed PNG</button></div>
+    </details>
     <div class="audit-actions">
       <button class="text-button" id="auditDownload" type="button">↓ JSON report</button>
       <button class="export-button" id="auditUseColors" type="button" disabled>Use visible colors</button>
