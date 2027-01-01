@@ -23,8 +23,8 @@ function equalBytes(a,b){
 /** Scan complete original frames in stable row-major order. Candidate hash
  * collisions are resolved by exact byte equality, never by hash alone.
  * Representatives retain at most 4 MP RGBA in total; no image is changed. */
-export async function reportSpriteDuplicates(input,{readFrame,signal,onProgress=()=>{},yieldControl=yieldDefault,digest=sha256}={}){
-  abort(signal);const p=validateSpriteDuplicatePlan(input),base=spriteManifest(p);
+export async function reportSpriteDuplicates(input,{readFrame,signal,onProgress=()=>{},yieldControl=yieldDefault,digest=sha256,sourceScope='browser-processed-rgba'}={}){
+  abort(signal);if(!['browser-processed-rgba','raw-decoded-rgba'].includes(sourceScope))throw new RangeError('Unknown duplicate source scope.');const p=validateSpriteDuplicatePlan(input),base=spriteManifest(p);
   if(typeof readFrame!=='function'||typeof digest!=='function')throw new TypeError('A complete frame reader and hash function are required.');
   const groups=[],byHash=new Map(),frames=[];let comparisonBytes=0;
   const frameBytes=p.frameWidth*p.frameHeight*4;
@@ -50,8 +50,8 @@ export async function reportSpriteDuplicates(input,{readFrame,signal,onProgress=
     onProgress({completed:frameIndex+1,total:p.count});await yieldControl();
   }
   abort(signal);const uniqueCount=groups.length,duplicateCount=p.count-uniqueCount;
-  return {schemaVersion:1,scope:'sprite-complete-frame-duplicates',coordinateSystem:'zero-based integer top-left pixel edges; frameIndex zero-based, frameNumber one-based',
-    equality:'exact complete-frame browser-read RGBA bytes; SHA-256 candidates verified by byte equality; first row-major frame is representative',
+  return {schemaVersion:1,scope:sourceScope==='raw-decoded-rgba'?'sprite-complete-frame-duplicates-raw-decoded-rgba':'sprite-complete-frame-duplicates',sourceScope,coordinateSystem:'zero-based integer top-left pixel edges; frameIndex zero-based, frameNumber one-based',
+    equality:`exact complete-frame ${sourceScope==='raw-decoded-rgba'?'raw decoded':'browser-read'} RGBA bytes; SHA-256 candidates verified by byte equality; first row-major frame is representative`,
     sheet:base.sheet,grid:base.grid,frameCount:p.count,uniqueCount,duplicateCount,completePixels:p.completePixels,
     rawFrameBytes:frameBytes*p.count,uniqueRawBytes:frameBytes*uniqueCount,estimatedAvoidableRawBytes:frameBytes*duplicateCount,
     estimateScope:'uncompressed RGBA frame bytes only; not a PNG or ZIP compression estimate',
