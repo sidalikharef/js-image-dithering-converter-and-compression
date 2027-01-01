@@ -6,9 +6,10 @@ import {
   processColorImage, BUILT_IN_PALETTES, PALETTE_CATEGORIES, getPalette, createCustomPalette,
   updateCustomPalette, loadPalettes, savePalettes, parsePaletteJSON, serializePaletteJSON,
   extractPalette, COLOR_PRESETS, getColorPreset, validatePaletteColors, hexToRGB, rgbToHex,
-  DEFAULT_ADJUSTMENTS
+  DEFAULT_ADJUSTMENTS, validatePaletteName
 } from './src/engine/index.mjs';
 import {createImageProcessor} from './src/workers/worker-client.mjs';
+import {generatePaletteRamp,RAMP_METHODS} from './src/engine/color/palette-ramp.mjs';
 import {JobScheduler} from './src/workers/job-scheduler.mjs';
 import {encodeAnimatedPNG,validateAnimatedPNG,supportsAnimatedPNG} from './src/export/animated-png.mjs';
 import {planPixelUpscale,exportPixelUpscale} from './src/export/pixel-upscale.mjs';
@@ -1834,6 +1835,82 @@ for (const button of document.querySelectorAll('.view-tab')) {
   button.addEventListener('click', () => setView(button.dataset.view));
 }
 $('compare').addEventListener('input', updateComparison);
+const rampDialog=$('rampDialog');
+let rampResult=null;
+function updateRampActions(){
+  const result=rampResult;let validName=true;
+  try{validatePaletteName($('rampName').value);}catch{validName=false;}
+  $('rampNameError').hidden=validName;$('rampNameError').textContent=validName?'':'Enter a palette name (1–64 characters).';
+  $('rampName').setAttribute('aria-invalid',String(!validName));
+  $('rampCopy').disabled=!result?.colors.length;
+  $('rampExport').disabled=!validName||!result||result.colors.length<2;
+  $('rampApply').disabled=!validName||!result||result.colors.length<2;
+}
+function updateRamp(){
+  rampResult=null;$('rampBar').replaceChildren();$('rampSwatches').replaceChildren();
+  const method=$('rampMethod').value;
+  $('rampMethodHelp').textContent=RAMP_METHODS[method]||'Choose a color interpolation method.';
+  $('rampStatus').textContent='Apply is undoable; reusable palettes are not saved automatically.';
+  try{
+    const result=generatePaletteRamp({start:$('rampStart').value,end:$('rampEnd').value,steps:Number($('rampSteps').value),method});
+    rampResult=result;
+    $('rampSummary').textContent=`${result.requested} requested · ${result.colors.length} unique · ${result.duplicateCount} duplicate${result.duplicateCount===1?'':'s'} removed · ${result.clippedCount} clipped sample${result.clippedCount===1?'':'s'}.`;
+    for(const sample of result.samples){
+      const block=document.createElement('i');block.style.backgroundColor=sample.hex;$('rampBar').append(block);
+      const card=document.createElement('button');card.className='ramp-swatch';card.type='button';
+      card.dataset.hex=sample.hex;card.dataset.duplicate=String(sample.duplicate);card.dataset.clipped=String(sample.clipped);
+      card.setAttribute('aria-label',`Copy ${sample.hex}, sample ${sample.index}${sample.duplicate?', duplicate':''}${sample.clipped?', clipped':''}`);
+      const color=document.createElement('i');color.style.backgroundColor=sample.hex;color.setAttribute('aria-hidden','true');
+      const hex=document.createElement('code');hex.textContent=sample.hex;
+      const hint=document.createElement('small');hint.textContent=[sample.duplicate?'Duplicate':'',sample.clipped?'Clipped':''].filter(Boolean).join(' · ')||`Step ${sample.index}`;
+      card.append(color,hex,hint);
+      card.addEventListener('click',async()=>{
+        try{await navigator.clipboard.writeText(sample.hex);if(rampResult===result)$('rampStatus').textContent=sample.hex+' copied.';}
+        catch{if(rampResult===result){const selection=window.getSelection(),range=document.createRange();range.selectNodeContents(hex);selection.removeAllRanges();selection.addRange(range);$('rampStatus').textContent='Color selected. Use your device copy command.';}}
+      });
+      $('rampSwatches').append(card);
+    }
+    if(result.colors.length<2)$('rampStatus').textContent='At least two unique colors are required to export or apply a palette. Choose different endpoints.';
+  }catch(error){$('rampSummary').textContent=error.message;}
+  updateRampActions();
+}
+for(const side of ['Start','End']){
+  $('ramp'+side).addEventListener('input',()=>{
+    const value=$('ramp'+side).value.trim();if(/^#[0-9A-F]{6}$/i.test(value))$('ramp'+side+'Picker').value=value.toLowerCase();
+    updateRamp();
+  });
+  $('ramp'+side+'Picker').addEventListener('input',()=>{$('ramp'+side).value=$('ramp'+side+'Picker').value.toUpperCase();updateRamp();});
+}
+$('rampSteps').addEventListener('input',updateRamp);
+$('rampMethod').addEventListener('change',updateRamp);
+$('rampName').addEventListener('input',updateRampActions);
+$('rampOpen').addEventListener('click',()=>{updateRamp();if(!rampDialog.open)rampDialog.showModal();});
+$('rampClose').addEventListener('click',()=>rampDialog.close());
+$('rampCopy').addEventListener('click',async()=>{
+  const result=rampResult;if(!result?.colors.length)return;
+  try{await navigator.clipboard.writeText(result.colors.join('\n')+'\n');if(rampResult===result)$('rampStatus').textContent=`${result.colors.length} unique HEX colors copied.`;}
+  catch{if(rampResult===result)$('rampStatus').textContent='Clipboard unavailable. Export the HEX palette to copy the colors.';}
+});
+$('rampExport').addEventListener('click',()=>{
+  if(!rampResult||rampResult.colors.length<2)return;
+  try{
+    const format=$('rampExportFormat').value,palette={name:validatePaletteName($('rampName').value),colors:rampResult.colors};
+    const definition=format==='json'?{extension:'json',mime:'application/json'}:PALETTE_TEXT_FORMATS[format];
+    const text=format==='json'?serializePaletteJSON(palette):exportPaletteText(palette,format);
+    const stem=palette.name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'palette-ramp';
+    downloadBlob(new Blob([text],{type:definition.mime}),`${stem}.${definition.extension}`);
+    $('rampStatus').textContent=`Exported ${palette.colors.length} unique colors as ${format.toUpperCase()}.`;
+  }catch(error){$('rampStatus').textContent=error.message;}
+});
+$('rampApply').addEventListener('click',()=>{
+  if(!rampResult||rampResult.colors.length<2)return;
+  try{
+    const palette=createCustomPalette($('rampName').value,rampResult.colors);
+    const next={...getSettings(),mode:'color',preset:'',paletteId:palette.id,paletteName:palette.name,paletteColors:palette.colors};
+    rampDialog.close();history.push(next);applySettings(next);
+    showPaletteMessage('Ramp applied. Undo to restore the previous palette; save locally to keep it as a reusable palette.');
+  }catch(error){$('rampStatus').textContent=error.message;}
+});
 const upscaleDialog=$('upscaleDialog');
 function currentUpscalePlan(settings=getSettings()){
   if(!source||!previewReady)throw new Error('Wait for a valid image preview.');

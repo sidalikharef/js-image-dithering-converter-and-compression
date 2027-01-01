@@ -18,6 +18,7 @@ for (const [name, url] of [['playground','/dist/playground/?sample=1'],['pages',
     expect(cached.some(url=>url.endsWith('/src/editor/animation-sheet.mjs'))).toBeTruthy();
     expect(cached.some(url=>url.endsWith('/src/export/pixel-upscale.mjs'))).toBeTruthy();
     expect(cached.some(url=>url.endsWith('/src/export/indexed-recolor.mjs'))).toBeTruthy();
+    expect(cached.some(url=>url.endsWith('/src/engine/color/palette-ramp.mjs'))).toBeTruthy();
     expect(cached.some(url=>url.includes('/screenshots/'))).toBeFalsy();
     await context.setOffline(true);
     await page.reload();
@@ -35,6 +36,20 @@ for (const [name, url] of [['playground','/dist/playground/?sample=1'],['pages',
     await expect(page.locator('#pixelGridOutput')).toBeVisible();
     await page.locator('#pixelGridToggle').click();
     await page.locator('#zoomPreset').selectOption('fit');
+    if(name==='playground'){
+      const modeBefore=await page.locator('#mode').inputValue();
+      await page.locator('#rampOpen').click();
+      await page.locator('#rampStart').fill('#000000');await page.locator('#rampEnd').fill('#FFFFFF');
+      await page.locator('#rampSteps').fill('3');await page.locator('#rampMethod').selectOption('linear-rgb');
+      await expect(page.locator('.ramp-swatch').nth(1)).toContainText('#BCBCBC');
+      const rampEvent=page.waitForEvent('download');await page.locator('#rampExport').click();
+      const rampFile=await rampEvent;expect(rampFile.suggestedFilename()).toBe('pixel-ramp.hex');
+      const ramp=readFileSync(await rampFile.path(),'utf8');
+      expect(ramp).toContain('#000000\n#BCBCBC\n#FFFFFF');
+      await page.locator('#rampClose').click();
+      await expect(page.locator('#mode')).toHaveValue(modeBefore);
+      await expect(page.locator('#sourceName')).toContainText('private-local-test.png');
+    }
     await page.locator('#paletteAuditOpen').click();
     await expect(page.locator('#auditRGBA')).not.toHaveText('—');
     const auditDownload=page.waitForEvent('download');
