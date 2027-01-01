@@ -17,6 +17,7 @@ for (const [name, url] of [['playground','/dist/playground/?sample=1'],['pages',
     expect(cached.some(url=>url.endsWith('/src/editor/sprite-atlas.mjs'))).toBeTruthy();
     expect(cached.some(url=>url.endsWith('/src/editor/animation-sheet.mjs'))).toBeTruthy();
     expect(cached.some(url=>url.endsWith('/src/export/pixel-upscale.mjs'))).toBeTruthy();
+    expect(cached.some(url=>url.endsWith('/src/export/indexed-recolor.mjs'))).toBeTruthy();
     expect(cached.some(url=>url.includes('/screenshots/'))).toBeFalsy();
     await context.setOffline(true);
     await page.reload();
@@ -50,6 +51,17 @@ for (const [name, url] of [['playground','/dist/playground/?sample=1'],['pages',
       const fullAudit=JSON.parse(readFileSync(await fullFile.path(),'utf8'));
       expect(fullAudit.scope).toBe('processed-full-resolution');expect(fullAudit.total).toBe(960000);
       expect(fullAudit.opaque+fullAudit.transparent+fullAudit.partial).toBe(fullAudit.total);
+      await page.locator('#auditRecolorPanel summary').click();
+      await expect(page.locator('#recolorEligibility')).toContainText('Verified full output');
+      const oldColor=fullAudit.colors[0].hex,newColor=oldColor==='#C7F31B'?'#123456':'#C7F31B';
+      await page.locator('#recolorFrom').selectOption(oldColor);
+      await page.locator('#recolorTo').fill(newColor);
+      const recolorEvent=page.waitForEvent('download');await page.locator('#recolorExport').click();
+      const recolorFile=await recolorEvent;
+      expect(recolorFile.suggestedFilename()).toBe('private-local-test-rgb-'+oldColor.slice(1)+'-to-'+newColor.slice(1)+'.png');
+      const recolorPNG=readFileSync(await recolorFile.path());
+      expect(recolorPNG[25]).toBe(3);expect(recolorPNG.readUInt32BE(16)).toBe(1200);expect(recolorPNG.readUInt32BE(20)).toBe(800);
+      await expect(page.locator('#recolorStatus')).toContainText('Exported indexed PNG');
       await page.locator('#auditPreviewMode').click();
       await expect(page.locator('#paletteAuditScope')).toContainText('rendered preview');
     }
