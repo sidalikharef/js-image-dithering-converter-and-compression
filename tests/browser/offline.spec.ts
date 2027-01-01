@@ -47,6 +47,15 @@ for (const [name, url] of [['playground','/dist/playground/?sample=1'],['pages',
       const ramp=readFileSync(await rampFile.path(),'utf8');
       expect(ramp).toContain('#000000\n#BCBCBC\n#FFFFFF');
       await page.locator('#rampClose').click();
+      await page.locator('#contrastOpen').click();
+      await page.locator('#contrastForeground').fill('#006FFB');await page.locator('#contrastBackground').fill('#FFFFFF');
+      await expect(page.locator('#contrastAaNormal')).toHaveText('Fail');
+      await expect(page.locator('#contrastRatio')).toHaveText('4.4999 : 1');
+      const contrastEvent=page.waitForEvent('download');await page.locator('#contrastExport').click();const contrastFile=await contrastEvent;
+      expect(contrastFile.suggestedFilename()).toBe('palette-text-contrast.json');
+      const contrast=JSON.parse(readFileSync(await contrastFile.path(),'utf8'));
+      expect(contrast.scope).toBe('opaque-srgb-text-contrast-only');expect(contrast.pair.ratio).toBeLessThan(4.5);
+      await page.locator('#contrastClose').click();
       await expect(page.locator('#mode')).toHaveValue(modeBefore);
       await expect(page.locator('#sourceName')).toContainText('private-local-test.png');
     }
