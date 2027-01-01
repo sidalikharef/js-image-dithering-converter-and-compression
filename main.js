@@ -60,6 +60,7 @@ let latestBlob = null;
 let renderSerial = 0;
 let debounceTimer;
 let zoom = 1;
+let pixelGridEnabled = false;
 let fitZoom = true;
 let processingDuration = 0;
 let encodingDuration = 0;
@@ -942,6 +943,9 @@ function updateCanvasZoom() {
   original.style.left = '0';
   canvas.style.left = sideBySide ? `${width + gap}px` : '0';
   $('zoomValue').textContent = fitZoom ? 'Fit' : `${Math.round(zoom * 100)}%`;
+  $('zoomPreset').value=fitZoom?'fit':[1,2,4,8].includes(zoom)?String(zoom):'custom';
+  $('zoomPreset').disabled=!previewReady;
+  updatePreviewGrid();
   updatePixelMarkers();
   for (const id of ['zoomOut', 'zoomIn', 'zoomActual', 'zoomValue']) {
     if ($(id)) $(id).disabled = false;
@@ -2695,6 +2699,37 @@ function restoreSession() {
   applyTheme(saved.theme);
 }
 
+// This is a CSS-only layer in preview display coordinates, never a canvas draw.
+function updatePreviewGrid() {
+  const stage=$('canvasStage'),mode=stage.dataset.view??'processed';
+  const output=$('outputCanvas'),original=$('originalCanvas');
+  const sx=output.clientWidth/output.width,sy=output.clientHeight/output.height;
+  const active=Boolean(pixelGridEnabled&&previewReady&&sx>=4&&sy>=4);
+  stage.dataset.pixelGrid=active?'active':'inactive';
+  $('pixelGridStatus').hidden=!pixelGridEnabled;
+  $('pixelGridStatus').textContent=!pixelGridEnabled?'Grid off. Toggle it to show preview pixel boundaries at 400% or higher.':!previewReady?'Grid: waiting for preview.':active?'Grid: one cell per rendered preview pixel.':'Grid enabled · zoom to 400% or higher.';
+  // For a split comparison both canvases share identical geometry, so a
+  // single full overlay is correct. In side-by-side, each has its own layer.
+  for(const [id,canvas,visible] of [
+    ['pixelGridOriginal',original,holdingOriginal||mode==='original'||mode==='side-by-side'],
+    ['pixelGridOutput',output,!holdingOriginal&&mode!=='original']
+  ]){
+    const grid=$(id);grid.hidden=!active||!visible;
+    if(grid.hidden)continue;
+    grid.style.left=`${canvas.offsetLeft}px`;grid.style.top=`${canvas.offsetTop}px`;
+    grid.style.width=`${canvas.clientWidth}px`;grid.style.height=`${canvas.clientHeight}px`;
+    grid.style.setProperty('--pixel-step-x',`${canvas.clientWidth/canvas.width}px`);
+    grid.style.setProperty('--pixel-step-y',`${canvas.clientHeight/canvas.height}px`);
+  }
+}
+function togglePreviewGrid(){
+  if(!previewReady)return;
+  pixelGridEnabled=!pixelGridEnabled;
+  $('pixelGridToggle').setAttribute('aria-pressed',String(pixelGridEnabled));
+  updatePreviewGrid();updatePixelMarkers();
+  if(fitZoom)requestAnimationFrame(updateCanvasZoom);
+}
+$('pixelGridToggle').addEventListener('click',togglePreviewGrid);
 function updatePixelMarkers() {
   const stage=$('canvasStage'), mode=stage.dataset.view ?? 'processed';
   const active=inspectorEnabled&&previewReady&&inspectedPixel;
@@ -2706,6 +2741,8 @@ function updatePixelMarkers() {
     marker.hidden=!active||!visible;
     if(!marker.hidden){
       const zoomX=canvas.clientWidth/canvas.width,zoomY=canvas.clientHeight/canvas.height;
+      const pixelGridActive=stage.dataset.pixelGrid==='active';
+      marker.style.width=pixelGridActive?`${zoomX}px`:'';marker.style.height=pixelGridActive?`${zoomY}px`:'';
       marker.style.left=`${canvas.offsetLeft+(inspectedPixel.x+.5)*zoomX}px`;
       marker.style.top=`${canvas.offsetTop+(inspectedPixel.y+.5)*zoomY}px`;
     }
@@ -2728,6 +2765,9 @@ function setPreviewReady(value) {
   $('paletteAuditOpen').disabled=!value;
   if(!value&&$('paletteAudit').open)$('paletteAudit').close();
   $('pixelInspect').disabled=!value;
+  $('pixelGridToggle').disabled=!value;
+  $('zoomPreset').disabled=!value;
+  updatePreviewGrid();
   $('holdOriginal').disabled=!value;
   $('download').disabled=!value||!!activeExportController;
   if(!value){
@@ -2792,6 +2832,7 @@ function setHoldingOriginal(value) {
   holdingOriginal = Boolean(value&&previewReady);
   $('canvasStage').classList.toggle('holding-original', holdingOriginal);
   $('holdOriginal').setAttribute('aria-pressed', String(holdingOriginal));
+  updatePreviewGrid();
   updatePixelMarkers();
 }
 $('holdOriginal').addEventListener('pointerdown', event => {
@@ -2815,6 +2856,7 @@ $('zoomIn').addEventListener('click', () => setZoom(zoom * 1.25));
 $('zoomOut').addEventListener('click', () => setZoom(zoom / 1.25));
 $('zoomValue').addEventListener('click', resetZoomAndPan);
 $('zoomActual').addEventListener('click', () => setZoom(1));
+$('zoomPreset').addEventListener('change',event=>{const value=event.target.value;if(value==='fit')resetZoomAndPan();else if(['1','2','4','8'].includes(value))setZoom(Number(value));});
 function applyTheme(theme) {
   const next = theme === 'light' ? 'light' : 'dark';
   document.documentElement.dataset.theme = next;
@@ -2932,7 +2974,8 @@ window.addEventListener('keydown', event => {
   if (key === '+') { event.preventDefault(); setZoom(zoom * 1.25); return; }
   if (key === '-') { event.preventDefault(); setZoom(zoom / 1.25); return; }
   if (key === '0') { event.preventDefault(); resetZoomAndPan(); return; }
-  if (key === '1') { event.preventDefault(); setZoom(1); return; }
+  if (['1','2','4','8'].includes(key)) { event.preventDefault(); setZoom(Number(key)); return; }
+  if (key === 'g' && !event.repeat) { event.preventDefault(); togglePreviewGrid(); return; }
 });
 window.addEventListener('blur',()=>{spacePressed=false;panState=null;setHoldingOriginal(false);});
 window.addEventListener('keyup', event => {

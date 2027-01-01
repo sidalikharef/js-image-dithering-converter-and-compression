@@ -118,11 +118,17 @@
           <div class="zoom-tools" aria-label="Preview zoom">
             <button class="text-button hold-original" id="holdOriginal" type="button" aria-pressed="false" title="Hold to view the original" disabled>Hold original</button>
             <button class="text-button pixel-inspect-toggle" id="pixelInspect" type="button" aria-pressed="false" aria-controls="pixelInspector" title="Sample original and output preview pixels" disabled><span aria-hidden="true">⌖</span> Inspect pixels</button>
+            <button class="text-button pixel-grid-toggle" id="pixelGridToggle" type="button" aria-pressed="false" aria-describedby="pixelGridStatus" title="Show preview pixel boundaries at 400% or higher" disabled><span aria-hidden="true">▦</span> Grid</button>
             <button class="icon-button" id="zoomOut" type="button" aria-label="Zoom out" title="Zoom out" disabled>−</button>
             <button class="zoom-value" id="zoomValue" type="button" title="Fit image to canvas and reset pan" disabled>Fit</button>
             <button class="icon-button" id="zoomActual" type="button" aria-label="Actual size" title="Actual size (1)" disabled>1:1</button>
+            <select id="zoomPreset" class="zoom-preset" aria-label="Exact preview magnification" title="Choose an exact preview magnification" disabled>
+              <option value="fit">Fit</option><option value="custom" disabled>Custom</option>
+              <option value="1">1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option>
+            </select>
             <button class="icon-button" id="zoomIn" type="button" aria-label="Zoom in" title="Zoom in" disabled>+</button>
           </div>
+          <small id="pixelGridStatus" class="pixel-grid-status" role="status" aria-live="polite" hidden></small>
         </div>
         <div class="canvas-wrap" id="canvasWrap">
           <div class="empty-state" id="placeholder">
@@ -136,6 +142,8 @@
           <div class="canvas-stage" id="canvasStage" aria-label="Image preview" hidden>
             <canvas id="originalCanvas" aria-label="Original image"></canvas>
             <canvas id="outputCanvas" aria-label="Processed image preview"></canvas>
+            <div id="pixelGridOriginal" class="preview-pixel-grid" aria-hidden="true" hidden></div>
+            <div id="pixelGridOutput" class="preview-pixel-grid" aria-hidden="true" hidden></div>
             <div id="pixelMarkerOriginal" class="pixel-marker" aria-hidden="true" hidden></div>
             <div id="pixelMarkerOutput" class="pixel-marker" aria-hidden="true" hidden></div>
             <div class="compare-line" id="compareLine" role="slider" tabindex="0" aria-label="Before and after split position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" hidden><span>BEFORE</span><i></i><span>AFTER</span></div>
@@ -732,7 +740,8 @@
         <dt><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>S</kbd></dt><dd>Export image</dd>
         <dt><kbd>+</kbd> / <kbd>−</kbd></dt><dd>Zoom in / out</dd>
         <dt><kbd>0</kbd></dt><dd>Fit image to canvas</dd>
-        <dt><kbd>1</kbd></dt><dd>Actual size (100%)</dd>
+        <dt><kbd>1</kbd> / <kbd>2</kbd> / <kbd>4</kbd> / <kbd>8</kbd></dt><dd>Exact preview magnification (100% / 200% / 400% / 800%)</dd>
+        <dt><kbd>G</kbd></dt><dd>Toggle preview pixel grid (visible at 400% or higher)</dd>
         <dt><kbd>Space</kbd> + drag</dt><dd>Pan the preview</dd>
         <dt><kbd>?</kbd></dt><dd>Open this help</dd>
       </dl>

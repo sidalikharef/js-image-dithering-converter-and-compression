@@ -742,3 +742,15 @@ button:disabled { cursor:not-allowed; }
 #animationImportTiming:empty { display:none; }
 #animationImportProgress { width:100%; accent-color:var(--color-accent-foreground); margin:8px 0; }
 #animationImportPlaceholder { color:var(--color-text-muted); font-size:12px; background:var(--color-surface); padding:8px; border-radius:5px; }
+
+/* Preview-only pixel grid: geometric CSS overlay, no source or export pixels. */
+.pixel-grid-toggle { min-height:30px; white-space:nowrap; }
+.pixel-grid-toggle[aria-pressed="true"] { color:var(--color-accent-foreground); border-color:var(--color-accent-foreground); }
+.zoom-preset { min-height:29px; width:65px; padding:3px 5px; color:var(--color-text); background:var(--color-surface-raised); border:1px solid var(--color-border); border-radius:6px; font-size:11px; }
+.canvas-toolbar:has(.pixel-grid-status:not([hidden])) { flex-wrap:wrap; gap:4px 12px; padding-block:6px; }
+.pixel-grid-status { flex:1 0 100%; color:var(--color-text-muted); font-size:10px; line-height:1.35; }
+.preview-pixel-grid { position:absolute; z-index:1; pointer-events:none; opacity:.48; mix-blend-mode:difference; background-image:repeating-linear-gradient(to right,#fff 0 1px,transparent 1px var(--pixel-step-x)),repeating-linear-gradient(to bottom,#fff 0 1px,transparent 1px var(--pixel-step-y)); }
+.canvas-stage[data-pixel-grid="active"] canvas { image-rendering:pixelated; }
+.canvas-stage[data-pixel-grid="active"] .pixel-marker { box-sizing:border-box; border-radius:0; }
+.canvas-stage .compare-line { z-index:2; }
+@media(max-width:640px) { .pixel-grid-toggle,.zoom-preset { min-height:36px; } }
