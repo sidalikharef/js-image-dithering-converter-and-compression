@@ -81,7 +81,7 @@ test('built landing showcases genuine current workflows and fits desktop/mobile 
   await expect(page.locator('#features')).toContainText('lossless animated PNG');
   await expect(page.locator('#features')).toContainText('Assemble static PNGs');
   await expect(page.locator('#features')).toContainText('extract local APNG/GIF frames where supported');
-  await expect(page.locator('#gallery')).toContainText('Exact preview counts');
+  await expect(page.locator('#gallery')).toContainText('Exact preview or full-output counts');
   await expect(page.locator('#gallery')).toContainText('up to 100 images');
   await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:testInfo.outputPath('landing-current-desktop.png')});
   await page.locator('#features').screenshot({path:testInfo.outputPath('landing-current-features.png')});

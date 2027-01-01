@@ -41,6 +41,18 @@ for (const [name, url] of [['playground','/dist/playground/?sample=1'],['pages',
     const audit=JSON.parse(readFileSync(await (await auditDownload).path(),'utf8'));
     expect(audit.scope).toBe('rendered-preview');
     expect(audit.opaque+audit.transparent+audit.partial).toBe(audit.total);
+    if(name==='playground'){
+      await page.locator('#auditFullMode').click();
+      await expect(page.locator('#paletteAuditScope')).toContainText('1200 × 800 full-resolution processed output');
+      const fullEvent=page.waitForEvent('download');await page.locator('#auditDownload').click();
+      const fullFile=await fullEvent;
+      expect(fullFile.suggestedFilename()).toBe('private-local-test-full-output-palette.json');
+      const fullAudit=JSON.parse(readFileSync(await fullFile.path(),'utf8'));
+      expect(fullAudit.scope).toBe('processed-full-resolution');expect(fullAudit.total).toBe(960000);
+      expect(fullAudit.opaque+fullAudit.transparent+fullAudit.partial).toBe(fullAudit.total);
+      await page.locator('#auditPreviewMode').click();
+      await expect(page.locator('#paletteAuditScope')).toContainText('rendered preview');
+    }
     await page.locator('#paletteAuditClose').click();
     if(name==='playground'){
       await page.locator('#upscaleOpen').click();

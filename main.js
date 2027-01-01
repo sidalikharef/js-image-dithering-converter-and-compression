@@ -30,7 +30,7 @@ import {validateAnimationRange,advanceAnimationFrame,animationPreviewSize} from 
 import {animationSheetCapabilities,inspectAnimationFile,planAnimationSheet,chooseAnimationColumns,buildAnimationSheet,createAnimationSheetZip} from './src/editor/animation-sheet.mjs';
 import {inspectAtlasFiles,atlasFitSettings,planSpriteAtlas,buildSpriteAtlas,createSpriteAtlasZip} from './src/editor/sprite-atlas.mjs';
 import {planSpriteSheet,createSpriteArchive,spriteContentBounds} from './src/editor/sprite-sheet.mjs';
-import {auditPreviewPalette} from './src/editor/palette-audit.mjs';
+import {auditPreviewPalette,auditFullResolutionPalette,validateFullAuditDimensions} from './src/editor/palette-audit.mjs';
 import {previewPixelAt,describePreviewPixel} from './src/editor/pixel-inspector.mjs';
 
 const $ = id => document.getElementById(id);
@@ -2478,21 +2478,27 @@ $('atlasZip').addEventListener('click',async()=>{
 window.addEventListener('pagehide',()=>{atlasRun?.abort('Page closing.');atlasRun=null;atlasEntries=[];clearAtlasResult();});
 
 const paletteAudit=$('paletteAudit');
-let paletteAuditResult=null;
-function showPaletteAudit(){
-  if(!previewReady)return;
+let paletteAuditResult=null,fullAuditRun=null;
+function getPreviewAudit(){
   const canvas=$('outputCanvas');
-  const audit=auditPreviewPalette(canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height));
+  return auditPreviewPalette(canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height));
+}
+function renderPaletteAudit(audit){
   paletteAuditResult=audit;
+  const full=audit.scope==='processed-full-resolution';
+  $('paletteAuditEyebrow').textContent=full?'PIXEL TOOLS · EXACT FULL OUTPUT':'PIXEL TOOLS · EXACT PREVIEW';
+  $('auditPreviewMode').setAttribute('aria-pressed',String(!full));$('auditFullMode').setAttribute('aria-pressed',String(full));
+  $('auditPreviewMode').disabled=!full;$('auditFullMode').disabled=full;
+  $('auditDownload').disabled=false;
   const fmt=new Intl.NumberFormat('en-US');
   const count=value=>value===null?'>256':fmt.format(value);
   const pct=value=>new Intl.NumberFormat('en-US',{style:'percent',maximumFractionDigits:2}).format(value);
-  $('paletteAuditScope').textContent=`${audit.width} × ${audit.height} rendered preview · ${count(audit.total)} pixels. Full-resolution exports may differ.`;
+  $('paletteAuditScope').textContent=full?`${audit.width} × ${audit.height} full-resolution processed output · ${count(audit.total)} pixels. Exact current export-pipeline RGBA before encoding.`:`${audit.width} × ${audit.height} rendered preview · ${count(audit.total)} pixels. Full-resolution exports may differ.`;
   $('auditRGB').textContent=count(audit.visibleColorCount);
   $('auditRGBA').textContent=count(audit.rgbaCount);
   for(const [id,value] of [['auditOpaque',audit.opaque],['auditPartial',audit.partial],['auditTransparent',audit.transparent]])
     $(id).textContent=`${count(value)} · ${pct(value/audit.total)}`;
-  $('auditIndexed').textContent=audit.rgbaCount===null?'Indexed PNG: this preview exceeds 256 distinct RGBA entries. Reduce colors or alpha variation, or use regular PNG.':'Indexed PNG: this preview fits the 256 RGBA-entry limit; full-resolution export is checked independently.';
+  $('auditIndexed').textContent=audit.rgbaCount===null?(full?'Indexed PNG: this full output exceeds 256 distinct RGBA entries and cannot be exported losslessly as indexed PNG.':'Indexed PNG: this preview exceeds 256 distinct RGBA entries. Reduce colors or alpha variation, or use regular PNG.'):(full?'Indexed PNG: this full output fits the 256 RGBA-entry limit. Encoding capability and limits are still checked on export.':'Indexed PNG: this preview fits the 256 RGBA-entry limit; full-resolution export is checked independently.');
   $('auditColorList').replaceChildren();
   if(audit.colors){
     const rows=audit.colors.map(color=>{
@@ -2515,21 +2521,79 @@ function showPaletteAudit(){
     $('auditColorList').append(...rows);
   }
   $('auditUseColors').disabled=!audit.colors||audit.colors.length<2;
-  $('auditStatus').textContent=!audit.colors?'More than 256 visible RGB colors. Exact rankings are intentionally omitted; the transparency totals are still exact.':audit.colors.length===0?'This preview has no visible pixels.':audit.colors.length===1?'One visible RGB color. A reusable palette requires at least two colors.':'Sorted by pixel count, then RGB value.';
-  paletteAudit.showModal();
+  $('auditStatus').textContent=!audit.colors?'More than 256 visible RGB colors. Exact rankings are intentionally omitted; the transparency totals are still exact.':audit.colors.length===0?(full?'This full output has no visible pixels.':'This preview has no visible pixels.'):audit.colors.length===1?'One visible RGB color. A reusable palette requires at least two colors.':'Sorted by pixel count, then RGB value.';
+}
+function showPaletteAudit(){
+  if(!previewReady||fullAuditRun)return;
+  renderPaletteAudit(getPreviewAudit());
+  if(!paletteAudit.open)paletteAudit.showModal();
+}
+function closePaletteAudit(){
+  fullAuditRun?.abort('Palette audit closed.');
+  if(paletteAudit.open)paletteAudit.close();
 }
 $('paletteAuditOpen').addEventListener('click',showPaletteAudit);
-$('paletteAuditClose').addEventListener('click',()=>paletteAudit.close());
-paletteAudit.addEventListener('close',()=>{if(!paletteAudit.open){paletteAuditResult=null;$('auditColorList').replaceChildren();}});
+$('auditPreviewMode').addEventListener('click',()=>{if(!fullAuditRun&&previewReady)renderPaletteAudit(getPreviewAudit());});
+$('paletteAuditClose').addEventListener('click',closePaletteAudit);
+$('auditCancel').addEventListener('click',()=>fullAuditRun?.abort('Cancelled by user.'));
+paletteAudit.addEventListener('cancel',event=>{event.preventDefault();closePaletteAudit();});
+paletteAudit.addEventListener('close',()=>{
+  if(!paletteAudit.open){fullAuditRun?.abort('Palette audit closed.');paletteAuditResult=null;$('auditColorList').replaceChildren();}
+});
+$('auditFullMode').addEventListener('click',async()=>{
+  if(fullAuditRun||!previewReady||!source||!paletteAudit.open)return;
+  if(activeExportController){$('auditStatus').textContent='Finish the current export before measuring full output.';return;}
+  const settings=getSettings(),image=source;
+  let dimensions;
+  try{
+    const transformed=transformedDimensions(image.width,image.height,settings.geometry);
+    const {width,height}=outputDimensions(transformed.width,transformed.height,settings.width,settings.outputHeight);
+    dimensions=validateFullAuditDimensions(width,height);
+  }catch(error){$('auditStatus').textContent=error.message;return;}
+  const controller=new AbortController();activeExportController=fullAuditRun=controller;++exportStatusRevision;
+  $('download').disabled=true;
+  paletteAuditResult=null;$('auditColorList').replaceChildren();
+  for(const id of ['auditRGB','auditRGBA','auditOpaque','auditPartial','auditTransparent'])$(id).textContent='—';
+  $('auditPreviewMode').disabled=true;$('auditFullMode').disabled=true;
+  $('auditPreviewMode').setAttribute('aria-pressed','false');$('auditFullMode').setAttribute('aria-pressed','true');
+  $('auditDownload').disabled=true;$('auditUseColors').disabled=true;
+  $('auditCancel').hidden=false;$('auditProgress').hidden=false;$('auditProgress').removeAttribute('value');
+  $('paletteAuditEyebrow').textContent='PIXEL TOOLS · FULL OUTPUT SCAN';
+  $('paletteAuditScope').textContent=`Preparing ${dimensions.width} × ${dimensions.height} full-resolution processed output…`;
+  $('auditIndexed').textContent='Indexed PNG eligibility will be measured after the full scan.';
+  $('auditStatus').textContent='Rendering the full-resolution processed image…';
+  let canvas;
+  try{
+    const rendered=await renderExportCanvas(image,settings,{signal:controller.signal,onJob:job=>{controller.cancelProcessing=job.cancel;}});
+    canvas=rendered.output;
+    if(canvas.width!==dimensions.width||canvas.height!==dimensions.height)throw new Error('Processed dimensions changed. Reopen the audit.');
+    const audit=await auditFullResolutionPalette(canvas,{signal:controller.signal,onProgress:({completed,total})=>{
+      if(fullAuditRun!==controller||controller.signal.aborted)return;
+      $('auditProgress').value=completed/total;$('auditStatus').textContent=`Scanning exact full-resolution pixels · ${completed}/${total} rows`;
+    }});
+    if(!controller.signal.aborted&&paletteAudit.open)renderPaletteAudit(audit);
+  }catch(error){
+    if(paletteAudit.open&&previewReady){
+      renderPaletteAudit(getPreviewAudit());
+      $('auditStatus').textContent=controller.signal.aborted?'Full-resolution audit cancelled. Preview report restored.':`Full-resolution audit failed: ${error.message}. Preview report restored.`;
+    }
+  }finally{
+    if(canvas)canvas.width=canvas.height=1;
+    if(activeExportController===controller)activeExportController=null;
+    if(fullAuditRun===controller)fullAuditRun=null;
+    $('auditCancel').hidden=true;$('auditProgress').hidden=true;
+    $('download').disabled=!source||!previewReady||!!activeExportController;
+  }
+});
 $('auditDownload').addEventListener('click',()=>{
   if(!paletteAuditResult||!previewReady)return;
   const blob=new Blob([JSON.stringify(paletteAuditResult,null,2)+'\n'],{type:'application/json'});
-  downloadBlob(blob,safeOutputFilename(sourceName,'png',new Set(),{suffix:'-preview-palette'}).replace(/\.png$/,'.json'));
+  downloadBlob(blob,safeOutputFilename(sourceName,'png',new Set(),{suffix:paletteAuditResult.scope==='processed-full-resolution'?'-full-output-palette':'-preview-palette'}).replace(/\.png$/,'.json'));
 });
 $('auditUseColors').addEventListener('click',()=>{
   const audit=paletteAuditResult;
   if(!previewReady||!audit?.colors||audit.colors.length<2)return;
-  const palette=createCustomPalette('Preview colors',audit.colors.map(color=>color.hex));
+  const palette=createCustomPalette(audit.scope==='processed-full-resolution'?'Full output colors':'Preview colors',audit.colors.map(color=>color.hex));
   const next={...getSettings(),mode:'color',preset:'',paletteId:palette.id,paletteName:palette.name,paletteColors:palette.colors};
   paletteAudit.close();
   history.push(next);applySettings(next);
@@ -2840,7 +2904,7 @@ function setPreviewReady(value) {
   $('paletteAuditOpen').disabled=!value;
   $('upscaleOpen').disabled=!value;
   if(!value&&$('upscaleDialog').open)closeUpscaleDialog();
-  if(!value&&$('paletteAudit').open)$('paletteAudit').close();
+  if(!value&&$('paletteAudit').open)closePaletteAudit();
   $('pixelInspect').disabled=!value;
   $('pixelGridToggle').disabled=!value;
   $('zoomPreset').disabled=!value;
