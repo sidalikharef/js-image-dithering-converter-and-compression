@@ -7,6 +7,7 @@ import {TextDecoder} from 'node:util';
 import {ALGORITHMS, processColorImage, listPalettes, getPalette, parsePaletteJSON} from '../src/engine/index.mjs';
 import {detectPaletteFormat, importPaletteText, MAX_PALETTE_TEXT_BYTES} from '../src/engine/palettes/interchange.mjs';
 import {encodeIndexedPNG} from '../src/export/indexed-png.mjs';
+import {auditDecodedLocalPNG} from '../src/editor/palette-audit.mjs';
 import {decodePNG, encodeRgbaPNG, MAX_PNG_BYTES} from './cli/png.mjs';
 
 const MAX_FILES=64;
@@ -14,6 +15,7 @@ const MAX_PALETTE_WORK=128_000_000;
 const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   'Usage:\n'+
   '  node tools/ditherrune-cli.mjs [options] input.png [more.png ...]\n'+
+  '  node tools/ditherrune-cli.mjs --audit [--require-indexed] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --list-palettes | --list-algorithms | --help\n\n'+
   'Options:\n'+
   '  -o, --output FILE          Single input output PNG path\n'+
@@ -31,6 +33,8 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  --randomness N             Random dithering strength (0–1)\n'+
   '  --seed N                   Unsigned 32-bit random seed (default: 1)\n'+
   '  --serpentine               Alternate diffusion scan directions\n'+
+  '  --audit                    Read-only exact decoded PNG palette/alpha JSON to stdout\n'+
+  '  --require-indexed          Audit only: exit nonzero if any PNG exceeds 256 RGBA entries\n'+
   '  --                         End option parsing (for paths starting with -)\n\n'+
   'No existing files are overwritten. Up to 64 local PNG files per invocation.\n';
 const values=new Set(['--output','--output-dir','--palette','--palette-file','--algorithm','--format','--alpha','--background','--method','--strength','--ordered-strength','--matrix-size','--randomness','--seed']);
@@ -52,7 +56,7 @@ function parseArgs(args){
       const value=args[++i];
       if(value===undefined||value.startsWith('-'))fail('Missing value for '+key+'.');
       options.set(key,value);
-    }else if(['--help','--list-algorithms','--list-palettes','--serpentine'].includes(key))options.set(key,true);
+    }else if(['--help','--list-algorithms','--list-palettes','--serpentine','--audit','--require-indexed'].includes(key))options.set(key,true);
     else fail('Unknown option: '+arg);
   }
   if(files.length>MAX_FILES)fail('At most 64 input files are allowed.');
@@ -137,6 +141,31 @@ async function prepareJobs(options,files){
   }
   return jobs;
 }
+async function auditFiles(options,files){
+  if([...options.keys()].some(key=>!['--audit','--require-indexed'].includes(key)))
+    fail('--audit is read-only; do not combine it with conversion or output options.');
+  if(!files.length)fail('Provide at least one local PNG for --audit.');
+  const requireIndexed=options.has('--require-indexed'),reports=[];
+  let failures=0;
+  for(const input of files){
+    try{
+      if(extname(input).toLowerCase()!=='.png')fail('Expected a local .png file: '+input);
+      const image=decodePNG(await readBounded(input,MAX_PNG_BYTES));
+      const audit=auditDecodedLocalPNG(image),indexedEligible=audit.rgbaCount!==null;
+      reports.push({path:input,status:'ok',indexedEligible,audit});
+      if(requireIndexed&&!indexedEligible){
+        failures++;console.error('DitherRune: '+input+': exceeds 256 distinct RGBA entries.');
+      }
+    }catch(error){
+      failures++;reports.push({path:input,status:'error',error:error.message});
+      console.error('DitherRune: '+input+': '+error.message);
+    }
+  }
+  // One deterministic JSON document, including independent input failures.
+  // Nothing is written by the CLI: callers can redirect stdout themselves.
+  process.stdout.write(JSON.stringify({schemaVersion:1,mode:'palette-audit',requireIndexed,files:reports},null,2)+'\n');
+  if(failures)process.exitCode=1;
+}
 async function main(){
   const {options,files}=parseArgs(process.argv.slice(2));
   const informational=['--help','--list-algorithms','--list-palettes'].filter(k=>options.has(k));
@@ -148,6 +177,8 @@ async function main(){
     else for(const item of listPalettes())console.log(item.id+'\t'+item.colorCount+' colors\t'+item.name);
     return;
   }
+  if(options.has('--audit'))return auditFiles(options,files);
+  if(options.has('--require-indexed'))fail('--require-indexed requires --audit.');
   if(!files.length)fail('Provide at least one input PNG. See --help.');
   const palette=await loadPalette(options);
   const algorithm=enumValue(options,'--algorithm',ALGORITHMS.map(x=>x.id),'floyd-steinberg');

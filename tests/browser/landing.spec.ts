@@ -83,6 +83,8 @@ test('built landing showcases genuine current workflows and fits desktop/mobile 
   await expect(page.locator('#features')).toContainText('extract local APNG/GIF frames where supported');
   await expect(page.locator('#gallery')).toContainText('Exact preview or full-output counts');
   await expect(page.locator('#gallery')).toContainText('up to 100 images');
+  await expect(page.locator('#cli')).toContainText('--audit --require-indexed');
+  await expect(page.locator('#cli')).toContainText('read-only JSON audit');
   await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:testInfo.outputPath('landing-current-desktop.png')});
   await page.locator('#features').screenshot({path:testInfo.outputPath('landing-current-features.png')});
   await page.locator('.gallery-extra').screenshot({path:testInfo.outputPath('landing-current-extra.png')});

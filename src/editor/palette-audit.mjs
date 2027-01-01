@@ -78,3 +78,14 @@ export async function auditFullResolutionPalette(canvas,{signal,onProgress=()=>{
   cancelled(signal);
   return result.finish();
 }
+
+// Audit decoded local PNG bytes directly (CLI). This is neither a browser
+// display preview nor a transformed/dithered processed-output snapshot.
+export function auditDecodedLocalPNG({width,height,data}={}){
+  if(!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<1||height<1||
+     width>8192||height>8192||width*height>4_000_000||
+     !(data instanceof Uint8ClampedArray)||data.length!==width*height*4)
+    throw new RangeError('Expected decoded local PNG RGBA within 4 MP and 8,192 px per side.');
+  const result=accumulator(width,height,'decoded-local-png');
+  result.add(data);return result.finish();
+}
