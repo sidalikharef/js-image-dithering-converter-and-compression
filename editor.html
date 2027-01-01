@@ -1088,6 +1088,17 @@
         </div></div><p id="spriteHitboxSummary" class="tile-description" aria-live="polite">Choose a valid complete-frame grid.</p><div class="sprite-actions"><button class="export-button" id="spriteHitboxExport" type="button" disabled>↓ Frame hitboxes JSON</button></div><p id="spriteHitboxStatus" class="tile-description" role="status" aria-live="polite">Manual hitboxes are local to this sprite tool. Grid changes clear old overrides.</p>
       </fieldset>
     </details>
+    <details class="sprite-duplicate-panel" id="spriteDuplicatePanel">
+      <summary><strong>Exact duplicate frames</strong><span>Read-only frame analysis</span></summary>
+      <p class="tile-description">Compare complete original cells in row-major order using exact browser-read RGBA, with SHA-256 candidates verified by byte equality. The first identical frame is the representative. Up to 512 cells and 4 MP of complete-frame pixels. No frame removal, archive change or estimated compressed file size.</p>
+      <div class="sprite-actions"><button class="text-button" id="spriteDuplicateScan" type="button" disabled>Scan complete frames</button><button class="text-button" id="spriteDuplicateCancel" type="button" hidden>Cancel scan</button><button class="export-button" id="spriteDuplicateExport" type="button" disabled>↓ Duplicate report JSON</button></div>
+      <progress id="spriteDuplicateProgress" aria-label="Duplicate frame scan progress" max="1" value="0" hidden></progress>
+      <p id="spriteDuplicateStatus" class="tile-description" role="status" aria-live="polite">Choose a valid complete-frame grid.</p>
+      <div id="spriteDuplicateResults" hidden><div class="sprite-duplicate-metrics"><div><span>Unique frames</span><strong id="spriteDuplicateUnique">—</strong></div><div><span>Duplicate frames</span><strong id="spriteDuplicateCount">—</strong></div><div><span>Uncompressed duplicate RGBA</span><strong id="spriteDuplicateBytes">—</strong></div></div>
+        <p class="tile-description">Only groups with duplicates are shown here. JSON includes every group and original frame mapping. Byte count is uncompressed RGBA, not a PNG/ZIP savings estimate.</p>
+        <ul id="spriteDuplicateGroups" class="sprite-duplicate-groups" aria-label="Duplicate frame groups"></ul>
+      </div>
+    </details>
     <div class="sprite-actions">
       <progress id="spriteProgress" aria-label="Sprite export progress" max="1" value="0" hidden></progress>
       <button class="text-button" id="spriteCancel" type="button" hidden>Cancel export</button>
