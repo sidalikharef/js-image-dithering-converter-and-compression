@@ -57,6 +57,19 @@ Every decoded local RGBA pixel becomes an exact N×N block, including low and ze
 
 Choose an integer factor 2 through 8. The enlarged output must fit the CLI's stricter 4 MP and 8,192 px-per-side limits **before** allocating the destination; the editor's separate browser upscale has a different limit. The default filename is input.upscaled-Nx.png; use the existing -o or --output-dir rules and exclusive publication to preserve existing files. Source regular-file/32 MiB/4 MP/8,192 px/64-file decoder limits still apply. Incompatible dithering, format, palette and audit options are rejected instead of silently changing the result. Independent failures return nonzero without preventing valid siblings.
 
+## Exact raw texture edge padding
+
+Extend a decoded static PNG with 1–8 copied pixels around every edge, without reprocessing or changing the original RGBA bytes.
+
+    node tools/ditherrune-cli.mjs --pad-texture 2 texture.png
+    node tools/ditherrune-cli.mjs --pad-texture 4 --pad-mode wrap -o texture-periodic.png texture.png
+    mkdir -p padded
+    node tools/ditherrune-cli.mjs --pad-texture 2 --pad-mode clamp --output-dir padded texture-*.png
+
+Clamp (default) repeats the nearest edge pixel; wrap maps each padded pixel to its periodic source coordinate modulo the original width/height. The center and border are exact raw RGBA copies, including hidden RGB under alpha zero and partial alpha. The wrap rule works even when padding exceeds the source extent. No smoothing, dither, alpha flattening, inferred seam repair or guarantee of visually seamless artwork.
+
+Output is a separate lossless 8-bit RGBA PNG (type 6). The padded dimensions add twice the specified padding to each side and must fit 8,192 px and 4 MP before allocation. Existing strict local static PNG input limits (32 MiB/4 MP/8,192 px/64 files), exclusive publication/no overwrite, optional -o or --output-dir and independent batch failures apply. Default name is input.pad-Npx-MODE.png (e.g. input.pad-2px-wrap.png). --pad-mode requires --pad-texture, and this operation rejects conversion, format, palette, audit and other processing modes.
+
 ## Exact raw silhouette outline
 
 Add a 1–4 px opaque outline to transparency around a decoded local PNG, preserving every existing nonzero-alpha pixel and unpainted transparent RGB byte exactly:

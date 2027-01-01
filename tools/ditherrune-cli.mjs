@@ -16,6 +16,7 @@ import {encodeAnimatedPNG,validateAnimatedPNG,supportsAnimatedPNG,MAX_APNG_PLAYS
 import {inspectAtlasPng,fitRawAtlasGrid,buildRawSpriteAtlas,createSpriteAtlasZip,MAX_ATLAS_FILE_BYTES,MAX_ATLAS_INPUT_BYTES,MAX_ATLAS_CELL_DIMENSION} from '../src/editor/sprite-atlas.mjs';
 import {replicateRgbaPixels} from '../src/export/pixel-upscale.mjs';
 import {planSpriteOutline,outlineDecodedLocalPNG} from '../src/export/sprite-outline.mjs';
+import {planTexturePadding,padDecodedLocalPNG} from '../src/export/texture-padding.mjs';
 import {buildPaletteTexture,paletteTextureManifest} from '../src/export/palette-texture.mjs';
 import {validateRecolorPair,recolorDecodedLocalPNG} from '../src/export/indexed-recolor.mjs';
 
@@ -29,6 +30,7 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  node tools/ditherrune-cli.mjs --palette-texture --palette ID -o texture.png [texture options]\n'+
   '  node tools/ditherrune-cli.mjs --palette-texture-map --palette-file palette.gpl [texture options]\n'+
   '  node tools/ditherrune-cli.mjs --upscale N [-o FILE | --output-dir DIRECTORY] input.png [more.png ...]\n'+
+  '  node tools/ditherrune-cli.mjs --pad-texture N [--pad-mode clamp|wrap] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --outline N --outline-color HEX [outline options] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --recolor HEX --replace-with HEX input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --slice WIDTHxHEIGHT [grid options] input.png [more.png ...]\n'+
@@ -61,6 +63,8 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  --texture-cell N           Square swatch size in pixels (1–32, default 16)\n'+
   '  --texture-columns N        Requested grid columns (2–16, grid only, default 4)\n'+
   '  --upscale N                Separate exact 2–8× raw RGBA PNG enlargement (no dither)\n'+
+  '  --pad-texture N            Separate raw PNG copied border of 1–8 pixels per edge\n'+
+  '  --pad-mode clamp|wrap      Nearest edge extrusion or periodic wrap (default clamp)\n'+
   '  --outline N                Separate 1–4 px raw RGBA silhouette outline\n'+
   '  --outline-color HEX        Required exact opaque six-digit RGB outline color\n'+
   '  --outline-shape diamond|square Neighbor geometry (default diamond)\n'+
@@ -86,7 +90,7 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  --alignment center|top-left Atlas cell alignment (default center)\n'+
   '  --                         End option parsing (for paths starting with -)\n\n'+
   'No existing files are overwritten. Up to 64 local PNG files per invocation.\n';
-const values=new Set(['--output','--output-dir','--palette','--palette-file','--algorithm','--format','--alpha','--background','--method','--strength','--ordered-strength','--matrix-size','--randomness','--seed','--upscale','--outline','--outline-color','--outline-shape','--outline-canvas','--texture-layout','--texture-cell','--texture-columns','--recolor','--replace-with','--slice','--offset-x','--offset-y','--spacing-x','--spacing-y','--columns','--cell-width','--cell-height','--gap','--padding','--alignment','--animate','--start','--end','--fps','--plays']);
+const values=new Set(['--output','--output-dir','--palette','--palette-file','--algorithm','--format','--alpha','--background','--method','--strength','--ordered-strength','--matrix-size','--randomness','--seed','--upscale','--pad-texture','--pad-mode','--outline','--outline-color','--outline-shape','--outline-canvas','--texture-layout','--texture-cell','--texture-columns','--recolor','--replace-with','--slice','--offset-x','--offset-y','--spacing-x','--spacing-y','--columns','--cell-width','--cell-height','--gap','--padding','--alignment','--animate','--start','--end','--fps','--plays']);
 function fail(message){throw new Error(message);}
 function localPath(value){
   if(/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(value)||value.includes('\0'))fail('Only local filesystem paths are supported.');
@@ -287,6 +291,24 @@ async function upscaleFiles(options,files){
   }
   if(failures)process.exitCode=1;
 }
+async function padTextureFiles(options,files){
+  if([...options.keys()].some(key=>!['--pad-texture','--pad-mode','--output','--output-dir'].includes(key)))
+    fail('--pad-texture is a separate raw RGBA PNG operation; do not combine it with other processing, palette, format or audit options.');
+  if(!files.length)fail('Provide at least one local PNG for --pad-texture.');
+  const padding=numberValue(options,'--pad-texture',1,8,null,true),mode=enumValue(options,'--pad-mode',['clamp','wrap'],'clamp');
+  const settings=planTexturePadding(1,1,{padding,mode});
+  const jobs=await prepareJobs(options,files,{suffix:'.pad-'+padding+'px-'+mode});
+  let failures=0;
+  for(const {input,output} of jobs){
+    try{
+      const source=decodePNG(await readBounded(input,MAX_PNG_BYTES));
+      const result=padDecodedLocalPNG(source,settings),bytes=encodeRgbaPNG(result.image);
+      await publishExclusive(output,bytes);
+      console.log(input+' -> '+output+' ('+result.image.width+'x'+result.image.height+', '+result.plan.paddingPixels+' copied border pixels, '+bytes.length+' bytes)');
+    }catch(error){failures++;console.error('DitherRune: '+input+': '+error.message);}
+  }
+  if(failures)process.exitCode=1;
+}
 const outlineOptions=['--outline-color','--outline-shape','--outline-canvas'];
 async function outlineFiles(options,files){
   if([...options.keys()].some(key=>!['--outline','--output','--output-dir',...outlineOptions].includes(key)))
@@ -444,6 +466,8 @@ async function main(){
   if(options.has('--require-matching-edges'))fail('--require-matching-edges requires --tile-audit.');
   if(options.has('--require-indexed'))fail('--require-indexed requires --audit.');
   if(options.has('--upscale'))return upscaleFiles(options,files);
+  if(options.has('--pad-texture'))return padTextureFiles(options,files);
+  if(options.has('--pad-mode'))fail('--pad-mode requires --pad-texture.');
   if(options.has('--outline'))return outlineFiles(options,files);
   if(outlineOptions.some(key=>options.has(key)))fail('Outline color, shape and canvas options require --outline.');
   if(options.has('--recolor'))return recolorFiles(options,files);
