@@ -16,6 +16,7 @@ import {JobScheduler} from './src/workers/job-scheduler.mjs';
 import {encodeAnimatedPNG,validateAnimatedPNG,supportsAnimatedPNG} from './src/export/animated-png.mjs';
 import {planPixelUpscale,exportPixelUpscale} from './src/export/pixel-upscale.mjs';
 import {planSpriteOutline,buildSpriteOutline} from './src/export/sprite-outline.mjs';
+import {buildPaletteTexture,paletteTextureManifest,paintPaletteTexture,exportPaletteTexture} from './src/export/palette-texture.mjs';
 import {validateIndexedRecolorAudit,planIndexedRecolor,recolorAuditedCanvas} from './src/export/indexed-recolor.mjs';
 import {encodeIndexedPNG} from './src/export/indexed-png.mjs';
 import {encodeCanvas, detectExportCapabilities, EXPORT_FORMATS} from './src/export/formats.mjs';
@@ -2032,6 +2033,90 @@ $('rampApply').addEventListener('click',()=>{
     rampDialog.close();history.push(next);applySettings(next);
     showPaletteMessage('Ramp applied. Undo to restore the previous palette; save locally to keep it as a reusable palette.');
   }catch(error){$('rampStatus').textContent=error.message;}
+});
+const paletteTextureDialog=$('paletteTextureDialog');
+let textureSnapshot=null,texturePlan=null,textureRun=null;
+function paletteTextureOptions(){
+  const layout=$('paletteTextureLayout').value;
+  return {layout,cellSize:Number($('paletteTextureCell').value),columns:layout==='grid'?Number($('paletteTextureColumns').value):4};
+}
+function removeTexturePreview(){
+  texturePlan=null;$('paletteTexturePreview').width=$('paletteTexturePreview').height=1;
+  $('paletteTextureFrame').hidden=true;$('paletteTexturePlaceholder').hidden=false;
+  $('paletteTexturePNG').disabled=true;$('paletteTextureJSON').disabled=true;
+}
+function renderPaletteTexture(){
+  removeTexturePreview();
+  const options=paletteTextureOptions();
+  $('paletteTextureColumnsControl').hidden=options.layout!=='grid';
+  $('paletteTextureCell').setAttribute('aria-invalid',String(!Number.isInteger(options.cellSize)||options.cellSize<1||options.cellSize>32));
+  $('paletteTextureColumns').setAttribute('aria-invalid',String(options.layout==='grid'&&(!Number.isInteger(options.columns)||options.columns<2||options.columns>16)));
+  $('paletteTextureControls').disabled=!!textureRun;
+  try{
+    if(!textureSnapshot)throw new Error('Open a selected palette first.');
+    const {plan,image}=buildPaletteTexture(textureSnapshot.colors,options);
+    texturePlan=plan;paintPaletteTexture($('paletteTexturePreview'),image);
+    const preferred=Math.max(1,(options.layout==='grid'?32:12)/plan.cellSize,120/Math.max(plan.width,plan.height));
+    const scale=Math.min(preferred,2048/Math.max(plan.width,plan.height));
+    $('paletteTextureFrame').style.setProperty('--texture-display-width',`${Math.max(1,Math.round(plan.width*scale))}px`);
+    $('paletteTextureFrame').hidden=false;$('paletteTexturePlaceholder').hidden=true;
+    $('paletteTextureDimensions').textContent=`${plan.width} × ${plan.height} px`;
+    $('paletteTextureGrid').textContent=`${plan.columns} × ${plan.rows} cells`;
+    $('paletteTexturePlan').textContent=`${plan.colors.length} opaque swatches · ${plan.unusedCells} transparent unused cell${plan.unusedCells===1?'':'s'} · ${plan.pixels.toLocaleString('en-US')} pixels`;
+    $('paletteTexturePreviewInfo').textContent=`${plan.cellSize} × ${plan.cellSize} px per color · display only (scroll to inspect longer strips).`;
+    $('paletteTexturePNG').disabled=!!textureRun;$('paletteTextureJSON').disabled=!!textureRun;
+  }catch(error){
+    $('paletteTextureDimensions').textContent='Unavailable';$('paletteTextureGrid').textContent='—';$('paletteTexturePlan').textContent=error.message;
+  }
+}
+function textureFilename(name,plan){
+  const stem=name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'palette';
+  return safeOutputFilename(stem+'.png','png',new Set(),{suffix:`-texture-${plan.layout}-${plan.cellSize}px`});
+}
+function closePaletteTexture(){
+  textureRun?.abort('Palette texture closed.');textureSnapshot=null;removeTexturePreview();
+  if(paletteTextureDialog.open)paletteTextureDialog.close();
+}
+$('paletteTextureOpen').addEventListener('click',()=>{
+  if(textureRun)return;
+  textureSnapshot={name:activePalette.name,colors:activePalette.colors.slice()};
+  $('paletteTextureName').textContent=textureSnapshot.name;$('paletteTextureColorCount').textContent=String(textureSnapshot.colors.length);
+  $('paletteTextureStatus').textContent='Choose the layout, then download PNG and/or JSON separately.';
+  renderPaletteTexture();paletteTextureDialog.showModal();
+});
+$('paletteTextureClose').addEventListener('click',closePaletteTexture);
+paletteTextureDialog.addEventListener('cancel',event=>{event.preventDefault();closePaletteTexture();});
+paletteTextureDialog.addEventListener('close',()=>{if(!paletteTextureDialog.open){textureRun?.abort('Palette texture closed.');textureSnapshot=null;removeTexturePreview();}});
+for(const id of ['paletteTextureLayout','paletteTextureCell','paletteTextureColumns'])$(id).addEventListener(id==='paletteTextureLayout'?'change':'input',()=>{
+  $('paletteTextureStatus').textContent='Geometry updated. Download the exact PNG and/or coordinates.';
+  renderPaletteTexture();
+});
+$('paletteTextureCancel').addEventListener('click',()=>textureRun?.abort('Cancelled by user.'));
+$('paletteTexturePNG').addEventListener('click',async()=>{
+  if(textureRun||!textureSnapshot||!texturePlan||!paletteTextureDialog.open)return;
+  const snapshot=textureSnapshot,options=paletteTextureOptions(),controller=new AbortController();textureRun=controller;
+  $('paletteTextureOpen').disabled=true;$('paletteTextureControls').disabled=true;$('paletteTexturePNG').disabled=true;$('paletteTextureJSON').disabled=true;
+  $('paletteTextureCancel').hidden=false;$('paletteTextureStatus').textContent='Encoding exact palette texture…';
+  try{
+    const result=await exportPaletteTexture(snapshot.colors,options,{signal:controller.signal});
+    if(controller.signal.aborted||!paletteTextureDialog.open)return;
+    downloadBlob(result.blob,textureFilename(snapshot.name,result.plan));
+    $('paletteTextureStatus').textContent=`Downloaded ${result.plan.width} × ${result.plan.height} PNG · ${formatBytes(result.blob.size)}.`;
+  }catch(error){
+    $('paletteTextureStatus').textContent=controller.signal.aborted?'Palette texture cancelled.':error.message||'Palette texture failed.';
+  }finally{
+    if(textureRun===controller)textureRun=null;
+    $('paletteTextureOpen').disabled=false;$('paletteTextureCancel').hidden=true;$('paletteTextureControls').disabled=false;
+    if(paletteTextureDialog.open&&texturePlan){$('paletteTexturePNG').disabled=false;$('paletteTextureJSON').disabled=false;}
+  }
+});
+$('paletteTextureJSON').addEventListener('click',()=>{
+  if(textureRun||!textureSnapshot||!texturePlan)return;
+  try{
+    const manifest=paletteTextureManifest(textureSnapshot.colors,paletteTextureOptions(),textureSnapshot.name);
+    downloadBlob(new Blob([JSON.stringify(manifest,null,2)+'\n'],{type:'application/json'}),textureFilename(textureSnapshot.name,texturePlan).replace(/\.png$/,'.json'));
+    $('paletteTextureStatus').textContent=`Exported ${manifest.entries.length} exact zero-based swatch coordinates.`;
+  }catch(error){$('paletteTextureStatus').textContent=error.message;}
 });
 const harmonyDialog=$('harmonyDialog');
 let harmonyResult=null,harmonyPaletteColors=[];

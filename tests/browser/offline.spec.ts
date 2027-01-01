@@ -63,6 +63,16 @@ for (const [name, url] of [['playground','/dist/playground/?sample=1'],['pages',
       expect(harmony.suggestedFilename()).toBe('pixel-harmony.hex');
       expect(readFileSync(await harmony.path(),'utf8')).toContain('#FF0000\n#00FF00\n#0000FF');
       await page.locator('#harmonyClose').click();
+      await page.locator('#paletteTextureOpen').click();
+      await page.locator('#paletteTextureLayout').selectOption('horizontal');await page.locator('#paletteTextureCell').fill('1');
+      await expect(page.locator('#paletteTextureDimensions')).toHaveText('2 × 1 px');
+      const paletteTextureEvent=page.waitForEvent('download');await page.locator('#paletteTexturePNG').click();
+      const paletteTexture=await paletteTextureEvent;expect(paletteTexture.suggestedFilename()).toBe('black-and-white-texture-horizontal-1px.png');
+      const palettePNG=readFileSync(await paletteTexture.path());expect(palettePNG.readUInt32BE(16)).toBe(2);expect(palettePNG.readUInt32BE(20)).toBe(1);
+      const paletteMapEvent=page.waitForEvent('download');await page.locator('#paletteTextureJSON').click();
+      const paletteMap=await paletteMapEvent;const map=JSON.parse(readFileSync(await paletteMap.path(),'utf8'));
+      expect(map.entries.map(e=>e.hex)).toEqual(['#000000','#FFFFFF']);
+      await page.locator('#paletteTextureClose').click();
       await expect(page.locator('#mode')).toHaveValue(modeBefore);
       await expect(page.locator('#sourceName')).toContainText('private-local-test.png');
     }
