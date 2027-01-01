@@ -61,7 +61,7 @@ export function rgbToLab(color) {
   return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
 }
 
-export function labToRGB([l, a, b]) {
+export function labToLinearRGB([l, a, b]) {
   if (![l, a, b].every(Number.isFinite)) throw new TypeError('Lab components must be finite numbers.');
   const fy = (l + 16) / 116;
   const fx = fy + a / 500;
@@ -70,11 +70,15 @@ export function labToRGB([l, a, b]) {
   const x = 0.95047 * inverse(fx);
   const y = inverse(fy);
   const z = 1.08883 * inverse(fz);
-  return linearRGBToRGB([
+  return [
     3.2404542 * x - 1.5371385 * y - 0.4985314 * z,
     -0.969266 * x + 1.8760108 * y + 0.041556 * z,
     0.0556434 * x - 0.2040259 * y + 1.0572252 * z
-  ]);
+  ];
+}
+
+export function labToRGB(lab) {
+  return linearRGBToRGB(labToLinearRGB(lab));
 }
 
 export function relativeLuminance(color) {
