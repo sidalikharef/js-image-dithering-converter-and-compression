@@ -911,3 +911,59 @@ test('CLI texture padding rejects conflicting flags, malformed/animated/symlink/
   assert.ok((await readdir(folder)).includes('input.pad-1px-clamp.png'));assert.deepEqual(await readFile(input),before);
   assert.ok((await readdir(folder)).every(n=>!n.includes('.tmp')));
 });
+
+const orderKnown=['#FFFFFF','#00FF00','#0000FF','#FF0000','#000000','#777777','#FFFF00','#FF00FF','#00FFFF'];
+const orderExpected={
+  'luminance-asc':['#000000','#0000FF','#777777','#FF0000','#FF00FF','#00FF00','#00FFFF','#FFFF00','#FFFFFF'],
+  'luminance-desc':['#FFFFFF','#FFFF00','#00FFFF','#00FF00','#FF00FF','#FF0000','#777777','#0000FF','#000000'],
+  hue:['#000000','#777777','#FFFFFF','#FF0000','#FFFF00','#00FF00','#00FFFF','#0000FF','#FF00FF'],
+  rgb:['#000000','#0000FF','#00FF00','#00FFFF','#777777','#FF0000','#FF00FF','#FFFF00','#FFFFFF'],
+  reverse:[...orderKnown].reverse()
+};
+test('CLI palette order every method exact independently known RGB, reversible index mapping and no map writes',async t=>{
+  const {folder}=await fixture(t),input=join(folder,'known.json');
+  const text=JSON.stringify({schemaVersion:1,name:'Known Colors',colors:orderKnown});await writeFile(input,text);
+  for(const [method,expected] of Object.entries(orderExpected)){
+    const before=(await readdir(folder)).sort();const map=run('--palette-order-map',method,'--palette-file',input);
+    assert.equal(map.status,0,map.stderr);assert.deepEqual((await readdir(folder)).sort(),before);
+    assert.equal(run('--palette-order-map',method,'--palette-file',input).stdout,map.stdout);
+    assert.deepEqual(JSON.parse(map.stdout),{schemaVersion:1,scope:'palette-color-order-only',indexBase:0,sourceName:'Known Colors',outputName:'Known Colors Ordered',method,originalColors:orderKnown,orderedColors:expected,moved:orderKnown.filter((hex,i)=>hex!==expected[i]).length,mapping:orderKnown.map((hex,oldIndex)=>({oldIndex,newIndex:expected.indexOf(hex),hex}))});
+    const out=join(folder,method+'.json'),result=run('--palette-order',method,'--palette-file',input,'-o',out);
+    assert.equal(result.status,0,result.stderr);assert.deepEqual(JSON.parse(await readFile(out,'utf8')),{schemaVersion:1,name:'Known Colors Ordered',colors:expected});assert.equal(await readFile(input,'utf8'),text);
+  }
+});
+test('CLI palette order validates all input formats and independently parses exact output formats, 256 colors and built-in source',async t=>{
+  const {folder}=await fixture(t);const expected=['#FFFFFF','#123456','#000000'];
+  const fixtures=[
+    ['source.gpl','GIMP Palette\nName: My GPL\n#\n0 0 0\n18 52 86\n255 255 255\n','My GPL','gpl'],
+    ['source.hex','#000000\n#123456\n#FFFFFF\n','source','hex'],
+    ['source.txt','#000000\n#123456\n#FFFFFF\n','source','txt'],
+    ['source.css',':root {--a:#000000;--b:#123456;--c:#FFFFFF;}','source','css']
+  ];
+  for(const [file,text,name,ext] of fixtures){
+    const input=join(folder,file),out=join(folder,'ordered.'+ext);await writeFile(input,text);
+    const r=run('--palette-order','reverse','--palette-file',input,'-o',out);assert.equal(r.status,0,r.stderr);
+    const content=await readFile(out,'utf8');const parsed=ext==='gpl'?content.split('\n').filter(line=>/^\d+\s+\d+\s+\d+/.test(line)).map(line=>'#'+line.match(/^\d+\s+\d+\s+\d+/)[0].split(/\s+/).map(v=>Number(v).toString(16).padStart(2,'0')).join('').toUpperCase()):[...content.matchAll(/#[0-9A-F]{6}\b/g)].map(m=>m[0]);
+    assert.deepEqual(parsed,expected);const map=JSON.parse(run('--palette-order-map','reverse','--palette-file',input).stdout);assert.equal(map.sourceName,name);assert.deepEqual(map.orderedColors,expected);assert.equal(await readFile(input,'utf8'),text);
+  }
+  const max=join(folder,'max.hex'),out=join(folder,'max-ordered.hex');const colors=Array.from({length:256},(_,i)=>'#'+i.toString(16).padStart(2,'0').toUpperCase()+'0102');await writeFile(max,colors.join('\n'));
+  const r=run('--palette-order','reverse','--palette-file',max,'-o',out);assert.equal(r.status,0,r.stderr);assert.deepEqual((await readFile(out,'utf8')).split('\n').filter(l=>/^#/.test(l)),[...colors].reverse());
+  const built=run('--palette-order-map','reverse','--palette','pico-8');assert.equal(built.status,0,built.stderr);const map=JSON.parse(built.stdout);assert.equal(map.sourceName,'PICO-8');assert.deepEqual(map.originalColors,CLI_PICO8);assert.deepEqual(map.orderedColors,[...CLI_PICO8].reverse());
+});
+test('CLI palette order rejects ambiguous modes, invalid methods/inputs, output collisions and map writes without changing files',async t=>{
+  const {folder,input}=await fixture(t),valid=join(folder,'valid.hex'),bad=join(folder,'bad.hex'),linked=join(folder,'linked.hex'),output=join(folder,'fresh.hex'),invalidUTF=join(folder,'invalid-utf.hex'),existing=join(folder,'existing.css');
+  await writeFile(valid,'#000000\n#FFFFFF\n');await writeFile(bad,'#000000\n#000000\n');await writeFile(invalidUTF,Buffer.from([255,254,255]));await writeFile(existing,'do not overwrite');await symlink(valid,linked);
+  const names=(await readdir(folder)).sort(),original=await readFile(valid),pngBefore=await readFile(input);
+  for(const args of [
+    ['--palette-order'],['--palette-order-map','reverse'],['--palette-order','reverse','--palette','pico-8'],['--palette-order-map','unknown','--palette','pico-8'],
+    ['--palette-order-map','reverse','--palette','pico-8','-o',output],['--palette-order','reverse','--palette','pico-8','-o',output,input],
+    ['--palette-order-map','reverse','--palette-file',bad],['--palette-order-map','reverse','--palette-file',invalidUTF],['--palette-order-map','reverse','--palette-file',linked],
+    ['--palette-order-map','reverse','--palette-file',valid,'--palette','pico-8'],['--palette-order','reverse','--palette-file',valid,'-o',valid],
+    ['--palette-order','reverse','--palette-file',valid,'-o',existing],['--palette-order','reverse','--palette-file',valid,'-o',join(folder,'missing','new.hex')],
+    ['--palette-order','reverse','--palette-file',valid,'-o',input],['--palette-order','reverse','--palette-file',valid,'-o','https://example.invalid/out.hex'],
+    ['--palette-order','reverse','--palette','pico-8','--output-dir',folder],['--palette-order-map','reverse','--palette','pico-8','--format','indexed'],
+    ['--palette-order-map','reverse','--palette','pico-8','--palette-order','rgb'],['--palette-order-map','reverse','--palette','pico-8','--audit'],
+    ['--palette-order-map','reverse','--palette','pico-8','--palette-texture-map'],['--palette-order-map','reverse','--palette','pico-8','--texture-cell','2']
+  ])assert.equal(run(...args).status,1,args.join(' '));
+  assert.deepEqual((await readdir(folder)).sort(),names);assert.deepEqual(await readFile(valid),original);assert.deepEqual(await readFile(input),pngBefore);assert.equal(await readFile(existing,'utf8'),'do not overwrite');
+});
