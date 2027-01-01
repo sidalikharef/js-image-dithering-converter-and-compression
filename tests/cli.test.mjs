@@ -1217,3 +1217,40 @@ test('CLI ping-pong caps encoded frame count, validates explicit order and confl
   ]){const r=run(...args);assert.equal(r.status,1,args.join(' '));assert.equal(r.stdout,'');}
   assert.deepEqual((await readdir(folder)).sort(),names);
 });
+
+test('CLI alpha trim/map exact raw low-alpha bounds with independently decoded PNG, hidden interior RGB and visible reconstruction',async t=>{
+  const {folder}=await fixture(t),input=join(folder,'raw.png'),out=join(folder,'trimmed.png'),width=7,height=6,data=new Uint8ClampedArray(width*height*4);
+  for(let i=0;i<42;i++)data.set([i,100+i,200-i,0],i*4);
+  for(const [x,y,rgba] of [[2,1,[5,6,7,1]],[4,4,[50,60,70,255]],[3,3,[20,30,40,128]]])data.set(rgba,(y*width+x)*4);
+  const original=encodeRgbaPNG({width,height,data});await writeFile(input,original);const names=(await readdir(folder)).sort();
+  const result=run('--trim-alpha-map',input);assert.equal(result.status,0,result.stderr);assert.equal(run('--trim-alpha-map',input).stdout,result.stdout);assert.deepEqual((await readdir(folder)).sort(),names);
+  assert.deepEqual(JSON.parse(result.stdout),{schemaVersion:1,scope:'alpha-bounds-raw-decoded-rgba',coordinateSystem:'zero-based integer pixel edges; top-left origin; right and bottom exclusive',alphaRule:'retain every pixel in the minimum rectangle containing alpha > 0; outside omitted area reconstructs as transparent',source:{width:7,height:6},empty:false,contentRect:{x:2,y:1,width:3,height:4},stored:{width:3,height:4},offset:{x:2,y:1}});
+  const trim=run('--trim-alpha','-o',out,input);assert.equal(trim.status,0,trim.stderr);const image=independentlyDecodeStaticRgba(await readFile(out));assert.deepEqual([image.width,image.height],[3,4]);
+  const expected=[];for(let y=1;y<5;y++)for(let x=2;x<5;x++)expected.push(...data.slice((y*width+x)*4,(y*width+x)*4+4));assert.deepEqual([...image.data],expected);
+  const reconstruction=new Uint8ClampedArray(data.length);for(let y=0;y<4;y++)reconstruction.set(image.data.slice(y*12,(y+1)*12),((y+1)*width+2)*4);
+  for(let i=0;i<42;i++){assert.equal(reconstruction[i*4+3],data[i*4+3]);if(data[i*4+3])assert.deepEqual(reconstruction.slice(i*4,i*4+4),data.slice(i*4,i*4+4));}
+  assert.deepEqual(await readFile(input),original);const bytes=await readFile(out);assert.equal(run('--trim-alpha','-o',out,input).status,1);assert.deepEqual(await readFile(out),bytes);
+});
+test('CLI alpha trim canonical transparent 1×1, true indexed partially transparent dot, fully opaque identity and exact map',async t=>{
+  const {folder}=await fixture(t),empty=join(folder,'empty.png'),dot=join(folder,'dot.png'),opaque=join(folder,'opaque.png');
+  const raw=new Uint8ClampedArray(4*3*4);for(let i=0;i<12;i++)raw.set([i,17,42,0],i*4);
+  await writeFile(empty,encodeRgbaPNG({width:4,height:3,data:raw}));raw.set([8,9,10,1],(2*4+3)*4);
+  await writeFile(dot,new Uint8Array(await (await encodeIndexedPNG({width:4,height:3,data:raw})).arrayBuffer()));
+  const opaqueData=new Uint8ClampedArray(4*3*4);for(let i=0;i<12;i++)opaqueData.set([i,19,31,255],i*4);await writeFile(opaque,encodeRgbaPNG({width:4,height:3,data:opaqueData}));
+  for(const [input,name,rect,bytes] of [[empty,'empty-trim.png',null,[0,0,0,0]],[dot,'dot-trim.png',{x:3,y:2,width:1,height:1},[8,9,10,1]],[opaque,'opaque-trim.png',{x:0,y:0,width:4,height:3},[...opaqueData]]]){
+    const out=join(folder,name),result=run('--trim-alpha','-o',out,input);assert.equal(result.status,0,result.stderr);const png=independentlyDecodeStaticRgba(await readFile(out));assert.deepEqual([...png.data],bytes);
+    const report=run('--trim-alpha-map',input);assert.equal(report.status,0,report.stderr);const m=JSON.parse(report.stdout);assert.equal(m.empty,rect===null);assert.deepEqual(m.contentRect,rect);assert.deepEqual(m.offset,rect?{x:rect.x,y:rect.y}:null);assert.deepEqual(m.stored,{width:rect?.width??1,height:rect?.height??1});
+  }
+});
+test('CLI alpha trim strict read-only map, one local PNG, output conflicts, invalid static/symlink and no writes on errors',async t=>{
+  const {folder,input}=await fixture(t),bad=join(folder,'bad.png'),link=join(folder,'linked.png'),animated=join(folder,'animated.png'),output=join(folder,'new.png');
+  await writeFile(bad,'bad');await symlink(input,link);await writeFile(animated,await readFile(fileURLToPath(new URL('./fixtures/animations/original-alpha.apng',import.meta.url))));
+  const names=(await readdir(folder)).sort(),original=await readFile(input);
+  for(const args of [
+    ['--trim-alpha',input],['--trim-alpha','-o',output],['--trim-alpha','-o',output,input,bad],['--trim-alpha-map'],['--trim-alpha-map',input,bad],
+    ...[bad,link,animated].flatMap(file=>[['--trim-alpha','-o',output,file],['--trim-alpha-map',file]]),
+    ['--trim-alpha','-o',input,input],['--trim-alpha','-o',join(folder,'wrong.txt'),input],['--trim-alpha','--output-dir',folder,input],['--trim-alpha-map','-o',output,input],
+    ['--trim-alpha','--trim-alpha-map','-o',output,input],['--trim-alpha','--audit','-o',output,input],['--trim-alpha-map','--nine-slice-map','2x2',input],['--trim-alpha-map','--palette','pico-8',input]
+  ]){const r=run(...args);assert.equal(r.status,1,args.join(' '));assert.equal(r.stdout,'');}
+  assert.deepEqual((await readdir(folder)).sort(),names);assert.deepEqual(await readFile(input),original);
+});
