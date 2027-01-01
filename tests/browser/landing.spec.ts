@@ -19,7 +19,7 @@ test('landing serves a real, interactive palette demo and a direct sample editor
   await expect(page.getByRole('heading',{name:/Every pixel, intentional/})).toBeVisible();
   await expect(page.locator('#gallery')).toBeVisible();
   await expect(page.locator('#gallery .gallery-grid img')).toHaveCount(5);
-  await expect(page.locator('#gallery img')).toHaveCount(16);
+  await expect(page.locator('#gallery img')).toHaveCount(17);
   await expect(page.locator('#gallery img').first()).toHaveAttribute('src','assets/screenshots/pixel-inspector.webp');
   await expect(page.locator('.feature-media img')).toHaveCount(3);
   for (const img of await page.locator('#gallery img,.feature-media img').all()) {
@@ -77,14 +77,14 @@ test('built landing showcases genuine current workflows and fits desktop/mobile 
     const response=await request.get(new URL((await link.getAttribute('href'))!,page.url()).href);
     expect(response.ok()).toBe(true);expect(response.headers()['content-type']).toContain('image/webp');
   }
-  for(const name of ['tool-launcher','palette-harmony','palette-contrast','palette-order','palette-texture','sprite-outline','texture-padding','bayer-pattern','batch-contact-sheet','mask-channel-pack','mask-channel-extract']){
+  for(const name of ['tool-launcher','palette-harmony','palette-contrast','palette-order','palette-texture','sprite-outline','texture-padding','bayer-pattern','batch-contact-sheet','mask-channel-pack','mask-channel-extract','sprite-frame-pivots']){
     const image=page.locator(`.studio-library-grid img[src="assets/screenshots/${name}.webp"]`);
     await expect(image).toHaveCount(1);await image.scrollIntoViewIfNeeded();
     await expect.poll(()=>image.evaluate((el:HTMLImageElement)=>el.complete&&el.naturalWidth===1440)).toBe(true);
     const mobile=page.locator(`.studio-library-grid a[href="assets/screenshots/${name}-mobile.webp"]`);await expect(mobile).toHaveCount(1);
     const response=await request.get(new URL((await mobile.getAttribute('href'))!,page.url()).href);expect(response.ok()).toBe(true);expect(response.headers()['content-type']).toContain('image/webp');
   }
-  await expect(page.locator('.studio-library-grid figure')).toHaveCount(11);
+  await expect(page.locator('.studio-library-grid figure')).toHaveCount(12);
   await expect(page.locator('.studio-library-grid')).toContainText('not whole-artwork accessibility');
   await expect(page.locator('.studio-library-grid')).toContainText('not final encoded images');
   await expect(page.locator('#features')).toContainText('1–24 fps');

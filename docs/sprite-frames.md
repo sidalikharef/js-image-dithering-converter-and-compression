@@ -95,3 +95,13 @@ with a cancellable export and only one raw frame at a time.
 
 See the [W3C PNG specification](https://www.w3.org/TR/png-3/) for animated PNG
 chunk, frame-control and timing details. No external encoder or audio is used.
+
+## Separate complete-frame pivot metadata (v1)
+
+Open **Frame pivot markers** inside the actual processed sprite-sheet tool after choosing a valid complete-frame grid. Select a shared anchor (nine top/center/bottom positions). Each frame may independently override the shared anchor with integer X/Y fields, a direct click/tap on the frame preview, or arrow keys. Reset one frame to the shared anchor or clear all overrides. Changing the frame grid clears stale individual overrides; closing the tool resets these local metadata edits. No image pixels or existing ZIP/APNG settings are changed.
+
+A pivot coordinate is the **zero-based integer index of a pixel center**, with top-left origin inside the *original untrimmed complete frame*: `0 ≤ x < frameWidth`, `0 ≤ y < frameHeight`. The preview marker is drawn at `(x + 0.5, y + 0.5)` in that frame, independent of CSS/device scaling. For even dimensions the shared center uses the lower central pixel index (`floor((dimension - 1)/2)`). Choose a different per-frame index when that anchor is not what your engine needs.
+
+Explicitly download the separate `*-sprite-pivots.json` file. It contains `schemaVersion: 1`, `scope: sprite-complete-frame-pivots`, coordinate/order descriptions, full sheet and grid dimensions/offsets/spacing/margins, `sharedPreset`, `sharedPivot`, `overrideCount`, and one entry for each complete row-major frame (max 512). Each entry includes `frameIndex` zero-based, `frameNumber` one-based, the default frame PNG filename, zero-based row/column, `rect` in full sheet pixels, `pivot` in original complete-frame pixels, `sheetPivot` absolute sheet pixel index (`rect.x + pivot.x`, `rect.y + pivot.y`), and whether the point was explicitly overridden.
+
+This is **engine-neutral** metadata, not an automatic game-engine importer. Original complete-frame coordinates remain independent of trim v2; when using a trimmed sprite, consult its separate `contentRect`/trim offset manifest and subtract the retained content's original offset if a crop-local coordinate is required. A pivot may lie outside the trimmed visible pixels, intentionally. The original ZIP v1, optional trim v2 and APNG export contracts remain byte-for-byte unchanged by pivot edits.
