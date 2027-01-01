@@ -124,6 +124,10 @@ mockup.
 | --- | --- |
 | ![Actual completed two-pair thumbnail proof with skipped optional thumbnail count, original and processed pixels](./assets/screenshots/batch-contact-sheet.webp) | ![Actual 320px selected original/processed pair and separate PNG download](./assets/screenshots/batch-contact-sheet-mobile.webp) |
 
+| Searchable studio tool launcher · desktop | Mobile tool discovery |
+|---|---|
+| ![Actual grouped editor tool launcher with ready tools](./assets/screenshots/tool-launcher.webp) | ![Actual 320px search results with available and image-dependent actions](./assets/screenshots/tool-launcher-mobile.webp) |
+
 | Ordered Bayer tile and 4×4 repeat · desktop | Mobile exact two-color pattern |
 | --- | --- |
 | ![Actual six of sixteen foreground cells, transparent single tile and repeated preview](./assets/screenshots/bayer-pattern.webp) | ![Actual 320px two-color Bayer tile and repeated preview with separate PNG download](./assets/screenshots/bayer-pattern-mobile.webp) |
@@ -165,7 +169,7 @@ mockup.
 | ![Actual endpoint-based CIELAB ramp, out-of-gamut samples marked and exact endpoints retained](./assets/screenshots/palette-ramp.webp) | ![Actual mobile Lab graphite-to-lime ramp and completed HEX export](./assets/screenshots/palette-ramp-mobile.webp) |
 
 [Mobile transparent-frame trim measurement](./assets/screenshots/sprite-trim-mobile.webp) ·
-[Current landing feature cards](./assets/screenshots/landing-current-features.webp)
+[Current landing feature cards](./assets/screenshots/landing-current-features.webp) · [Expanded creative studio gallery](./assets/screenshots/landing-studio-library.webp)
 
 </details>
 
@@ -237,7 +241,8 @@ mockup.
 - Built-in and locally saved editor presets, plus preset JSON import/export.
 - Versioned local session persistence for settings, geometry, view, and theme.
 - Portable `.drune` project files preserve the original image bytes, editor settings, crop, orientation, view, theme and custom palette, ready to reopen locally. Projects are explicit downloads, not automatic image storage or uploads.
-- Keyboard shortcuts for undo/redo, open/save/export, zoom, fit, actual size, pan, and help.
+- **Studio tool launcher:** click Tools or press Ctrl/⌘+K to search 23 actual grouped editor actions, see ready/disabled explanations, and navigate with arrows, Enter and Escape. No hidden nested operations or external service requests.
+- Keyboard shortcuts for undo/redo, open/save/export, zoom, fit, actual size, pan, tool search, and help.
 - Responsive layouts for desktop and mobile.
 
 ### 📦 Image Optimization

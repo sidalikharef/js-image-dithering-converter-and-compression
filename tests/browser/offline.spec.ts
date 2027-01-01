@@ -73,7 +73,7 @@ for (const [name, url] of [['playground','/dist/playground/?sample=1'],['pages',
       const paletteMap=await paletteMapEvent;const map=JSON.parse(readFileSync(await paletteMap.path(),'utf8'));
       expect(map.entries.map(e=>e.hex)).toEqual(['#000000','#FFFFFF']);
       await page.locator('#paletteTextureClose').click();
-      await page.locator('#bayerPatternOpen').click();
+      await page.locator('#toolLauncherOpen').click();await page.locator('#toolLauncherSearch').fill('Bayer');await page.locator('[data-tool-id="bayerPatternOpen"]').click();
       await page.locator('#bayerPatternMatrix').selectOption('2');await page.locator('#bayerPatternCoverage').fill('2');
       await page.locator('#bayerPatternBackgroundMode').selectOption('transparent');
       await expect(page.locator('#bayerPatternDimensions')).toHaveText('2 × 2 px');

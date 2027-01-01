@@ -31,6 +31,7 @@
         <span id="imageInfo">Local processing · Nothing uploaded</span>
         <a class="new-playground" href="https://ditherrune-playground.sidalikharef.cc/" hidden data-legacy-playground>New playground →</a>
       </div>
+      <button class="text-button tool-launcher-open" type="button" id="toolLauncherOpen" aria-haspopup="dialog" aria-label="Open tool launcher"><span aria-hidden="true">⌕</span> Tools <kbd>Ctrl/⌘ K</kbd></button>
       <div class="toolbar" aria-label="Editor actions">
         <button class="icon-button" id="undo" type="button" aria-label="Undo (Ctrl+Z)" title="Undo (Ctrl+Z)" disabled>↶</button>
         <button class="icon-button" id="redo" type="button" aria-label="Redo (Ctrl+Shift+Z)" title="Redo (Ctrl+Shift+Z)" disabled>↷</button>
@@ -1035,6 +1036,13 @@
         <button class="export-button" id="cropApply" type="button">Apply crop</button>
       </div>
     </dialog>
+    <dialog id="toolLauncherDialog" class="algorithm-compare-dialog tool-launcher-dialog" aria-labelledby="toolLauncherTitle">
+      <div class="compare-dialog-header"><div><span class="eyebrow">STUDIO LIBRARY</span><h2 id="toolLauncherTitle">Find a tool.</h2></div><button class="icon-button" id="toolLauncherClose" type="button" aria-label="Close tool launcher">×</button></div>
+      <label class="tool-launcher-search">Search tools<input id="toolLauncherSearch" type="search" placeholder="Palette, sprite, texture, export…" maxlength="80" autocomplete="off" aria-controls="toolLauncherList" /></label>
+      <div class="tool-launcher-meta"><span id="toolLauncherSummary" role="status" aria-live="polite"></span><span><kbd>↑</kbd> <kbd>↓</kbd> navigate · <kbd>Enter</kbd> open · <kbd>Esc</kbd> close</span></div>
+      <div id="toolLauncherList" class="tool-launcher-list" aria-label="Studio tools"></div>
+      <p class="tool-launcher-note">Only real editor actions are listed. Import an image to unlock image-dependent tools. Everything runs locally.</p>
+    </dialog>
     <dialog id="shortcutsDialog" class="algorithm-compare-dialog shortcuts-dialog" aria-labelledby="shortcutsTitle">
       <div class="compare-dialog-header">
         <div><span class="eyebrow">REFERENCE</span><h2 id="shortcutsTitle">Keyboard shortcuts</h2></div>
@@ -1044,6 +1052,7 @@
         <dt><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Z</kbd></dt><dd>Undo</dd>
         <dt><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Shift</kbd> + <kbd>Z</kbd></dt><dd>Redo</dd>
         <dt><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Y</kbd></dt><dd>Redo</dd>
+        <dt><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>K</kbd></dt><dd>Find a tool</dd>
         <dt><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>O</kbd></dt><dd>Open image</dd>
         <dt><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>V</kbd></dt><dd>Paste a copied image</dd>
         <dt>Inspect pixels</dt><dd>Click, tap or navigate with arrow keys on the focused preview</dd>
