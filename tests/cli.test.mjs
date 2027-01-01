@@ -390,3 +390,90 @@ test('CLI sprite slice output-dir accepts real indexed PNG with hidden RGB; grid
   for(let i=0;i<6;i++)assert.deepEqual(decodePNG(entries.get('frame-'+String(i+1).padStart(4,'0')+'.png')).data,image.data.slice(i*4,i*4+4));
   assert.deepEqual(await readFile(indexed),raw);assert.deepEqual(await readFile(input),before);
 });
+
+test('CLI raw atlas reconstructs all original sprite RGBA including hidden alpha; exact manifest, duplicate names, gaps/padding/unused cells and ZIP CRC',async t=>{
+  const {folder}=await fixture(t),fs=await import('node:fs/promises'),one=join(folder,'one'),two=join(folder,'two');
+  await fs.mkdir(one);await fs.mkdir(two);
+  const paths=[join(one,'sprite.png'),join(two,'sprite.png'),join(folder,'third.png')];
+  const images=[
+    {width:2,height:2,data:new Uint8ClampedArray([12,34,56,0,255,0,0,1,2,3,4,128,50,60,70,255])},
+    {width:1,height:3,data:new Uint8ClampedArray([9,8,7,0,20,30,40,2,255,0,77,255])},
+    {width:3,height:1,data:new Uint8ClampedArray([17,18,19,128,99,88,77,0,77,66,55,255])}
+  ];
+  const originals=[encodeRgbaPNG(images[0]),Buffer.from(await (await encodeIndexedPNG(images[1])).arrayBuffer()),encodeRgbaPNG(images[2])];
+  for(let i=0;i<paths.length;i++)await writeFile(paths[i],originals[i]);
+  const output=join(folder,'atlas.zip'),again=join(folder,'again.zip');
+  const options=['--atlas','--columns','2','--cell-width','4','--cell-height','4','--gap','1','--padding','1','--alignment','center'];
+  const result=run(...options,'-o',output,...paths);assert.equal(result.status,0,result.stderr);assert.match(result.stdout,/3 local PNG sprites.*11x11, 2x2 cells/);
+  const bytes=await readFile(output),entries=independentlyReadStoredZip(bytes);
+  assert.deepEqual([...entries.keys()],['atlas.png','atlas.json']);
+  const manifest=JSON.parse(entries.get('atlas.json').toString());
+  assert.deepEqual(manifest.atlas,{filename:'atlas.png',width:11,height:11});
+  assert.deepEqual(manifest.grid,{columns:2,rows:2,cellWidth:4,cellHeight:4,gap:1,padding:1,alignment:'center',unusedCells:1});
+  assert.equal(manifest.schemaVersion,1);assert.equal(manifest.type,'ditherrune-fixed-cell-atlas');
+  assert.deepEqual(manifest.sprites,[
+    {id:'sprite-0001',name:'sprite.png',sourceName:'sprite.png',index:1,row:0,column:0,cell:{x:1,y:1,width:4,height:4},rect:{x:2,y:2,width:2,height:2}},
+    {id:'sprite-0002',name:'sprite (2).png',sourceName:'sprite.png',index:2,row:0,column:1,cell:{x:6,y:1,width:4,height:4},rect:{x:7,y:1,width:1,height:3}},
+    {id:'sprite-0003',name:'third.png',sourceName:'third.png',index:3,row:1,column:0,cell:{x:1,y:6,width:4,height:4},rect:{x:1,y:7,width:3,height:1}}
+  ]);
+  const atlas=decodePNG(entries.get('atlas.png'));assert.equal(entries.get('atlas.png')[25],6);
+  const expected=new Uint8ClampedArray(11*11*4);
+  for(let i=0;i<images.length;i++){
+    const sprite=images[i],rect=manifest.sprites[i].rect;
+    for(let y=0;y<sprite.height;y++)for(let x=0;x<sprite.width;x++){
+      const from=(y*sprite.width+x)*4,to=((rect.y+y)*11+rect.x+x)*4;
+      expected.set(sprite.data.slice(from,from+4),to);
+    }
+  }
+  assert.deepEqual(atlas.data,expected);
+  // Nonzero hidden source RGB is retained; transparent padding remains exactly zero.
+  assert.deepEqual([...atlas.data.slice((2*11+2)*4,(2*11+3)*4)],[12,34,56,0]);
+  assert.deepEqual([...atlas.data.slice(0,4)],[0,0,0,0]);
+  assert.equal(run(...options,'-o',again,...paths).status,0);assert.deepEqual(await readFile(again),bytes);
+  const collision=run(...options,'-o',output,...paths);assert.equal(collision.status,1);assert.match(collision.stderr,/already exists/);
+  assert.deepEqual(await readFile(output),bytes);
+  for(let i=0;i<paths.length;i++)assert.deepEqual(await readFile(paths[i]),originals[i]);
+});
+test('CLI atlas auto-fit and top-left alignment are deterministic without resampling; joint invalid source fails with no archive',async t=>{
+  const {folder,input}=await fixture(t),other=join(folder,'other.png'),bad=join(folder,'bad.png'),linked=join(folder,'linked.png');
+  const otherImage={width:1,height:3,data:new Uint8ClampedArray([5,6,7,0,2,3,4,1,8,9,10,255])};
+  await writeFile(other,encodeRgbaPNG(otherImage));await writeFile(bad,'bad png');await symlink(input,linked);
+  const output=join(folder,'fit.zip'),result=run('--atlas','-o',output,'--alignment','top-left',input,other);assert.equal(result.status,0,result.stderr);
+  const entries=independentlyReadStoredZip(await readFile(output)),manifest=JSON.parse(entries.get('atlas.json'));
+  assert.deepEqual([manifest.grid.cellWidth,manifest.grid.cellHeight,manifest.grid.alignment],[3,3,'top-left']);
+  const atlas=decodePNG(entries.get('atlas.png')),expected=new Uint8ClampedArray(atlas.data.length),sprites=[image,otherImage];
+  for(let i=0;i<sprites.length;i++){
+    const rect=manifest.sprites[i].rect,cell=manifest.sprites[i].cell;
+    assert.deepEqual([rect.x,rect.y],[cell.x,cell.y]);
+    const sprite=sprites[i];
+    for(let y=0;y<rect.height;y++)expected.set(sprite.data.slice(y*rect.width*4,(y+1)*rect.width*4),((rect.y+y)*atlas.width+rect.x)*4);
+  }
+  assert.deepEqual(atlas.data,expected);
+  const rejected=join(folder,'rejected.zip');
+  for(const invalid of [bad,linked,join(folder,'missing.png')]){
+    const failure=run('--atlas','-o',rejected,input,invalid);assert.equal(failure.status,1);assert.ok(!(await readdir(folder)).includes('rejected.zip'));
+  }
+  assert.ok((await readdir(folder)).every(n=>!n.includes('.tmp')));
+});
+test('CLI atlas caps total decoded pixels/output allocation and rejects wrong modes/geometry/input sizes without partial output',async t=>{
+  const {folder,input}=await fixture(t),fs=await import('node:fs/promises'),largeA=join(folder,'large-a.png'),largeB=join(folder,'large-b.png'),tooLong=join(folder,'large-file.png'),animated=join(folder,'animated.png');
+  const large=encodeRgbaPNG({width:1500,height:1500,data:new Uint8ClampedArray(1500*1500*4)});
+  await writeFile(largeA,large);await writeFile(largeB,large);
+  await writeFile(tooLong,Buffer.alloc(1));await fs.truncate(tooLong,8*1024*1024+1);
+  await writeFile(animated,png(1,1,8,6,[0,0,0,0,0],[chunk('acTL',Buffer.alloc(8))]));
+  const output=join(folder,'blocked.zip'),wrong=join(folder,'wrong.png');
+  const cumulative=run('--atlas','-o',output,largeA,largeB);
+  assert.equal(cumulative.status,1);assert.match(cumulative.stderr,/4 MP total input/);
+  const cap=run('--atlas','-o',output,'--columns','2','--cell-width','2048','--cell-height','2048',input,input);
+  assert.equal(cap.status,1);assert.match(cap.stderr,/4,000,000-pixel output limit/);
+  for(const args of [
+    ['--atlas',input],['--atlas','-o',output],['--atlas','-o',wrong,input],['--atlas','--output-dir',folder,input],
+    ['--atlas','-o',output,'--columns','2',input],['--atlas','-o',output,'--cell-width','1',input],['--atlas','-o',output,'--gap','129',input],
+    ['--atlas','-o',output,'--alignment','scale',input],['--atlas','-o',output,input,tooLong],['--atlas','-o',output,input,animated],
+    ['--atlas','-o',output,'--audit',input],['--atlas','-o',output,'--upscale','2',input],['--atlas','-o',output,'--slice','1x1',input],
+    ['--atlas','-o',output,'--recolor','#46280A','--replace-with','#123456',input],['--atlas','-o',output,'--format','rgba',input],
+    ['--columns','1',input],['--atlas','-o',output,...Array(65).fill(input)]
+  ]){const result=run(...args);assert.equal(result.status,1,args.join(' '));}
+  assert.ok(!(await readdir(folder)).includes('blocked.zip'));assert.ok(!(await readdir(folder)).includes('wrong.png'));
+  assert.ok((await readdir(folder)).every(n=>!n.includes('.tmp')));
+});

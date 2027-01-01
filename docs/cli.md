@@ -58,6 +58,19 @@ The ZIP includes complete lossless, raw RGBA frame PNGs in stable row-major orde
 
 Input is subject to existing 32 MiB / 4 MP / 8,192 px / 64-file strict PNG limits; at most 512 complete frames and a 128 MiB final ZIP per input. Default output is input.sprites.zip; use -o with a .zip path or --output-dir. Existing exclusive publication/no overwrite applies. Invalid geometry, malformed/unsupported PNG and archive limits fail without partial ZIP, while other valid inputs may complete. Slice options are mutually exclusive with conversion, format, upscale, recolor and audit options. Grid options require --slice. CLI slicing always uses v1 complete frames (do not pass --trim).
 
+## Assemble a fixed-cell sprite atlas
+
+Combine local static PNG sprites into one transparent atlas ZIP, with no scaling, cropping, dithering or image mutation:
+
+    node tools/ditherrune-cli.mjs --atlas -o atlas.zip idle.png walk.png jump.png
+    node tools/ditherrune-cli.mjs --atlas -o atlas.zip --columns 2 --cell-width 32 --cell-height 32 --gap 1 --padding 2 --alignment top-left sprites/*.png
+
+The explicit single .zip output is required because this is a **joint** operation, not an independent conversion batch. Do not use --output-dir. Argument order defines row-major placement. By default choose the largest input width and height as the cell size and select a deterministic square-like grid from layouts that fit the bounds; optional columns/cell sizes control geometry explicitly. Gap and outer padding default to zero (0–128 pixels); alignment defaults to center (integer offsets), with top-left also available. If the selected cell is too small, fail instead of scaling.
+
+The archive contains `atlas.png` (lossless raw 8-bit RGBA) and the same v1 `atlas.json` coordinate/placement manifest as the editor's fixed-cell atlas builder. Duplicate source basenames get deterministic distinguishable names in the manifest, while original source names remain recorded. All input sprite RGBA bytes, including fully transparent hidden RGB and partial alpha, are copied exactly; transparent padding, gaps and unused cells are zeroed.
+
+Accept 1–64 local regular static PNGs, each at most 8 MiB and 2,048 px per side, at most 32 MiB total compressed input and 4 MP total decoded sprite pixels. CLI atlas output is at most 4 MP / 4,096 px per side and 64 MiB final ZIP. These are stricter than the browser atlas output-pixel ceiling. The strict decoder and static-header check reject malformed, interlaced/16-bit or animated PNGs. A single invalid sprite, geometry or existing output aborts the whole joint operation without partial ZIP or source edits. Existing exclusive publication prevents overwrites. Atlas geometry flags require --atlas; all other processing modes are mutually exclusive.
+
 ## Read-only palette and indexed-PNG audit
 
 Measure exact decoded RGBA from one or several existing local PNGs without converting them:

@@ -73,3 +73,26 @@ test('cancellation closes decoded bitmap and releases partial atlas canvas witho
     decodeImage:async()=>{controller.abort();return {width:5,height:3,close(){closed++;}};},encodePng:async()=>{encoded++;}}),e=>e.name==='AbortError');
   assert.equal(closed,1);assert.equal(encoded,0);assert.equal(canvas.width,1);assert.equal(canvas.height,1);
 });
+
+import {fitRawAtlasGrid,buildRawSpriteAtlas} from '../src/editor/sprite-atlas.mjs';
+test('raw atlas uses shared fixed planner and copies hidden RGBA exactly, with transparent padding and unused cells',()=>{
+  const a={name:'sprite.png',width:2,height:1,data:new Uint8ClampedArray([23,45,67,0,255,0,0,1])};
+  const b={name:'sprite.png',width:1,height:2,data:new Uint8ClampedArray([1,2,3,128,42,43,44,255])};
+  const original=[a.data.slice(),b.data.slice()],settings={columns:2,cellWidth:3,cellHeight:3,gap:1,padding:1,alignment:'center'};
+  const {image,manifest}=buildRawSpriteAtlas([a,b],settings,{maxPixels:100});
+  assert.deepEqual(manifest,planSpriteAtlas([a,b],settings));
+  const expected=new Uint8ClampedArray(image.data.length);
+  for(let i=0;i<2;i++){
+    const entry=[a,b][i],rect=manifest.sprites[i].rect;
+    for(let y=0;y<entry.height;y++)expected.set(entry.data.subarray(y*entry.width*4,(y+1)*entry.width*4),((rect.y+y)*image.width+rect.x)*4);
+  }
+  assert.deepEqual(image.data,expected);assert.deepEqual([a.data,b.data],original);
+  assert.equal(manifest.sprites[1].name,'sprite (2).png');
+  const fit=fitRawAtlasGrid([a,b],{}, {maxPixels:100});
+  assert.deepEqual([fit.cellWidth,fit.cellHeight],[2,2]);assert.deepEqual(fit,fitRawAtlasGrid([a,b],{}, {maxPixels:100}));
+  assert.throws(()=>fitRawAtlasGrid([a,b],{columns:2,cellWidth:3,cellHeight:3},{maxPixels:5}),/pixel output limit/);
+  assert.throws(()=>fitRawAtlasGrid([a,b],{cellWidth:3,cellHeight:3},{maxPixels:5}),/No complete atlas grid/);
+  assert.throws(()=>buildRawSpriteAtlas([a,{...b,data:new Uint8ClampedArray(1)}],settings,{maxPixels:100}),/Invalid decoded raw sprite/);
+  const controller=new AbortController();controller.abort();
+  assert.throws(()=>buildRawSpriteAtlas([a,b],settings,{signal:controller.signal}),{name:'AbortError'});
+});

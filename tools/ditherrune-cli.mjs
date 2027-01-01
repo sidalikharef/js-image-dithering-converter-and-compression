@@ -10,6 +10,7 @@ import {encodeIndexedPNG} from '../src/export/indexed-png.mjs';
 import {auditDecodedLocalPNG} from '../src/editor/palette-audit.mjs';
 import {decodePNG, encodeRgbaPNG, MAX_PNG_BYTES, MAX_PNG_PIXELS, MAX_PNG_DIMENSION} from './cli/png.mjs';
 import {planSpriteSheet,createRawSpriteArchive} from '../src/editor/sprite-sheet.mjs';
+import {inspectAtlasPng,fitRawAtlasGrid,buildRawSpriteAtlas,createSpriteAtlasZip,MAX_ATLAS_FILE_BYTES,MAX_ATLAS_INPUT_BYTES,MAX_ATLAS_CELL_DIMENSION} from '../src/editor/sprite-atlas.mjs';
 import {replicateRgbaPixels} from '../src/export/pixel-upscale.mjs';
 import {validateRecolorPair,recolorDecodedLocalPNG} from '../src/export/indexed-recolor.mjs';
 
@@ -22,6 +23,7 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  node tools/ditherrune-cli.mjs --upscale N [-o FILE | --output-dir DIRECTORY] input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --recolor HEX --replace-with HEX input.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --slice WIDTHxHEIGHT [grid options] input.png [more.png ...]\n'+
+  '  node tools/ditherrune-cli.mjs --atlas -o atlas.zip [atlas options] sprite.png [more.png ...]\n'+
   '  node tools/ditherrune-cli.mjs --list-palettes | --list-algorithms | --help\n\n'+
   'Options:\n'+
   '  -o, --output FILE          Single input output path (PNG or slice ZIP)\n'+
@@ -49,9 +51,16 @@ const HELP='DitherRune CLI — deterministic local PNG dithering\n\n'+
   '  --offset-y N               Slice top offset in pixels (default 0)\n'+
   '  --spacing-x N              Slice horizontal gap in pixels (default 0)\n'+
   '  --spacing-y N              Slice vertical gap in pixels (default 0)\n'+
+  '  --atlas                    Assemble input PNGs into one fixed-cell atlas ZIP\n'+
+  '  --columns N                Atlas columns (default: fit bounded square-like grid)\n'+
+  '  --cell-width N             Atlas cell width (default: largest sprite width)\n'+
+  '  --cell-height N            Atlas cell height (default: largest sprite height)\n'+
+  '  --gap N                    Atlas gap between cells (0–128, default 0)\n'+
+  '  --padding N                Atlas outer padding (0–128, default 0)\n'+
+  '  --alignment center|top-left Atlas cell alignment (default center)\n'+
   '  --                         End option parsing (for paths starting with -)\n\n'+
   'No existing files are overwritten. Up to 64 local PNG files per invocation.\n';
-const values=new Set(['--output','--output-dir','--palette','--palette-file','--algorithm','--format','--alpha','--background','--method','--strength','--ordered-strength','--matrix-size','--randomness','--seed','--upscale','--recolor','--replace-with','--slice','--offset-x','--offset-y','--spacing-x','--spacing-y']);
+const values=new Set(['--output','--output-dir','--palette','--palette-file','--algorithm','--format','--alpha','--background','--method','--strength','--ordered-strength','--matrix-size','--randomness','--seed','--upscale','--recolor','--replace-with','--slice','--offset-x','--offset-y','--spacing-x','--spacing-y','--columns','--cell-width','--cell-height','--gap','--padding','--alignment']);
 function fail(message){throw new Error(message);}
 function localPath(value){
   if(/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(value)||value.includes('\0'))fail('Only local filesystem paths are supported.');
@@ -70,7 +79,7 @@ function parseArgs(args){
       const value=args[++i];
       if(value===undefined||value.startsWith('-'))fail('Missing value for '+key+'.');
       options.set(key,value);
-    }else if(['--help','--list-algorithms','--list-palettes','--serpentine','--audit','--require-indexed'].includes(key))options.set(key,true);
+    }else if(['--help','--list-algorithms','--list-palettes','--serpentine','--audit','--require-indexed','--atlas'].includes(key))options.set(key,true);
     else fail('Unknown option: '+arg);
   }
   if(files.length>MAX_FILES)fail('At most 64 input files are allowed.');
@@ -245,6 +254,43 @@ async function sliceFiles(options,files){
   }
   if(failures)process.exitCode=1;
 }
+const atlasGridOptions=['--columns','--cell-width','--cell-height','--gap','--padding','--alignment'];
+async function atlasFiles(options,files){
+  if([...options.keys()].some(key=>!['--atlas','--output',...atlasGridOptions].includes(key)))
+    fail('--atlas is one joint ZIP operation; use -o, not --output-dir or other processing options.');
+  if(!files.length)fail('Provide at least one local PNG sprite for --atlas.');
+  if(!options.has('--output'))fail('--atlas requires an explicit -o atlas.zip output path.');
+  const output=localPath(options.get('--output'));
+  if(extname(output).toLowerCase()!=='.zip')fail('Atlas output path must end in .zip.');
+  await ensureAbsent(output);
+  if(!(await stat(dirname(output))).isDirectory())fail('Output directory must exist: '+dirname(output));
+  const grid={gap:numberValue(options,'--gap',0,128,0,true),padding:numberValue(options,'--padding',0,128,0,true),
+    alignment:enumValue(options,'--alignment',['center','top-left'],'center')};
+  if(options.has('--columns'))grid.columns=numberValue(options,'--columns',1,files.length,null,true);
+  if(options.has('--cell-width'))grid.cellWidth=numberValue(options,'--cell-width',1,MAX_ATLAS_CELL_DIMENSION,null,true);
+  if(options.has('--cell-height'))grid.cellHeight=numberValue(options,'--cell-height',1,MAX_ATLAS_CELL_DIMENSION,null,true);
+  const entries=[];let inputBytes=0,inputPixels=0;
+  for(const input of files){
+    try{
+      if(extname(input).toLowerCase()!=='.png')fail('Expected a local .png sprite: '+input);
+      const bytes=await readBounded(input,MAX_ATLAS_FILE_BYTES);inputBytes+=bytes.length;
+      if(inputBytes>MAX_ATLAS_INPUT_BYTES)fail('Atlas input exceeds 32 MiB total.');
+      const metadata=await inspectAtlasPng(new Blob([bytes],{type:'image/png'}));
+      inputPixels+=metadata.width*metadata.height;
+      if(inputPixels>MAX_PNG_PIXELS)fail('Atlas decoded sprites exceed the CLI 4 MP total input limit.');
+      const image=decodePNG(bytes);
+      if(image.width!==metadata.width||image.height!==metadata.height)fail('Decoded sprite geometry differs from its header.');
+      entries.push({...image,name:basename(input)});
+    }catch(error){fail(input+': '+error.message);}
+  }
+  const settings=fitRawAtlasGrid(entries,grid,{maxPixels:MAX_PNG_PIXELS});
+  const {image,manifest}=buildRawSpriteAtlas(entries,settings,{maxPixels:MAX_PNG_PIXELS});
+  const png=new Blob([encodeRgbaPNG(image)],{type:'image/png'});
+  const archive=await createSpriteAtlasZip(png,manifest);
+  const bytes=Buffer.from(await archive.arrayBuffer());
+  await publishExclusive(output,bytes);
+  console.log(files.length+' local PNG sprites -> '+output+' ('+image.width+'x'+image.height+', '+manifest.grid.columns+'x'+manifest.grid.rows+' cells, '+bytes.length+' bytes)');
+}
 async function main(){
   const {options,files}=parseArgs(process.argv.slice(2));
   const informational=['--help','--list-algorithms','--list-palettes'].filter(k=>options.has(k));
@@ -263,6 +309,8 @@ async function main(){
   if(options.has('--replace-with'))fail('--replace-with requires --recolor.');
   if(options.has('--slice'))return sliceFiles(options,files);
   if(sliceGridOptions.some(key=>options.has(key)))fail('Sprite grid offsets and spacing require --slice.');
+  if(options.has('--atlas'))return atlasFiles(options,files);
+  if(atlasGridOptions.some(key=>options.has(key)))fail('Atlas grid options require --atlas.');
   if(!files.length)fail('Provide at least one input PNG. See --help.');
   const palette=await loadPalette(options);
   const algorithm=enumValue(options,'--algorithm',ALGORITHMS.map(x=>x.id),'floyd-steinberg');
