@@ -6,7 +6,7 @@ import {decodePNG} from '../../tools/cli/png.mjs';
 const dialogRoutes=[
   ['cropOpen','cropDialog','cropClose'],['algorithmCompareOpen','algorithmCompare','algorithmCompareClose'],
   ['rampOpen','rampDialog','rampClose'],['harmonyOpen','harmonyDialog','harmonyClose'],['contrastOpen','contrastDialog','contrastClose'],
-  ['paletteOrderOpen','paletteOrderDialog','paletteOrderClose'],['paletteTextureOpen','paletteTextureDialog','paletteTextureClose'],['paletteAuditOpen','paletteAudit','paletteAuditClose'],
+  ['paletteOrderOpen','paletteOrderDialog','paletteOrderClose'],['paletteTextureOpen','paletteTextureDialog','paletteTextureClose'],['paletteAuditOpen','paletteAudit','paletteAuditClose'],['paletteSwapOpen','paletteSwapDialog','paletteSwapClose'],
   ['tileInspectorOpen','tileInspector','tileInspectorClose'],['spriteOpen','spriteDialog','spriteClose'],
   ['animationImportOpen','animationImportDialog','animationImportClose'],['atlasOpen','atlasDialog','atlasClose'],
   ['bayerPatternOpen','bayerPatternDialog','bayerPatternClose'],['upscaleOpen','upscaleDialog','upscaleClose'],

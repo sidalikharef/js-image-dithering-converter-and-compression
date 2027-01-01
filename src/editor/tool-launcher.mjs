@@ -16,6 +16,7 @@ export const TOOL_ACTIONS=Object.freeze([
   action('contrastOpen','Color studio','Check palette text contrast','Compare opaque RGB text/background pairs against WCAG criteria.','accessibility aa aaa luminance contrast'),
   action('paletteOrderOpen','Color studio','Organize palette order','Preview stable exact palette reordering and export the zero-based index map.','sort hue luminance RGB reverse palette mapping'),
   action('paletteTextureOpen','Color studio','Export palette texture PNG','Make an exact ordered color strip/grid with coordinate JSON.','palette lookup swatch texture'),
+  action('paletteSwapOpen','Color studio','Simultaneous palette swap','Apply exact non-cascading original RGB rules to a separate full processed RGBA PNG and report.','multiple colors recolor replace sprite variants mapping non cascading swap','idle-preview'),
   action('paletteAuditOpen','Color studio','Audit palette usage','Measure preview or full output RGB/alpha and indexed eligibility.','colors counts rgba recolor indexed audit','preview'),
   action('tileInspectorOpen','Pixel & asset tools','Inspect repeating tile','Review exact preview opposite-edge mismatches and repeated tiles.','seam diagnostic tile texture repeat','preview'),
   action('spriteOpen','Pixel & asset tools','Slice sprite sheet','Extract complete frames, preview playback, export ZIP or APNG, and set separate frame pivots and collision rectangles.','sprite animation reverse ping-pong trim frame fps pivot anchor coordinates metadata hitbox collision rectangle','idle-preview'),

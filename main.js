@@ -19,6 +19,7 @@ import {generatePaletteRamp,RAMP_METHODS} from './src/engine/color/palette-ramp.
 import {paletteTextContrast} from './src/engine/color/palette-contrast.mjs';
 import {generatePaletteHarmony,HARMONY_SCHEMES} from './src/engine/color/palette-harmony.mjs';
 import {JobScheduler} from './src/workers/job-scheduler.mjs';
+import {applyPaletteSwap,paletteSwapManifest,validatePaletteSwapDimensions,validatePaletteSwapRules,MAX_SWAP_RULES} from './src/export/palette-swap.mjs';
 import {trimAlphaBounds,alphaTrimManifest,validateAlphaTrimDimensions} from './src/export/alpha-trim.mjs';
 import {planNineSlice,buildNineSlicePixels,nineSliceManifest,NINE_SLICE_MAX_PIXELS} from './src/export/nine-slice.mjs';
 import {encodeStaticRGBA,encodeAnimatedPNG,validateAnimatedPNG,supportsAnimatedPNG} from './src/export/animated-png.mjs';
@@ -2888,6 +2889,113 @@ $('texturePaddingExport').addEventListener('click',()=>{
   downloadBlob(blob,safeOutputFilename(name,'png',new Set(),{suffix:`-pad-${plan.padding}px-${plan.mode}`}));
   $('texturePaddingStatus').textContent=`Downloaded ${plan.outputWidth} × ${plan.outputHeight} padded PNG.`;
 });
+const paletteSwapDialog=$('paletteSwapDialog');
+let paletteSwapRun=null,paletteSwapResult=null,paletteSwapRowSerial=0;
+const swapRows=()=>[...$('paletteSwapRules').querySelectorAll('.palette-swap-rule')];
+function clearPaletteSwap(){
+  paletteSwapResult=null;$('paletteSwapExport').disabled=$('paletteSwapJSON').disabled=true;
+  for(const id of ['paletteSwapSourcePreview','paletteSwapOutputPreview'])$(id).width=$(id).height=1;
+  for(const id of ['paletteSwapMatched','paletteSwapPartial','paletteSwapUnmatched'])$(id).textContent='—';
+  $('paletteSwapPreviews').hidden=true;$('paletteSwapPlaceholder').hidden=false;$('paletteSwapResultInfo').textContent='No separate result generated.';
+  for(const row of swapRows())row.querySelector('.palette-swap-rule-count').textContent='Not measured.';
+}
+function currentPaletteSwapPlan(settings=getSettings()){
+  if(!source||!previewReady)throw new Error('Wait for a valid image preview.');
+  const t=transformedDimensions(source.width,source.height,settings.geometry),{width,height}=outputDimensions(t.width,t.height,settings.width,settings.outputHeight);
+  $('paletteSwapBase').textContent=width+' × '+height+' px';
+  return {...validatePaletteSwapDimensions(width,height),rules:validatePaletteSwapRules(swapRows().map(row=>({from:row.querySelector('[data-swap-from]').value,to:row.querySelector('[data-swap-to]').value})))};
+}
+function updatePaletteSwapPlan(){
+  const rows=swapRows();
+  $('paletteSwapControls').disabled=!!paletteSwapRun;
+  $('paletteSwapAdd').disabled=rows.length>=MAX_SWAP_RULES||!!paletteSwapRun;
+  for(const row of rows)row.querySelector('.palette-swap-remove').disabled=rows.length<=1||!!paletteSwapRun;
+  try{
+    const p=currentPaletteSwapPlan();
+    $('paletteSwapPlan').textContent=p.rules.length+' unique '+(p.rules.length===1?'rule':'rules')+' · '+p.pixels.toLocaleString('en-US')+' full processed pixels to measure.'+(supportsAnimatedPNG()?'':' Exact PNG unavailable; match report remains available.');
+    $('paletteSwapBuild').disabled=!!activeExportController;
+  }catch(error){$('paletteSwapPlan').textContent=error.message;$('paletteSwapBuild').disabled=true;}
+}
+function invalidatePaletteSwap(){
+  if(paletteSwapRun){paletteSwapRun.abort('Palette swap rules changed.');paletteSwapRun.cancelProcessing?.('Palette swap rules changed.');}
+  clearPaletteSwap();$('paletteSwapStatus').textContent='Rules changed. Build a new preview.';updatePaletteSwapPlan();
+}
+function addPaletteSwapRule({focus=false}={}){
+  if(swapRows().length>=MAX_SWAP_RULES||paletteSwapRun)return;
+  const serial=++paletteSwapRowSerial,row=document.createElement('div');row.className='palette-swap-rule';
+  const fields={};
+  for(const type of ['from','to']){
+    const control=document.createElement('div');control.className='control';const text=document.createElement('input'),picker=document.createElement('input'),label=document.createElement('label'),box=document.createElement('div');
+    label.textContent=type==='from'?'Original RGB':'Replacement RGB';text.id='paletteSwap-'+type+'-'+serial;text.type='text';text.maxLength=7;text.placeholder=type==='from'?'#123456':'#C7F31B';text.autocomplete='off';text.spellcheck=false;text.setAttribute('data-swap-'+type,'');label.htmlFor=text.id;
+    if(type==='from')text.setAttribute('list','paletteSwapCandidates');
+    picker.type='color';picker.value=type==='from'?'#000000':'#c7f31b';picker.setAttribute('aria-label',label.textContent+' color picker');
+    text.addEventListener('input',()=>{if(/^#[0-9a-f]{6}$/i.test(text.value))picker.value=text.value.toLowerCase();invalidatePaletteSwap();});
+    picker.addEventListener('input',()=>{text.value=picker.value.toUpperCase();invalidatePaletteSwap();});
+    box.className='palette-swap-color-entry';box.append(text,picker);control.append(label,box);row.append(control);fields[type]=text;
+  }
+  const remove=document.createElement('button');remove.type='button';remove.className='text-button palette-swap-remove';remove.textContent='Remove';remove.setAttribute('aria-label','Remove this RGB rule');
+  remove.addEventListener('click',()=>{if(swapRows().length>1&&!paletteSwapRun){row.remove();invalidatePaletteSwap();}});
+  const count=document.createElement('small');count.className='palette-swap-rule-count';count.textContent='Not measured.';
+  row.append(remove,count);$('paletteSwapRules').append(row);invalidatePaletteSwap();if(focus)fields.from.focus();
+}
+function resetPaletteSwapRules(){
+  if(paletteSwapRun)return;
+  $('paletteSwapRules').replaceChildren();paletteSwapRowSerial=0;addPaletteSwapRule();
+}
+$('paletteSwapAdd').addEventListener('click',()=>addPaletteSwapRule({focus:true}));
+$('paletteSwapReset').addEventListener('click',resetPaletteSwapRules);
+function cancelPaletteSwap(message){paletteSwapRun?.abort(message);paletteSwapRun?.cancelProcessing?.(message);}
+function closePaletteSwap(){cancelPaletteSwap('Palette swap closed.');clearPaletteSwap();if(paletteSwapDialog.open)paletteSwapDialog.close();}
+$('paletteSwapOpen').addEventListener('click',()=>{
+  if(!source||!previewReady)return;
+  if(activeExportController){$('status').textContent='Finish the current export before opening palette swap.';return;}
+  const settings=getSettings(),candidates=settings.mode==='monochrome'?['#000000','#FFFFFF']:(settings.paletteColors||[]);
+  $('paletteSwapCandidates').replaceChildren(...candidates.slice(0,256).map(hex=>new Option(hex,hex)));
+  resetPaletteSwapRules();$('paletteSwapStatus').textContent='Add exact RGB rules, then build a preview.';updatePaletteSwapPlan();paletteSwapDialog.showModal();
+});
+$('paletteSwapClose').addEventListener('click',closePaletteSwap);paletteSwapDialog.addEventListener('cancel',event=>{event.preventDefault();closePaletteSwap();});
+paletteSwapDialog.addEventListener('close',()=>{if(!paletteSwapDialog.open){cancelPaletteSwap('Palette swap closed.');clearPaletteSwap();}});
+$('paletteSwapCancel').addEventListener('click',()=>cancelPaletteSwap('Cancelled by user.'));
+$('paletteSwapBuild').addEventListener('click',async()=>{
+  if(activeExportController||!paletteSwapDialog.open)return;
+  const settings=getSettings(),image=source,name=sourceName;let plan;
+  try{plan=currentPaletteSwapPlan(settings);}catch(error){$('paletteSwapStatus').textContent=error.message;return;}
+  clearPaletteSwap();const controller=new AbortController();activeExportController=paletteSwapRun=controller;++exportStatusRevision;
+  $('download').disabled=true;updatePaletteSwapPlan();$('paletteSwapCancel').hidden=false;$('paletteSwapProgress').hidden=false;$('paletteSwapProgress').removeAttribute('value');
+  $('paletteSwapStatus').textContent='Rendering full-resolution processed base…';let base;
+  try{
+    const rendered=await renderExportCanvas(image,settings,{signal:controller.signal,onJob:job=>{controller.cancelProcessing=job.cancel;}});
+    base=rendered.output;if(base.width!==plan.width||base.height!==plan.height)throw new Error('Processed dimensions changed. Reopen palette swap.');
+    const original=base.getContext('2d').getImageData(0,0,base.width,base.height);base.width=base.height=1;base=null;
+    const result=await applyPaletteSwap(original,plan.rules,{signal:controller.signal,onProgress:({completed,total})=>{
+      if(paletteSwapRun!==controller||controller.signal.aborted)return;
+      $('paletteSwapProgress').value=.9*completed/total;$('paletteSwapStatus').textContent='Matching original visible RGB rows · '+completed+'/'+total;
+    }});
+    let blob=null;
+    if(result.matched&&supportsAnimatedPNG()){$('paletteSwapStatus').textContent='Encoding exact lossless RGBA PNG…';blob=await encodeStaticRGBA(result.image,{signal:controller.signal});}
+    if(controller.signal.aborted||!paletteSwapDialog.open)return;
+    const manifest=paletteSwapManifest(result);
+    drawBoundedAssetPreview($('paletteSwapSourcePreview'),original);drawBoundedAssetPreview($('paletteSwapOutputPreview'),result.image);
+    $('paletteSwapSourceLabel').textContent=plan.width+' × '+plan.height+' px';$('paletteSwapOutputLabel').textContent=plan.width+' × '+plan.height+' px';
+    $('paletteSwapMatched').textContent=manifest.matched.toLocaleString('en-US');$('paletteSwapPartial').textContent=manifest.partial.toLocaleString('en-US');$('paletteSwapUnmatched').textContent=manifest.unmatchedRules+' / '+manifest.rules.length;
+    for(const [i,row] of swapRows().entries()){const r=manifest.rules[i];row.querySelector('.palette-swap-rule-count').textContent=r.count.toLocaleString('en-US')+' matches · '+r.partial.toLocaleString('en-US')+' partial alpha';}
+    $('paletteSwapPlaceholder').hidden=true;$('paletteSwapPreviews').hidden=false;paletteSwapResult={blob,manifest,name};$('paletteSwapJSON').disabled=false;$('paletteSwapExport').disabled=!blob;
+    $('paletteSwapResultInfo').textContent=manifest.unchanged.toLocaleString('en-US')+' unchanged pixels.'+(blob?' '+formatBytes(blob.size)+' exact RGBA PNG.':' No replacement PNG generated.')+' Display scale is not exported.';
+    $('paletteSwapStatus').textContent=!manifest.matched?'No exact visible RGB matches. No replacement PNG generated; match report available.':!blob?'Exact matches measured. PNG requires local deflate support; match report available.':'Palette swap ready. Download PNG or match report separately.';
+  }catch(error){if(paletteSwapRun===controller){clearPaletteSwap();$('paletteSwapStatus').textContent=controller.signal.aborted?'Palette swap cancelled.':error.message||'Palette swap failed.';}}
+  finally{
+    if(base)base.width=base.height=1;if(activeExportController===controller)activeExportController=null;if(paletteSwapRun===controller)paletteSwapRun=null;
+    $('paletteSwapCancel').hidden=true;$('paletteSwapProgress').hidden=true;$('download').disabled=!source||!previewReady||!!activeExportController;updatePaletteSwapPlan();
+  }
+});
+$('paletteSwapExport').addEventListener('click',()=>{
+  if(!paletteSwapResult?.blob||paletteSwapRun||!paletteSwapDialog.open)return;
+  downloadBlob(paletteSwapResult.blob,safeOutputFilename(paletteSwapResult.name,'png',new Set(),{suffix:'-palette-swap'}));$('paletteSwapStatus').textContent='Downloaded separate palette swap PNG.';
+});
+$('paletteSwapJSON').addEventListener('click',()=>{
+  if(!paletteSwapResult||paletteSwapRun||!paletteSwapDialog.open)return;
+  downloadBlob(new Blob([JSON.stringify(paletteSwapResult.manifest,null,2)+'\n'],{type:'application/json'}),safeOutputFilename(paletteSwapResult.name,'png',new Set(),{suffix:'-palette-swap'}).replace(/\.png$/,'.json'));$('paletteSwapStatus').textContent='Downloaded separate exact match report JSON.';
+});
 const alphaTrimDialog=$('alphaTrimDialog');
 let alphaTrimRun=null,alphaTrimResult=null;
 function clearAlphaTrim(){
@@ -2922,7 +3030,7 @@ alphaTrimDialog.addEventListener('cancel',event=>{event.preventDefault();closeAl
 alphaTrimDialog.addEventListener('close',()=>{if(!alphaTrimDialog.open){cancelAlphaTrim('Alpha trim closed.');clearAlphaTrim();}});
 $('alphaTrimGuideToggle').addEventListener('change',()=>{$('alphaTrimGuide').hidden=!$('alphaTrimGuideToggle').checked||!alphaTrimResult?.contentRect;});
 $('alphaTrimCancel').addEventListener('click',()=>cancelAlphaTrim('Cancelled by user.'));
-function drawAlphaTrimPreview(canvas,image){
+function drawBoundedAssetPreview(canvas,image){
   const ratio=Math.min(1,384/Math.max(image.width,image.height)),w=Math.max(1,Math.round(image.width*ratio)),h=Math.max(1,Math.round(image.height*ratio)),pixels=new Uint8ClampedArray(w*h*4);
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
     const sy=Math.min(image.height-1,Math.floor((y+.5)*image.height/h)),sx=Math.min(image.width-1,Math.floor((x+.5)*image.width/w)),i=(sy*image.width+sx)*4;
@@ -2953,7 +3061,7 @@ $('alphaTrimBuild').addEventListener('click',async()=>{
     const blob=await encodeStaticRGBA(result.image,{signal:controller.signal});
     if(controller.signal.aborted||!alphaTrimDialog.open)return;
     const {contentRect,empty}=result,{width,height}=result.image,guide=$('alphaTrimGuide');
-    drawAlphaTrimPreview($('alphaTrimSourcePreview'),original);drawAlphaTrimPreview($('alphaTrimOutputPreview'),result.image);
+    drawBoundedAssetPreview($('alphaTrimSourcePreview'),original);drawBoundedAssetPreview($('alphaTrimOutputPreview'),result.image);
     if(contentRect){guide.style.left=contentRect.x/plan.width*100+'%';guide.style.top=contentRect.y/plan.height*100+'%';guide.style.width=contentRect.width/plan.width*100+'%';guide.style.height=contentRect.height/plan.height*100+'%';}
     guide.hidden=empty||!$('alphaTrimGuideToggle').checked;
     $('alphaTrimSourceLabel').textContent=plan.width+' × '+plan.height+' px';$('alphaTrimOutputLabel').textContent=width+' × '+height+' px';
@@ -4369,9 +4477,11 @@ function setPreviewReady(value) {
   $('texturePaddingOpen').disabled=!value;
   $('nineSliceOpen').disabled=!value;
   $('alphaTrimOpen').disabled=!value;
+  $('paletteSwapOpen').disabled=!value;
   if(!value&&$('texturePaddingDialog').open)closeTexturePadding();
   if(!value&&$('nineSliceDialog').open)closeNineSlice();
   if(!value&&$('alphaTrimDialog').open)closeAlphaTrim();
+  if(!value&&$('paletteSwapDialog').open)closePaletteSwap();
   if(!value&&$('outlineDialog').open)closeOutlineDialog();
   if(!value&&$('upscaleDialog').open)closeUpscaleDialog();
   if(!value&&$('paletteAudit').open)closePaletteAudit();

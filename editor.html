@@ -243,6 +243,7 @@
           <button class="text-button" type="button" id="maskPackOpen" aria-haspopup="dialog">Pack RGB mask channels ↗</button>
           <button class="text-button" type="button" id="maskExtractOpen" aria-haspopup="dialog">Extract PNG mask channels ↗</button>
           <button class="text-button" type="button" id="bayerPatternOpen" aria-haspopup="dialog">Build ordered pattern tile ↗</button>
+          <button class="text-button" type="button" id="paletteSwapOpen" aria-haspopup="dialog" disabled>Simultaneous palette swap ↗</button>
           <button class="text-button" type="button" id="paletteAuditOpen" aria-haspopup="dialog" disabled>Audit preview palette ↗</button>
           <p class="palette-message">Inspect repeating patterns, audit color usage, assemble static sprites, outline transparent silhouettes, extract animations or slice full-resolution frames.</p>
         </section>
@@ -769,6 +770,34 @@
     </div>
     <p id="texturePaddingStatus" class="tile-description" role="status" aria-live="polite">Choose padding and build the preview.</p>
     <div class="sprite-actions"><progress id="texturePaddingProgress" max="1" hidden aria-label="Texture padding progress"></progress><button class="text-button" id="texturePaddingCancel" type="button" hidden>Cancel</button><button class="text-button" id="texturePaddingBuild" type="button" disabled>Build padded preview</button><button class="export-button" id="texturePaddingExport" type="button" disabled>↓ Download padded PNG</button></div>
+  </dialog>
+  <dialog class="algorithm-compare-dialog atlas-dialog palette-swap-dialog" id="paletteSwapDialog" aria-labelledby="paletteSwapTitle">
+    <header class="compare-dialog-header"><div><span class="eyebrow">COLOR STUDIO · ASSET VARIANTS</span><h2 id="paletteSwapTitle">Simultaneous palette swap</h2></div><button class="icon-button" id="paletteSwapClose" type="button" aria-label="Close palette swap">×</button></header>
+    <p class="tile-description">Create a separate recolored sprite or texture from the full processed image. Every exact visible RGB replacement uses the original color, so A → B and B → C never cascade. All alpha values and untouched browser-read RGBA pixels are preserved. No source, palette, history or normal export is changed.</p>
+    <div class="atlas-workspace palette-swap-workspace">
+      <div class="atlas-input-panel">
+        <fieldset class="sprite-controls" id="paletteSwapControls"><legend>Exact RGB rules · maximum 16</legend>
+          <datalist id="paletteSwapCandidates"></datalist>
+          <p class="tile-description">Enter six-digit RGB or use a color picker. Current palette colors are suggestions only; exact matches are measured in the full processed output.</p>
+          <div id="paletteSwapRules" class="palette-swap-rules"></div>
+          <div class="palette-swap-actions"><button class="text-button" id="paletteSwapAdd" type="button">+ Add RGB rule</button><button class="text-button" id="paletteSwapReset" type="button">Clear rules</button></div>
+        </fieldset>
+        <div class="tile-metrics upscale-metrics"><div><span>Full processed base</span><strong id="paletteSwapBase">—</strong></div><div><span>Matched pixels</span><strong id="paletteSwapMatched">—</strong></div></div>
+        <div class="alpha-trim-metrics"><div><span>Matched partial alpha</span><strong id="paletteSwapPartial">—</strong></div><div><span>Rules with no matches</span><strong id="paletteSwapUnmatched">—</strong></div></div>
+        <p class="tile-description" id="paletteSwapPlan" role="status"></p>
+        <p class="tile-description">Source RGB rules must be unique; replacement colors may repeat. Alpha-zero pixels are not matched. Exact output is regular lossless RGBA PNG, not indexed PNG; no 256-color constraint. Maximum 4 MP / 8,192 px per side.</p>
+      </div>
+      <div class="atlas-output-panel">
+        <div id="paletteSwapPlaceholder" class="atlas-preview nine-slice-placeholder"><p class="tile-description">Build a preview to measure actual matches and compare the separate recolored result.</p></div>
+        <div id="paletteSwapPreviews" class="nine-slice-previews" hidden>
+          <figure><figcaption>Processed base · <span id="paletteSwapSourceLabel"></span></figcaption><div class="nine-slice-preview-frame"><canvas id="paletteSwapSourcePreview" width="1" height="1" aria-label="Full processed original palette"></canvas></div></figure>
+          <figure><figcaption>Swapped result · <span id="paletteSwapOutputLabel"></span></figcaption><div class="nine-slice-preview-frame"><canvas id="paletteSwapOutputPreview" width="1" height="1" aria-label="Separate simultaneous palette swap result"></canvas></div></figure>
+        </div>
+        <p id="paletteSwapResultInfo" class="tile-description">No separate result generated.</p>
+      </div>
+    </div>
+    <p id="paletteSwapStatus" class="tile-description" role="status" aria-live="polite">Add exact RGB rules, then build a preview.</p>
+    <div class="sprite-actions"><progress id="paletteSwapProgress" max="1" hidden aria-label="Palette swap progress"></progress><button class="text-button" id="paletteSwapCancel" type="button" hidden>Cancel</button><button class="text-button" id="paletteSwapBuild" type="button" disabled>Build swap preview</button><button class="text-button" id="paletteSwapJSON" type="button" disabled>↓ Match report JSON</button><button class="export-button" id="paletteSwapExport" type="button" disabled>↓ Download swapped PNG</button></div>
   </dialog>
   <dialog class="algorithm-compare-dialog atlas-dialog alpha-trim-dialog" id="alphaTrimDialog" aria-labelledby="alphaTrimTitle">
     <header class="compare-dialog-header"><div><span class="eyebrow">ASSET STUDIO · TRANSPARENT BOUNDS</span><h2 id="alphaTrimTitle">Trim transparent edges</h2></div><button class="icon-button" id="alphaTrimClose" type="button" aria-label="Close transparent edge trim">×</button></header>

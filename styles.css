@@ -1001,3 +1001,14 @@ button:disabled { cursor:not-allowed; }
 .alpha-trim-bounds[hidden]{display:none}
 .alpha-trim-dialog .sprite-actions .text-button{min-height:36px;font-size:12px}
 @media(max-width:520px){.alpha-trim-dialog .sprite-actions .text-button{font-size:11px}}
+.palette-swap-rules{display:grid;gap:8px;min-width:0}
+.palette-swap-rule{min-width:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:end;gap:8px;border:1px solid var(--color-border);border-radius:8px;background:var(--color-surface);padding:9px}
+.palette-swap-rule .control{min-width:0;margin:0}
+.palette-swap-color-entry{display:flex;gap:4px;align-items:center;min-width:0}
+.palette-swap-color-entry input[type=text]{min-width:0;width:100%;flex:1;padding:7px 5px;font-family:ui-monospace,monospace;font-size:12px}
+.palette-swap-color-entry input[type=color]{width:30px;flex:0 0 30px;height:34px}
+.palette-swap-remove{font-size:11px;min-height:34px}
+.palette-swap-rule-count{grid-column:1/-1;color:var(--color-text-muted);font-size:11px;line-height:1.45}
+.palette-swap-actions{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:10px}
+.palette-swap-actions .text-button,.palette-swap-dialog .sprite-actions .text-button{font-size:12px;min-height:36px}
+@media(max-width:520px){.palette-swap-rule{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:8px}.palette-swap-rule-count{grid-column:1/-1}.palette-swap-remove{grid-column:1/-1;justify-self:end;min-height:26px}.palette-swap-color-entry input[type=color]{width:24px;flex-basis:24px}.palette-swap-color-entry input[type=text]{font-size:11px;padding:6px 3px}}

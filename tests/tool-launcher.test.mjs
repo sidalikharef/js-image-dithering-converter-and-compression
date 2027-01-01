@@ -18,5 +18,6 @@ test('launcher search is case-insensitive, supports all-word aliases and returns
   assert.deepEqual(findToolActions('nine slice button').map(a=>a.id),['nineSliceOpen']);
   assert.deepEqual(findToolActions('sprite ping-pong').map(a=>a.id),['spriteOpen']);
   assert.deepEqual(findToolActions('single image trim').map(a=>a.id),['alphaTrimOpen']);
+  assert.deepEqual(findToolActions('simultaneous palette swap').map(a=>a.id),['paletteSwapOpen']);
   assert.deepEqual(findToolActions('impossible-tool-123'),[]);
 });
